@@ -4,277 +4,52 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agentic RL 学习笔记</title>
-<meta name="description" content="长程 Agent RL 的技术报告、评测集、训练系统与复现示例。">
-<style>
-:root {
-  color-scheme: light;
-  --brand: #523a94;
-  --brand-text: #fff;
-  --ink: #252330;
-  --heading: #262335;
-  --muted: #5f5b6e;
-  --paper: #fff;
-  --surface: #f7f6fb;
-  --code: #f4f3f8;
-  --line: #e6e3ef;
-  --link: #5839a4;
-  --selection: #ede7f8;
-  --focus: #8463ca;
-  --top-size: 3.35rem;
-  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  --text: Inter, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    color-scheme: dark;
-    --brand: #433071;
-    --ink: #e5e3ee;
-    --heading: #f2f0f8;
-    --muted: #bdb7ce;
-    --paper: #1d1b25;
-    --surface: #252230;
-    --code: #292535;
-    --line: #3c354d;
-    --link: #c2a9ff;
-    --selection: #34284b;
-    --focus: #c2a9ff;
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --brand: #433071;
-  --ink: #e5e3ee;
-  --heading: #f2f0f8;
-  --muted: #bdb7ce;
-  --paper: #1d1b25;
-  --surface: #252230;
-  --code: #292535;
-  --line: #3c354d;
-  --link: #c2a9ff;
-  --selection: #34284b;
-  --focus: #c2a9ff;
-}
-*, *::before, *::after { box-sizing: border-box; }
-[hidden] { display: none !important; }
-html { scroll-padding-top: calc(var(--top-size) + 1.2rem); }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.75 var(--text); }
-a { color: var(--link); text-decoration: none; overflow-wrap: anywhere; }
-a:hover { text-decoration: underline; text-underline-offset: .2em; }
-button, input { font: inherit; }
-button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-
-.skip { position: fixed; z-index: 20; inset: .45rem auto auto .8rem; transform: translateY(-150%); background: var(--paper); padding: .3rem .7rem; }
-.skip:focus { transform: none; }
-.site-header { position: sticky; top: 0; z-index: 5; background: var(--brand); color: var(--brand-text); box-shadow: 0 2px 7px #1b112428; }
-.header-inner { min-height: var(--top-size); max-width: 1440px; margin: 0 auto; padding: 0 clamp(1rem, 2.6vw, 2.6rem); display: flex; align-items: center; gap: .9rem; }
-.wordmark { display: flex; gap: .72rem; align-items: center; flex: 1 1 auto; min-width: 0; color: inherit; font-weight: 690; font-size: 1.04rem; line-height: 1.25; }
-.wordmark:hover { text-decoration: none; }
-.project-icon { display: grid; place-items: center; flex: 0 0 1.65rem; height: 1.65rem; border-radius: .29rem; background: #fff1; border: 1px solid #ffffff75; font: 700 .71rem/1 var(--mono); letter-spacing: -.06em; }
-.header-actions { display: flex; align-items: center; gap: .75rem; }
-.header-button { border: 0; border-radius: .25rem; background: transparent; color: inherit; padding: .3rem .46rem; line-height: 1.3; }
-.header-button:hover { background: #ffffff18; }
-.site-header :focus-visible { outline-color: #fff; }
-.search-open { display: flex; align-items: center; gap: .65rem; min-width: 13rem; padding: .4rem .65rem; background: #1a0d3d35; font-size: .88rem; text-align: left; white-space: nowrap; }
-.search-open:hover { background: #1a0d3d65; }
-.search-open kbd { margin-left: auto; color: #fff; background: #ffffff1d; font-size: .76rem; }
-.search-icon { display: inline-block; width: .76rem; height: .76rem; border: 1.6px solid currentColor; border-radius: 50%; position: relative; margin-right: .2rem; flex-shrink: 0; }
-.search-icon::after { content: ""; width: .34rem; border-top: 1.6px solid currentColor; position: absolute; left: 79%; top: 94%; transform: rotate(46deg); transform-origin: left; }
-.reference-link { color: inherit; font-size: .82rem; font-weight: 550; white-space: nowrap; }
-.theme-toggle { font-size: 1.18rem; }
-.nav-open, .mobile-toc { display: none; }
-
-.docs-layout { max-width: 1440px; margin-inline: auto; padding: 2.45rem clamp(1rem, 2.6vw, 2.6rem) 3rem; display: grid; grid-template-columns: minmax(10.8rem, 13.25rem) minmax(0, 1fr) minmax(10rem, 12.5rem); column-gap: clamp(1.5rem, 3.6vw, 3.4rem); align-items: start; }
-.chapter-nav, .page-toc { position: sticky; top: calc(var(--top-size) + 1.5rem); max-height: calc(100dvh - var(--top-size) - 2.7rem); overflow: auto; scrollbar-width: thin; }
-.chapter-nav { padding-inline-end: .5rem; font-size: .89rem; line-height: 1.5; }
-.nav-group + .nav-group { margin-top: 1.25rem; }
-.nav-group h2, .toc-label { margin: 0 0 .43rem; color: var(--muted); font-weight: 700; font-size: .82rem; letter-spacing: .025em; }
-.chapter-link, .toc-link { display: block; border-radius: .24rem; color: var(--ink); font-size: .87rem; line-height: 1.47; }
-.chapter-link { padding: .27rem .46rem; margin-inline: -.05rem .15rem; }
-.chapter-link:hover, .toc-link:hover { color: var(--link); text-decoration: none; }
-.chapter-link[aria-current] { background: var(--selection); color: var(--link); font-weight: 680; }
-.page-toc { padding-left: .55rem; }
-.toc-links { border-left: 1px solid var(--line); }
-.toc-link { color: var(--muted); padding: .23rem .15rem .23rem .58rem; position: relative; }
-.toc-link[data-depth="4"] { padding-left: 1.2rem; font-size: .8rem; }
-.toc-link[aria-current] { color: var(--link); font-weight: 660; }
-.toc-link[aria-current]::before { content: ""; position: absolute; inset: .18rem auto .18rem -1px; width: 2px; background: var(--link); }
-
-main { min-width: 0; }
-.chapter { margin: 0 0 3rem; }
-.docs-ready .chapter { margin-bottom: 0; }
-.doc-intro { margin-bottom: 1.75rem; }
-.doc-intro h1 { margin-top: 0; }
-.doc-intro .lead { margin-bottom: 0; }
-.tagline { color: var(--muted); font-size: .84rem; margin: 0 0 .52rem; }
-h1, h2, h3, h4 { color: var(--heading); line-height: 1.38; font-weight: 650; text-wrap: pretty; overflow-wrap: anywhere; }
-h1, .chapter > h2 { font-size: clamp(1.75rem, 2.75vw, 2.35rem); font-weight: 560; letter-spacing: -.035em; margin: 0 0 .95rem; }
-#sources > h2 { font-size: 1.38rem; letter-spacing: -.02em; }
-h3 { font-size: 1.29rem; margin: 1.8rem 0 .58rem; letter-spacing: -.02em; }
-h4 { font-size: 1.08rem; margin: 1.35rem 0 .48rem; }
-p { margin: .65rem 0 .98rem; }
-.lead { font-size: 1.015rem; }
-.refs, .small { color: var(--muted); font-size: .86rem; line-height: 1.65; }
-ul, ol { padding-left: 1.45rem; margin: .45rem 0 1rem; }
-li + li { margin-top: .35rem; }
-.doc-footer { margin: 1.7rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); }
-.chapter-pager { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .65rem; margin-top: 2.2rem; padding-block: .9rem; border-block: 1px solid var(--line); }
-.chapter-pager a { display: block; line-height: 1.45; min-width: 0; padding: .35rem .5rem; border-radius: .3rem; }
-.chapter-pager a:hover { background: var(--surface); text-decoration: none; }
-.chapter-pager a:last-child { text-align: right; }
-.chapter-pager small { display: block; color: var(--muted); }
-.back-top { display: block; margin: 1rem 0 0 auto; border: 1px solid var(--line); border-radius: .3rem; padding: .36rem .58rem; color: var(--link); background: var(--surface); line-height: 1.3; font-size: .83rem; }
-.heading-link { opacity: 0; margin-left: .35rem; font-size: .77em; }
-:is(h2,h3,h4):hover .heading-link, .heading-link:focus { opacity: 1; }
-
-.sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
-.sources > div { background: var(--surface); border: 1px solid var(--line); border-radius: .38rem; padding: .75rem .9rem; }
-.sources h3 { font-size: 1.03rem; margin: 0 0 .4rem; }
-.sources ul { margin: 0; }
-.scroll { overflow: auto; margin: 1rem 0; border: 1px solid var(--line); border-radius: .34rem; }
-table { border-collapse: collapse; width: 100%; min-width: 30rem; font-size: .875rem; line-height: 1.55; }
-table caption { text-align: left; padding: .55rem .62rem; color: var(--muted); }
-th, td { text-align: left; vertical-align: top; padding: .58rem .68rem; border-bottom: 1px solid var(--line); }
-thead { background: var(--surface); color: var(--heading); }
-tbody tr:last-child :is(th, td) { border-bottom: 0; }
-th[scope="row"], td:first-child { font-weight: 630; }
-.num td { font-variant-numeric: tabular-nums; }
-.callout, .case, .figure-links { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--focus); border-radius: .28rem; padding: .62rem .85rem; margin: 1rem 0; }
-:is(.callout, .case) p:last-child { margin-bottom: .15rem; }
-figure.chart { margin: 1.15rem 0; padding: .62rem; border: 1px solid var(--line); border-radius: .35rem; }
-.chart :is(img, svg) { display: block; max-width: 100%; height: auto; margin-inline: auto; }
-.chart figcaption { font-size: .84rem; color: var(--muted); margin: .55rem .26rem .12rem; }
-.bench-case { border-top: 1px solid var(--line); margin-top: 1rem; }
-.bench-case dl { display: grid; grid-template-columns: minmax(5.6rem, 6.2rem) minmax(0, 1fr); gap: .28rem .73rem; }
-.bench-case dt { font-weight: 650; color: var(--heading); }
-.bench-case dd { margin: 0; }
-details:not(.mobile-toc) { border: 1px solid var(--line); background: var(--surface); padding: .45rem .7rem; margin: .68rem 0; border-radius: .3rem; }
-summary { cursor: pointer; color: var(--heading); font-weight: 620; }
-
-code, kbd { background: var(--code); padding: .08em .27em; border-radius: .18em; font: .87em var(--mono); overflow-wrap: anywhere; }
-pre, .formula { background: var(--code); color: var(--ink); border-radius: .28rem; overflow: auto; padding: .82rem .98rem; margin: .8rem 0 1.15rem; font: .85rem/1.58 var(--mono); tab-size: 4; }
-pre code { color: inherit; background: none; font: inherit; white-space: pre; padding: 0; }
-.formula { white-space: nowrap; }
-.code-wrap { position: relative; }
-.code-wrap pre { padding-right: 4.65rem; }
-.copy-button { position: absolute; right: .36rem; top: .34rem; font-size: .78rem; line-height: 1.4; color: var(--muted); background: var(--paper); border: 1px solid var(--line); border-radius: .25rem; padding: .22rem .4rem; }
-.copy-button:hover { color: var(--link); }
-
-.search-dialog { background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: .5rem; box-shadow: 0 .7rem 2.7rem #160e2a44; margin: min(12vh, 6rem) auto auto; padding: 0; width: min(38rem, calc(100% - 1.6rem)); max-height: 78dvh; }
-.search-dialog::backdrop, .nav-scrim { background: #1d152657; }
-.search-heading { display: flex; align-items: center; gap: .6rem; padding: .7rem .85rem; border-bottom: 1px solid var(--line); }
-.search-heading input { width: 100%; min-width: 0; background: transparent; color: var(--ink); border: 0; padding: .3rem; }
-.search-heading button { border: 0; color: var(--muted); background: var(--surface); padding: .15rem .47rem; border-radius: .25rem; }
-.search-status { padding: .55rem .9rem .18rem; color: var(--muted); font-size: .85rem; margin: 0; }
-.search-results { padding: .12rem .42rem .55rem; margin: 0; list-style: none; }
-.search-results li { margin: 0; }
-.search-result { display: block; padding: .52rem .5rem; border-radius: .28rem; line-height: 1.38; }
-.search-result:hover, .search-result:focus { background: var(--selection); text-decoration: none; }
-.search-result strong, .search-result span { display: block; }
-.search-result span { color: var(--muted); margin-top: .13rem; font-size: .82rem; }
-.nav-scrim { display: none; }
-
-@media (max-width: 1070px) {
-  .docs-layout { grid-template-columns: minmax(10.5rem, 12rem) minmax(0, 1fr); }
-  .page-toc { display: none; }
-  .mobile-toc { display: block; border-bottom: 1px solid var(--line); margin: 0 0 1rem; padding-bottom: .42rem; font-size: .86rem; }
-  .mobile-toc .toc-links { margin: .28rem 0 .25rem; }
-}
-@media (max-width: 720px) {
-  .docs-layout { display: block; padding-top: 1.3rem; }
-  .header-inner { padding-inline: .68rem; gap: .42rem; }
-  .header-actions { gap: .1rem; }
-  .wordmark { gap: .42rem; font-size: .96rem; }
-  .project-icon { flex-basis: 1.38rem; height: 1.38rem; }
-  .reference-link { display: none; }
-  .search-open { min-width: 0; padding: .47rem .58rem; }
-  .search-open span:not(.search-icon), .search-open kbd { display: none; }
-  .docs-ready .nav-open { display: block; font-size: 1.13rem; }
-  .docs-ready .chapter-nav { display: none; position: fixed; z-index: 8; top: var(--top-size); left: 0; bottom: 0; width: min(18rem, 86vw); background: var(--paper); padding: 1rem .84rem 1.25rem; max-height: none; border-right: 1px solid var(--line); }
-  .docs-ready .chapter-nav.is-open { display: block; }
-  .chapter-nav-mobile-close { display: block; margin: 0 0 .65rem auto; color: var(--link); border: 1px solid var(--line); border-radius: .3rem; background: var(--surface); }
-  .nav-scrim.is-open { display: block; position: fixed; z-index: 7; inset: var(--top-size) 0 0; }
-  .sources { grid-template-columns: 1fr; }
-  .bench-case dl { display: block; }
-  .bench-case dt { margin-top: .52rem; }
-  table { min-width: 28rem; }
-}
-@media (min-width: 721px) { .chapter-nav-mobile-close { display: none; } }
-@media print {
-  :root, :root[data-theme] { color-scheme: light; --paper: #fff; --ink: #171717; --heading: #222; --muted: #444; --link: #333; --line: #ddd; --code: #f7f7f7; --surface: #fff; }
-  .site-header, .chapter-nav, .page-toc, .mobile-toc, .chapter-pager, .back-top, .copy-button, .heading-link, .skip, .search-dialog { display: none !important; }
-  .docs-layout { display: block; padding: 0; }
-  .chapter[hidden] { display: block !important; }
-  .docs-ready .chapter { margin-bottom: 1.4rem; }
-  body { font-size: 10.5pt; }
-  :is(h1, h2, h3, h4) { break-after: avoid; }
-  pre { white-space: pre-wrap; }
-  figure { break-inside: avoid; }
-}
-
-.glossary dd { margin: .2rem 0 .9rem; }
-</style>
+<meta name="description" content="从真实任务如何变成可验证环境讲起，沿着 harness、rollout、奖励、轨迹到梯度更新梳理 Agentic RL 技术报告、Benchmark、训练系统与六卡项目实践。">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23103731'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23fffefa' font-family='ui-monospace,SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
-<header class="site-header">
-  <div class="header-inner">
-    <button class="header-button nav-open" id="nav-open" type="button" aria-label="打开章节目录" aria-controls="chapter-nav" aria-expanded="false" data-enhanced hidden>☰</button>
-    <a class="wordmark" href="#sources"><span class="project-icon" aria-hidden="true">RL</span><span>Agentic RL 学习笔记</span></a>
-    <div class="header-actions">
-      <button class="header-button search-open" id="search-open" type="button" aria-label="搜索文档" aria-haspopup="dialog" data-enhanced hidden><span class="search-icon" aria-hidden="true"></span><span>搜索文档</span><kbd aria-hidden="true">/</kbd></button>
-      <button class="header-button theme-toggle" id="theme-toggle" type="button" aria-label="切换主题" data-enhanced hidden>☾</button>
-      <a class="reference-link" href="https://uni-agent.readthedocs.io/en/latest/quickstart/installation.html#install-uni-agent">Uni-Agent 文档 ↗</a>
-    </div>
+<div class="top">
+  <a href="#top"><strong>Agentic RL 学习笔记</strong></a>
+  <div class="top-meta">
+    <span>技术报告、训练系统与面试复习</span>
+    <a class="repo-link" href="https://github.com/neuqrui/Agentic-rl-recipe" target="_blank" rel="noopener noreferrer">GitHub</a>
   </div>
-</header>
-<div class="nav-scrim" hidden></div>
-<div class="docs-layout">
-  <nav class="chapter-nav" id="chapter-nav" aria-label="章节导航">
-    <button type="button" class="chapter-nav-mobile-close" id="nav-close" data-enhanced hidden>关闭目录</button>
-<div class="nav-group"><h2>开始阅读</h2>
-<a class="chapter-link" href="#sources">来源与阅读顺序</a>
 </div>
-<div class="nav-group"><h2>技术报告</h2>
-<a class="chapter-link" href="#k2">K2-Horizon</a>
-<a class="chapter-link" href="#mimo">MiMo-V2.6</a>
-<a class="chapter-link" href="#k3">Kimi K3</a>
-<a class="chapter-link" href="#iquest">IQuest-Q1</a>
-<a class="chapter-link" href="#compare">后训练路线对照</a>
-</div>
-<div class="nav-group"><h2>评测</h2>
-<a class="chapter-link" href="#benchmarks">Agent Benchmarks</a>
-</div>
-<div class="nav-group"><h2>系统与实现</h2>
-<a class="chapter-link" href="#async">异步 RL 与 partial rollout</a>
-<a class="chapter-link" href="#uni">Uni-Agent</a>
-<a class="chapter-link" href="#harness">Harbor、OpenCode 与环境</a>
-</div>
-<div class="nav-group"><h2>项目与面试</h2>
-<a class="chapter-link" href="#project">六卡项目与面试复习</a>
-</div>
-  </nav>
-  <main id="main" tabindex="-1">
-    <details class="mobile-toc" hidden>
-      <summary>本页目录</summary>
-      <nav class="toc-links" aria-label="本页目录" data-toc></nav>
-    </details>
-<div class="doc-intro" id="top">
+<div class="layout"><aside><nav aria-label="章节">
+<strong>目录</strong>
+<a href="#sources">来源与阅读顺序</a>
+<a href="#k2">K2-Horizon</a>
+<a href="#mimo">MiMo-V2.6</a>
+<a href="#k3">Kimi K3</a>
+<a href="#iquest">IQuest-Q1</a>
+<a href="#compare">后训练路线对照</a>
+<a href="#benchmarks">Benchmark 与真实案例</a>
+<a href="#async">异步 RL 与 partial rollout</a>
+<a href="#uni">Uni-Agent、Gateway 与 TITO</a>
+<a href="#harness">Harbor、OpenCode 与环境</a>
+<a href="#project">六卡项目与面试复习</a>
+</nav></aside>
+<main id="main">
+<header id="top">
 <p class="tagline">RL 项目学习报告 · 2026 年 11 月 26 日</p>
 <h1>Agentic RL 学习笔记</h1>
-<p class="lead">本文介绍长程 Agent RL 的训练方法、常用评测集和开源工具。技术报告按各自的训练路线展开。系统章节从任务定义和运行环境出发，说明 agent 如何执行任务，以及 rollout 如何进入训练。</p>
-</div>
+<p class="lead">从真实任务如何变成可验证环境讲起，沿着 harness、rollout、奖励、轨迹到梯度更新追一遍。正文先读模型报告，再看 benchmark 和系统实现。最后用六张 H200 的项目把概念落到可验证的小实验上。</p>
+</header>
+<details class="mobile"><summary>章节目录</summary>
+<a href="#sources">来源</a><a href="#k2">K2-Horizon</a><a href="#mimo">MiMo-V2.6</a><a href="#k3">Kimi K3</a><a href="#iquest">IQuest</a><a href="#compare">路线对照</a><a href="#benchmarks">Benchmark</a><a href="#async">异步 RL</a><a href="#uni">Uni-Agent</a><a href="#harness">环境与 Harness</a><a href="#project">项目与面试</a>
+</details>
 <section class="chapter" id="sources">
-<h2 data-anchor="sources">来源与阅读顺序<a class="heading-link" href="#sources" aria-label="小节链接" title="小节链接">¶</a></h2>
+<h2>来源与阅读顺序</h2>
 <div class="sources">
-<div><h3 id="sources-technical-reports" data-anchor="sources-technical-reports">技术报告<a class="heading-link" href="#sources-technical-reports" aria-label="小节链接" title="小节链接">¶</a></h3><ul>
+<div><h3>技术报告</h3><ul>
 <li><a href="https://arxiv.org/html/2611.21003v1">K2-Horizon</a> · MBZUAI IFM · §5.4–5.9、§6–7</li>
 <li><a href="https://arxiv.org/html/2610.11959v1">MiMo-V2.6</a> · Xiaomi LLM-Core · §4–6</li>
 <li><a href="https://arxiv.org/html/2607.24653v2">Kimi K3</a> · Moonshot AI · 后训练对照</li>
 <li><a href="https://arxiv.org/html/2610.30949v1">IQuest-Q1</a> / <a href="https://arxiv.org/abs/2603.16733">IQuest-Coder-V1</a> · IQuest Lab · 代码智能体</li>
 </ul></div>
-<div><h3 id="sources-open-source" data-anchor="sources-open-source">开源项目与文档<a class="heading-link" href="#sources-open-source" aria-label="小节链接" title="小节链接">¶</a></h3><ul>
+<div><h3>开源项目与文档</h3><ul>
 <li><a href="https://github.com/verl-project/uni-agent">Uni-Agent</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/installation.html#install-uni-agent">安装与文档入口</a> · <a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">veRL V1 异步训练</a></li>
 <li><a href="https://github.com/harbor-framework/harbor">Harbor</a> · <a href="https://github.com/anomalyco/opencode">OpenCode</a> · <a href="https://docs.harborframework.com/tasks/overview">Harbor 任务规范</a></li>
 <li><a href="https://github.com/XiaomiMiMo/verl/tree/mimo-oss">MiMo veRL fork</a> · <a href="https://huggingface.co/datasets/XiaomiMiMo/MiMo-V2.6-RL-oss/viewer/code/train">MiMo 公开 RL 数据</a></li>
@@ -282,112 +57,103 @@ pre code { color: inherit; background: none; font: inherit; white-space: pre; pa
 </ul></div>
 </div>
 <p>数字跟随其统计单位：总参数与每 token 激活参数、任务与轨迹、公开子集与生产数据、上下文上限与单次生成上限分别记录。论文分数沿用原报告的 harness 和预算口径。原图链接附在对应段落，可回到图注和上下文核对。</p>
+<p class="refs">项目讨论入口：<a href="https://chatgpt.com/library?file_id=libfile_ad85afb6d4348191ae5d1e376d176623&amp;account_id=personal">六卡 Agentic RL 项目计划</a> · <a href="https://chatgpt.com/library?file_id=libfile_aa588df2006c8191afa167292d1592b1&amp;account_id=personal">办公任务流水线</a> · <a href="https://chatgpt.com/library?file_id=libfile_efbed123e76c8191be9d2550fcf4a1e9&amp;account_id=personal">RL360 × Harbor 调用流程</a> · <a href="https://chatgpt.com/library?file_id=libfile_198daac05a98819191b9e58a4d9c59ba&amp;account_id=personal">Accio 面试题库</a></p>
 </section>
 
+
 <section class="chapter" id="k2">
-<h2 data-anchor="k2">K2-Horizon<a class="heading-link" href="#k2" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">K2-Horizon 是 MBZUAI Institute of Foundation Models（IFM）发布的一组从 0.9B 到 375B-A23B 的模型。旗舰模型从同一个 mid-training checkpoint 出发，分别做五个领域的 RL，再用 ISO-RAM 合并专家权重。作者评估合并后的 checkpoint，根据发现的行为缺口安排最后一轮 supervised fine-tuning（SFT）。</p>
-<h3 id="k2-stages" data-anchor="k2-stages">各模型的训练路线<a class="heading-link" href="#k2-stages" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>375B-A23B 总参数为 375B，每 token 激活 23B。它先在 15.1T tokens 上做 pre-training，再用约 1.9T tokens 完成四阶段 mid-training，将 context window 从 32K 扩到 128K，再到 512K。最后一个 mid-training checkpoint 是五个 RL 专家的共同起点。中等规模和小模型采用不同的 post-training 路线。</p>
-<div class="scroll"><table class="num"><thead><tr><th>模型</th><th>SFT 的起点</th><th>SFT 用量</th></tr></thead><tbody>
-<tr><td>375B-A23B MoE</td><td>五个 RL 专家经 ISO-RAM 合并后的 checkpoint</td><td>280B + 50B，共 330B tokens</td></tr>
-<tr><td>36B-A4B MoVA、32B dense</td><td>各自最后一个 mid-training checkpoint。这两个模型没有 RL 阶段</td><td>各 220B + 50B，共 270B tokens</td></tr>
-<tr><td>7B、3.7B dense</td><td>各自的 merged RL checkpoint。SFT 后再做短程 Final Token Preference Optimization（FTPO），降低长输出中反复生成的概率</td><td>各 200B + 50B，共 250B tokens</td></tr>
-<tr><td>0.9B dense</td><td>交替做 Math/Coding RL，随后合并专家，最后使用 multi-teacher on-policy distillation（MOPD）</td><td>没有 SFT 阶段</td></tr>
+<h2>K2-Horizon · 专家 RL、参数合并与任务生产</h2>
+<p class="lead">K2-Horizon 由 MBZUAI Institute of Foundation Models（IFM）发布。旗舰的关键路线是分别训练五个领域专家、用 ISO-RAM 合并、最后用 SFT 微调。报告也发布了任务生成和采集系统的实现，适合沿着「原始 PR 或文件 → 可执行环境 → reward → 训练」逐层阅读。</p>
+<div class="scroll"><table><thead><tr><th>模型族</th><th>后训练走法</th><th>如何对照</th></tr></thead><tbody>
+<tr><td>375B-A23B MoE</td><td>Search、Tool Use、Knowledge Work、Reasoning、Instruction Following 五个独立 RL 专家。ISO-RAM → SFT。</td><td>23B 为激活参数。官方汇报了各专家、合并和最终模型这几类结果。</td></tr>
+<tr><td>36B-A4B MoVA、32B dense</td><td>在最后的中训 checkpoint 做 SFT。</td><td>报告 §6.6.3 说明这两个发布模型没有单独的 RL 阶段。</td></tr>
+<tr><td>7B、3.7B、0.9B dense</td><td>小模型引入领域 RL 与能力整合。7B/3.7B 在合并后做 SFT，0.9B 未做最后 SFT。小模型 Coding RL 使用数学训练过的起点。</td><td>0.9B 的报告实验还切换 Math–Code–Math–Code 以应对迁移时出现的熵塌缩。</td></tr>
 </tbody></table></div>
-<p class="refs"><a href="https://arxiv.org/html/2611.21003v1#S1.SS1">§1.1 与 Fig. 1：六个模型的训练时间线</a> · <a href="https://arxiv.org/html/2611.21003v1#S6.SS6">§6.6：SFT 配方与数据</a></p>
+<p class="refs"><a href="https://arxiv.org/html/2611.21003v1#S6">报告 §6.2–6.6</a></p>
 
-<h3 id="k2-prism" data-anchor="k2-prism">PRism：用 GitHub PR 构建代码数据和 RL 任务<a class="heading-link" href="#k2-prism" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>PRism 从真实 GitHub PR 提取 issue、改动前后的代码和测试。论文把这些材料用于三个训练用途，每一支的产物和验收方式不同。</p>
-<div class="scroll"><table><thead><tr><th>用途</th><th>构造方式</th><th>规模</th></tr></thead><tbody>
-<tr><td>Developer thoughts（§5.4）</td><td>给模型 PR 元数据、代码改动和变更前的代码，让它补充开发者的意图和步骤间的推理。</td><td>约 21M curated PR 输入，产出 14.6M 文档和 181B tokens。</td></tr>
-<tr><td>Teacher trajectories（§5.5）</td><td>将 PR 改写成独立 coding assignment，由 Qwen3.5-397B-A17B 使用 OpenCode 在改动前的仓库中执行。</td><td>约 2.3M 条轨迹、70B tokens，用于 mid-training。</td></tr>
-<tr><td>RL environments（§5.6）</td><td>锁定 merge base，将真实改动拆成 <code>fix_patch</code> 和 <code>test_patch</code>，用测试建立可执行 verifier。</td><td>约 64K 个环境通过基础验证，约 38K 个高质量环境用于 RL。</td></tr>
+<h3>PRism · 同一批 PR，可以产出三类数据</h3>
+<div class="scroll"><table><thead><tr><th>用途</th><th>构造方式</th><th>原文规模</th></tr></thead><tbody>
+<tr><td>§5.4 Developer thoughts</td><td>给模型 PR 元数据、改动和改前代码，只合成开发者意图与步骤间的思考，再与真实代码变更拼合。</td><td>约 21M curated PR 输入。产出 14.6M 文档、181B token。</td></tr>
+<tr><td>§5.5 PRism 任务与 teacher 轨迹</td><td>改写成一个独立 coding assignment，让 teacher 在改前仓库做任务。报告此支线用难度控制来筛选数据。</td><td>约 2.3M teacher 轨迹、70B token，用于中训练。teacher 为 Qwen3.5-397B-A17B，经 OpenCode 在改前仓库执行。</td></tr>
+<tr><td>§5.6 PRism RL 环境</td><td>需要可执行验证。用 PR 的 merge base 锁定起点，真实 diff 拆出 <code>fix_patch</code> 与 <code>test_patch</code>。用模型写需求、预测环境和测试命令。</td><td>约 64K 环境通过基础验证，约 38K 高质量环境用于 RL。</td></tr>
 </tbody></table></div>
-<p>RL 环境构建先筛掉缺少可验证行为变化的候选，再用 GPT-OSS-120B 评估可用性和难度，在 17 个领域中抽样。随后用 OpenCode 与 Qwen3.5-397B-A17B 搭建依赖、Dockerfile 和 verifier，并用静态检查及独立 solver 审核。合格任务从同一 merge base 复现，目标测试在参考 patch 应用前失败、应用后通过，最终导出为 Harbor task。论文的 38K 是环境产线规模，375B-A23B 的五个 RL 专家中没有单列 SWE 专家。</p>
-<p class="refs"><a href="https://arxiv.org/pdf/2611.21003#page=45">Fig. 17：PRism 数据流</a> · <a href="https://arxiv.org/html/2611.21003v1#S5.SS6">§5.6 与 Fig. 19：RL 环境构建</a></p>
+<p>§5.6 先从 PR 中剔除缺少可验证行为变化的候选，再用 GPT-OSS-120B 评估可用性和难度，按 17 个域做平衡抽样。用 OpenCode + Qwen3.5-397B-A17B 构建依赖、Dockerfile、验收脚本，另以静态检查和 test-analyst 审计。agent 从 merge base 的工作树求解，测试在初始代码失败，应用参考实现后成功。最终用独立 solver 检查真实可解性、依赖完整性、描述和 verifier 对齐，再把通过的环境导出为 Harbor 任务。</p>
+<p>需要把 38K 的数据产线和旗舰 §6.3 的专家列表分开。报告的旗舰五专家没有单列 SWE 专家。小模型则明确有 Coding RL。若只引用 38K 数据规模，仍无法由它推出 375B 的 SWE 训练配额。</p>
+<div class="figure-links"><strong>原图定位</strong> <a href="https://arxiv.org/pdf/2611.21003#page=45">Fig. 17 PRism 总流程</a> · <a href="https://arxiv.org/html/2611.21003v1#S5.SS6">Fig. 19 RL 环境构造</a>。Fig. 19 里的 patch 拆分是确定性的，LLM 主要负责把真实改动解释为任务并构建可执行环境。</div>
 
-<h3 id="k2-office-pipelines" data-anchor="k2-office-pipelines">办公任务数据：公开文档与仓库文件<a class="heading-link" href="#k2-office-pipelines" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>第 5.9 节从两种来源构建知识工作任务。一支从公开网站收集附件，另一支从代码仓库提取真实办公文件。两支都先构造任务，再让 teacher 在指定工作区中完成它。第 6.3 节的 Knowledge Work RL 使用的是单独筛选的任务集。</p>
-<div class="scroll"><table><thead><tr><th>来源</th><th>生成流程</th><th>规模</th></tr></thead><tbody>
-<tr><td>公开网页文件（§5.9.1）</td><td>按 18 个 NAICS 行业及 89 个 O*NET 职业收集公开附件，用任务模板和随机参数生成请求。teacher 在 OpenCode、Stirrup 等 harness 中解决任务。</td><td>约 115K 附件，329.2K teacher 轨迹、28.2B tokens。</td></tr>
-<tr><td>仓库中的办公文件（§5.9.2）</td><td>为文件匹配 57 类工作模板。Designer 提出要变化的任务要素，sampler 选取具体值，Writer 在新会话中写需求、初始工作区和附件。使用改版 Forge + Cowbox 运行 Kimi K2.6。</td><td>170,520 项生成任务。过滤后有 154,888 条解题轨迹和 165,657 条任务编写轨迹，共 23.55B tokens。</td></tr>
-<tr><td>Knowledge Work RL（§6.3）</td><td>agent 在 sandbox 内处理文档并提交文件，judge 按交付标准给连续 reward。部分输入会附文档页面图像。</td><td>5.6K 项 RL 任务，每题 32 条 rollout，每批 64 题，context 最大 128K。</td></tr>
+<h3>§5.9 · 办公文件的两条产线</h3>
+<div class="scroll"><table><thead><tr><th>来源</th><th>如何合成与采轨迹</th><th>产出</th></tr></thead><tbody>
+<tr><td>§5.9.1 公开网页文件</td><td>按 18 个 NAICS 行业及 89 个 O*NET 职业检索和筛选，保留约 115K 公开附件。组合输入包、五类任务族、随机设计变量，再由模型写工作请求。采集使用 OpenCode、Stirrup 等，随机化工具名、路径、系统提示与技能。有些轮次由用户模拟器追加需求。</td><td>Table 20 共 329.2K teacher 轨迹、28.2B token。Kimi K2.6 63.6K / 3.5B，Kimi K3 220.0K / 17.7B，DeepSeek-V4-Flash 45.6K / 7.0B。</td></tr>
+<tr><td>§5.9.2 仓库里的办公文件</td><td>从 85K 仓库收集约 1.3M 文件，分配 57 个工作 meta-template。Designer 提出行为设计轴，外部 sampler 固定抽样结果，Writer 用新会话写需求、初始工作区和配套材料。两段与 teacher 采集均用 Kimi K2.6 和修改版 Forge + Cowbox。</td><td>1.08M 已分类文件 → 254K 匹配文件 → 269K 文件/模板对 → 170,520 任务。Table 21 过滤后 154,888 解题 rollout / 11.70B token，165,657 写任务轨迹 / 11.85B，合计 320,545 / 23.55B。</td></tr>
+<tr><td>§6.3 Knowledge Work RL</td><td>从该类任务管线取子集。agent 在 sandbox 内改文件，再提交交付物。输入可按任务路由附最多 24 页文档图片。judge 检查文件与任务标准，给连续 reward。GRPO 同一组保持相同接口随机化配置。</td><td>5.6K RL 任务。每组 32 条、每批 64 题、名义 2,048 候选，128K context。</td></tr>
 </tbody></table></div>
-<p>公开示例以 <code>HumanAssociated.xlsx</code> 为种子。Designer 定义数据录入任务的变量，<code>cast.py</code> 决定本次取值，Writer 据此生成约束、初始文件和评分标准。这份样例展示了如何从同一模板生成可复用的文件任务。</p>
-<p class="refs"><a href="https://arxiv.org/html/2611.21003v1#S5.SS9">§5.9：文件任务合成</a> · <a href="https://arxiv.org/pdf/2611.21003#page=54">Fig. 21 与 Tables 20–21</a> · <a href="https://github.com/ifm-ai/file-manipulation-pipeline/blob/main/examples/task_0cd8c4dec8746ffb290a/README.md">IFM 公开样例</a></p>
+<div class="case"><p><strong>官方 worked example。</strong> <code>HumanAssociated.xlsx</code> 是真实空白工作表。B5 模板指定协议驱动的数据录入场景，Designer 提出轴并通过 <code>cast.py</code> 选变量，Writer 将选中的组合变成可交付任务、字段核对和参考附件。原型把它导出为 Harbor task。公开材料提供原始工作表与设计文本，项目回放中的配套 PDF/XLSX 为按要求重建的合成附件。</p><p class="refs"><a href="https://github.com/ifm-ai/file-manipulation-pipeline/blob/main/examples/task_0cd8c4dec8746ffb290a/README.md">官方样例与步骤</a> · <a href="https://arxiv.org/pdf/2611.21003#page=54">原图 Fig. 21</a></p></div>
 
-<h3 id="k2-async-grpo" data-anchor="k2-async-grpo">领域专家 RL 与 RL360<a class="heading-link" href="#k2-async-grpo" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>五个专家各用自己的环境和 verifier。GRPO 按同一任务的多条 rollout 计算组内 advantage。loss 首先在一条轨迹的模型 token 上取平均，再在组内等权聚合。tool output 和模拟用户消息保留在 context 中，计算 loss 时用 mask 排除。生成策略与更新策略不同时，使用逐 token importance ratio，上限为 2.0。</p>
-<div class="scroll"><table class="num"><thead><tr><th>专家</th><th>每批 prompt × 每题 rollout</th><th>Context</th><th>Reward 来源</th></tr></thead><tbody>
-<tr><td>Knowledge Work</td><td>64 × 32</td><td>128K</td><td>提交文件与任务 rubric</td></tr>
+<h3>全异步 GRPO 与 RL360</h3>
+<p>报告在完整多轮轨迹上计算组内标准化优势，tool output 和模拟用户 token 屏蔽。每条轨迹先按生成 token 做 mean，然后对组内轨迹等权。其单步策略梯度用 <code>ρ = stopgrad(min(π_trainer / π_rollout, 2.0))</code> 乘以 <code>A × log π_trainer</code>。组内 reward 标准差为 0 的样本组丢弃并 oversample。环境原因、模型错误、上下文上限分别归因。</p>
+<div class="scroll"><table class="num"><thead><tr><th>专家</th><th>每批 prompt × 每题 rollout</th><th>上下文</th><th>终局信号</th></tr></thead><tbody>
+<tr><td>Knowledge Work</td><td>64 × 32</td><td>128K</td><td>文件交付物的连续 judge 分</td></tr>
 <tr><td>Tool Use</td><td>16 × 128</td><td>128K</td><td>数据库状态断言和模型 grader，部分有用户模拟</td></tr>
-<tr><td>Search</td><td>64 × 32</td><td>96K</td><td>搜索回答与 ground truth</td></tr>
-<tr><td>Reasoning</td><td>64 × 16</td><td>64K</td><td>规则优先，部分使用 GPT-OSS-120B judge</td></tr>
-<tr><td>Instruction Following</td><td>128 × 8</td><td>128K</td><td>指令跟随与适当拒答</td></tr>
+<tr><td>Search</td><td>64 × 32</td><td>96K</td><td>Web/本地索引，回答与 ground truth 对照</td></tr>
+<tr><td>Reasoning</td><td>64 × 16</td><td>64K</td><td>约 7.5K 难题，规则优先，部分 GPT-OSS-120B judge</td></tr>
+<tr><td>Instruction Following</td><td>128 × 8</td><td>128K</td><td>15K prompts，约一半指令任务、一半事实回忆与允拒答题</td></tr>
 </tbody></table></div>
-<p>全异步模式下，一条 episode 可跨权重版本继续执行。系统保留 sandbox 和工具会话，训练侧保留动作生成时的 logprob。任一 token 的 staleness 超过 5 时，整条轨迹从训练 batch 中丢弃。部分专家使用 one-step async。RL360 公开实现中，Miles 编排 rollout 与训练，Harbor 运行任务和 verifier，SMG 将模型请求路由给 SGLang，Megatron-LM 更新参数。</p>
-<p class="refs"><a href="https://arxiv.org/html/2611.21003v1#S6.SS1">§6.1–6.3 与 Fig. 38：系统与 RL</a> · <a href="https://github.com/ifm-ai/RL360">RL360 实现</a></p>
+<p>全异步模式给长 agent 任务用，推送权重时在请求层暂停并保留 sandbox、tool session、模拟用户状态，续跑可跨策略版本。逐 token 用实际行为策略的 logprob。若任一 token 的 staleness 超过 5，整条轨迹从训练 batch 丢弃。报告也对部分专家用了 one-step async，采集池在批边界等待，最大落后一版。协议和数字按 §6.2/Table 29 解读。</p>
+<p>RL360 将 Miles 的训练与采集编排、Harbor 的任务执行、SMG 的推理路由、SGLang 的生成、Megatron-LM 的参数更新拆成服务。公开的 Harbor 路径里，agent server 运行 trial，harness 每次调用推理 endpoint，结束后连接 token 轨迹与 verifier reward 再交给学习端。Miles 的职责覆盖调度与训练，SMG 和 harness 端的 token 记录承担推理和轨迹相关工作。</p>
+<p class="refs"><a href="https://arxiv.org/html/2611.21003v1#S6.SS1">Fig. 38 与 RL360 原文</a> · <a href="https://github.com/ifm-ai/RL360">RL360 公开实现</a> · <a href="https://github.com/radixark/miles">Miles</a> · <a href="https://github.com/smg-project/smg">SMG</a></p>
 
-<p>Knowledge Work expert 的训练曲线给出了一个例子。论文报告的 Pass@1 从 73.3% 升到 89.3%，Pass@32 从 90.7% 升到 98.1%。这两组数字分别反映单次 rollout 的成功率和多次尝试覆盖的任务比例。</p>
-
-<h3 id="k2-iso-ram" data-anchor="k2-iso-ram">ISO-RAM：合并领域专家<a class="heading-link" href="#k2-iso-ram" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>ISO-RAM 在权重空间合并五个专家。ISO-merger 用于 attention 和 shared experts：保留基座矩阵的奇异值，组合各专家对奇异向量的改动，并处理专家更新方向之间的重叠。RAM 用于其余权重：多个专家同时修改的位置取平均，单一专家修改的位置保留完整改动。这一步把五份 checkpoint 合成一个模型，供评估和下一轮 SFT 使用。</p>
-<p class="refs"><a href="https://arxiv.org/html/2611.21003v1#S6.SS4">§6.4 与 Table 30：ISO-RAM 和专家能力对照</a></p>
-
-<h3 id="k2-post-rl-sft" data-anchor="k2-post-rl-sft">Post-RL SFT：补齐评估发现的行为缺口<a class="heading-link" href="#k2-post-rl-sft" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在常见的 <code>SFT → RL</code> 配方里，SFT 为 RL 提供可用的初始策略。K2-Horizon 的旗舰配方在专家合并之后另加一轮 SFT。作者先测 merged RL checkpoint，再用示范轨迹补齐评估发现的缺口。对于 harness 格式、何时等待这类具体行为，示范能在对应的 assistant turn 给出监督。</p>
-<p>这一步施加在 <strong>375B-A23B 旗舰和 7B、3.7B 两个小模型</strong>的 merged RL checkpoint 上。用于生成任务和示范的主要 teacher 是 DeepSeek-V4-Flash 与 Kimi K3。SFT 第一阶段保留未按正确性筛选的轨迹，最后学习率衰减阶段再重放其中通过验证的轨迹。旗舰的两阶段合计 330B tokens，属于完整训练阶段。</p>
-<h4 id="k2-terminal-bench" data-anchor="k2-terminal-bench">Terminal-Bench 2.1：Terminus-2 的格式和会话行为<a class="heading-link" href="#k2-terminal-bench" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p>Terminus-2 给 agent 一个持续运行的 terminal session，并要求用 JSON 发下一组指令。论文在同一套评测里比较 375B-A23B 的三个 checkpoint。</p>
-<div class="scroll"><table class="num"><thead><tr><th>指标</th><th>Mid-training 结束</th><th>合并 RL 专家后</th><th>SFT 后发布模型</th></tr></thead><tbody>
+<h3>ISO-RAM 与效果</h3>
+<p>ISO-merger 在 attention 和 shared expert 的矩阵上保留基座奇异值，组合各专家奇异向量的改变量，并用重叠感知系数避免共用方向被重复加权。RAM 合并 routed experts、router 和归一化等其余权重，平均多个专家都更新的位置，保留仅单个专家贡献的位置。(实现依赖同一基座和兼容参数结构。) 参数合并在权重空间直接工作，MOPD 则要采学生轨迹并用老师的 token 分布训练。</p>
+<p>§6.3 的训练中，Knowledge Work expert Pass@1 从 73.3% 提高到 89.3%，Pass@32 从 90.7% 到 98.1%。两者差距由 17.4 降为 8.8 个百分点，显示成功方案被采到的概率提高，同时至少一次成功的任务覆盖在扩大。作者提醒，长轨迹晚完成会改变每步 batch 的构成。最终 375B-A23B 的 Table 31 报告 Terminal-Bench 2.1 70.2、SWE-bench Pro strict 42.6、SWE-Atlas-QnA strict 48.4、GDPval-AA Elo 1,441。strict 的 agent 阶段不能上外网，环境构建和 verifier 各有独立的网络规则。</p>
+<p class="refs"><a href="https://arxiv.org/html/2611.21003v1#S6.SS4">ISO-RAM 与 Table 30</a> · <a href="https://arxiv.org/html/2611.21003v1#S7.SS2">最终评测 Table 31</a></p>
+<h4>Terminal-Bench 2.1 · RL 的迁移与 SFT 的协议学习</h4>
+<div class="scroll"><table class="num"><thead><tr><th>同一 Terminus-2 评测</th><th>中训末</th><th>专家合并后</th><th>发布 checkpoint</th></tr></thead><tbody>
 <tr><td>任务通过率</td><td>37.8%</td><td>46.1%</td><td>70.2%</td></tr>
-<tr><td>格式拒绝次数 / trial</td><td>1.49</td><td>3.26</td><td>0.11</td></tr>
+<tr><td>格式拒绝 / trial</td><td>1.49</td><td>3.26</td><td>0.11</td></tr>
 </tbody></table></div>
-<p>专家 RL 没用 Terminal-Bench 相关任务，合并后通过率已提高，但 JSON 格式拒绝变多。SFT 包含 Terminus-2 示范，因此作者进一步检查了持久会话中的行为。SFT Phase 1 起，反复发送中断指令的 trial 降至 1% 以下。发布模型在会话暂时无输出时更常等待，平均交互轮数也从 43.6 降到 24.9。这里的证据来自多个 checkpoint 的行为对照，适用于论文所用的 harness、任务和训练配方。</p>
-<p class="refs"><a href="https://arxiv.org/html/2611.21003v1#S6.SS6">§6.6：SFT 目标与训练规模</a> · <a href="https://arxiv.org/html/2611.21003v1#S7.SS5">§7.5 与 Fig. 43：阶段间行为对照</a></p>
-<p>最终的 375B-A23B 在论文 Table 31 中得到 Terminal-Bench 2.1 70.2、SWE-bench Pro strict 42.6、SWE-Atlas Codebase QnA strict 48.4 和 GDPval-AA Elo 1,441。strict 模式在 agent 运行阶段限制外网访问，环境构建与 verifier 有各自的网络规则。<a href="https://arxiv.org/html/2611.21003v1#S7.SS2">Table 31</a></p>
+<p>最后的平均交互轮数从 43.6 降到 24.9。RL 数据没有 Terminus-2 轨迹，SFT 包含该 harness 的示范。合并后通过率先升，但 JSON 格式拒绝暂时增加。SFT 后出现更多在终端无新输出时等待的动作，反复中断的行为显著减少。这个对照适合说明任务迁移、格式跟随和会话管理可能在不同阶段变化。</p>
+<p class="refs"><a href="https://arxiv.org/pdf/2611.21003v1#page=108">原文 Fig. 43</a> · <a href="https://arxiv.org/html/2611.21003v1#S7.SS5">§7.5 行为分析</a></p>
 </section>
 
 <section class="chapter" id="mimo">
-
-<h2 data-anchor="mimo">MiMo-V2.6<a class="heading-link" href="#mimo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">MiMo-V2.6 把 RL 的扩展分成三个相互依赖的部分：增加每步的有效 rollout 数，增加任务环境与 harness 的多样性，以及用更细的评分区分通过相同测试的解法。两款模型都在 agent-centric mid-training 后做短程 SFT，然后运行一次大规模 mixed-domain RL。mixed-domain RL 之后，报告还使用 Multi-Prefix Multi-Teacher On-Policy Distillation（MOPD²）整合额外能力。</p>
-<h3 id="mimo-training" data-anchor="mimo-training">大批量 mixed-domain RL<a class="heading-link" href="#mimo-training" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h2>MiMo-V2.6 · 大批量混合 RL 与组内评分</h2>
+<p class="lead">Xiaomi LLM-Core 把多领域和多 harness 放进一次大规模混合 RL。报告的雏形是短 SFT 冷启动 → MixRL → Multi-Prefix Multi-Teacher On-Policy Distillation（MOPD²）。模型、环境、grader 与采集系统一起扩大。</p>
 <div class="scroll"><table class="num"><thead><tr><th>统计口径</th><th>参数与配置</th><th>阅读要点</th></tr></thead><tbody>
 <tr><td>架构</td><td>Pro 1.02T 总参数 / 42B 激活。Flash 310B / 15B。混合滑动窗口与全局注意力，训练场景上下文可达 1M。</td><td>激活参数近似说明单 token 计算参与量。部署时仍需为全部存放的权重、KV cache、并行和通信预算。</td></tr>
 <tr><td>生产 MixRL</td><td>1,568 prompts × 16 rollouts = 25,088 条候选。报告约 2.7–3.7B token/步、约 110K–150K token/序列。GRPO，partial rollout，staleness 4。</td><td>技术报告给名义 batch 规模。过滤、调度和失败改变采样开销与实际保留内容。</td></tr>
 <tr><td>任务混合比</td><td>Agentic/竞赛代码 68%，通用工具 12%，视觉设计 13%，上下文遵循 3%，网安 4%。</td><td>该比例是训练任务配置。若按结果先到先训练，慢域容易被低估。</td></tr>
+<tr><td>开源 9B 实验</td><td>Qwen3.5-9B 做 SFT，MiMo 生成数据 77.4B total / 27.2B loss token。公共环境约 7K 题，另有约 1K 音乐场景。</td><td>报告按 task ID 近似统计 Code 3K、General 1K、Visual 2K、Cyber 1K。公开 <code>code.parquet</code> 的固定版本为 2,602 行，数据行指向预构建环境。公开数据与旗舰内部混训规模分别看。<a href="https://huggingface.co/datasets/XiaomiMiMo/MiMo-V2.6-RL-oss/tree/e8e81e4945270b6212204bad99de1e598f7fb077">公开数据固定版本</a></td></tr>
+<tr><td>公开 Code launcher</td><td>8 × 8 GPU，共卡默认 <code>colocate_async</code>。64 prompts × 16。actor TP=8、CP=1，rollout TP=2。上下文上限 262,144，单次生成上限 32,768，off-policy 阈值 2。</td><td>工程复现入口的默认值来自 shell overrides 与 recipe 的合并。多轮轨迹可以远长于单次生成上限。</td></tr>
 </tbody></table></div>
 <p class="refs"><a href="https://arxiv.org/html/2610.11959v1#S4">报告 §4–7</a> · <a href="https://github.com/XiaomiMiMo/verl/blob/79090e58195e80a9cfe251c95ae7a78a2132b6e2/scripts/code/train.sh">公开 Code launcher 固定提交</a></p>
 
-<h3 id="mimo-task-generation" data-anchor="mimo-task-generation">代码与通用 Agent 的训练环境<a class="heading-link" href="#mimo-task-generation" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3>Code Agent 与 General Agent 怎样造任务</h3>
 <p><strong>Code。</strong> 将 PR/issue 和可运行的仓库状态包装成「任务说明、初始环境、验证测试」，扩展到其它来源的仓库工作。测试要同时检查新增要求和已有行为。对具备 reference patch 的任务，原环境应 F2P 失败、P2P 成功，应用 patch 后两类都成功，报告要求 8 次重复执行稳定。另每题采 4 条真实尝试，由 auditor 将说明、测试、参考 patch、提交和日志放在一起审查。若测试放过错误解或拒绝正确解，回到任务说明与 verifier 修订。这样做同时控制 reward 噪声和 specification/test 不一致。</p>
-<p><strong>General。</strong> 先收集真实文件并搭建本地软件 mock，再让 planner 规划跨附件和数据库的一致事实。多个生成 agent 写文件和填库，review agent 检查数字、实体、时间线与引用。任务 agent 在环境里探索后据种子构造请求。验收拆为原子 rubric，用程序查文件格式、数据库值等确定项，用 self-hosted SFT grader 审开放项。验收还检查是否误改无关记录，以及 rubric 能否接受不同的有效解。</p>
-<div class="figure-links"><strong>论文图示</strong> <a href="https://arxiv.org/html/2610.11959v1#S4.SS2.SSS1">Fig. 4 代码任务合成</a> · <a href="https://arxiv.org/html/2610.11959v1#S4.SS2.SSS2">Fig. 5 通用环境与 rubric</a>。</div>
+<p><strong>General。</strong> 先收集真实文件并搭建本地软件 mock，再让 planner 规划跨附件和数据库的一致事实。多个生成 agent 写文件和填库，review agent 检查数字、实体、时间线与引用。任务 agent 在环境里探索后据种子构造请求。验收拆为原子 rubric，用程序查文件格式、数据库值等确定项，用 self-hosted SFT grader 审开放项。照顾无关记录是否被修改，以及其余有效解是否会被 rubric 错杀。</p>
+<div class="figure-links"><strong>原图定位</strong> <a href="https://arxiv.org/html/2610.11959v1#S4.SS2.SSS1">Fig. 4 代码任务合成</a> · <a href="https://arxiv.org/html/2610.11959v1#S4.SS2.SSS2">Fig. 5 通用环境与 rubric</a>。读图时顺着「来源 → 任务 → 验证」找每一轮筛选输入与输出。</div>
 
 <figure class="chart">
 <a href="https://arxiv.org/html/2610.11959v1#S4.F6"><img loading="lazy" src="https://arxiv.org/html/2610.11959v1/reward_hack.png" alt="MiMo-V2.6 论文图 6，环境验收、训练过程审计及两种模型的确认异常占比"></a>
 <figcaption>MiMo-V2.6 原文 Fig. 6。训练前验证环境，训练中审计轨迹。报告记录的确认异常比例在两种模型的训练中低于 2%。这个数值受审计覆盖和检测能力影响。</figcaption>
 </figure>
-<h3 id="mimo-grs-gar" data-anchor="mimo-grs-gar">组内评分：GRS 与 GAR<a class="heading-link" href="#mimo-grs-gar" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3>GRS 与 GAR 改的是哪个量</h3>
 <div class="scroll"><table><thead><tr><th>机制</th><th>评分过程</th><th>梯度信号</th></tr></thead><tbody>
 <tr><td>GRS<br>Groupwise Reward Synthesis</td><td>在部分高通过率任务上，先离线比较尝试并合成 task-specific solution/behavior rubric。训练时 scorer 逐条打分。</td><td>新 reward = test reward × solution score × behavior score。失败仍为 0。全通过组有可能因质量分不同而恢复组内差异。</td></tr>
 <tr><td>GAR<br>Groupwise Advantage Redistribution</td><td>对其余选定 Code 任务的 mixed-outcome group，线上 grader 一次比较多个补丁和证据。发现确证的无效通过后修正 reward、重算组统计。</td><td>在通过轨迹间重新分配正优势。未 capped 的写法用共同缩放 λ 保存正优势总量。失败轨迹保持其重算后的优势。该机制作用于序列层面。</td></tr>
 </tbody></table></div>
 <p>手算一组：[1,1,0,0] 中心化为 [+0.5,+0.5,−0.5,−0.5]。若两个通过解的质量因子分别为 1 和 0.5，则 λ=1/(0.5+0.25)=4/3，未 capped 正优势变成 2/3 和 1/3。沿同一条轨迹广播后，两条通过轨迹的训练权重不同。若想定位某个有效调用或失败回退，仍需额外的步骤级信号。</p>
 <p>论文还在达到一定通过率的组里，用成功样本的相对长度构造参考线，对超出参考线的成功轨迹扣分。它优先在可解的同题样本中比较效率。跨域全局硬长度惩罚会把任务复杂度和策略拖沓混在一个量里。</p>
-<div class="figure-links"><strong>论文图示</strong> <a href="https://arxiv.org/pdf/2610.11959#page=17">Fig. 7 GRS/GAR 并排图</a>。右图展示通过测试的轨迹如何重新分配正 advantage。</div>
+<div class="figure-links"><strong>原图定位</strong> <a href="https://arxiv.org/pdf/2610.11959#page=17">Fig. 7 GRS/GAR 并排图</a>。图右的柱子对应组内优势重分配，Fig. 7 前后给出公式和生效条件。</div>
 
 <p><strong>GAR 消融。</strong> Fig. 8 用 Flash 的 code-only RL 对照，有无 GAR 共享 batch 128 和 token-mean。报告观察到有 GAR 时 DeepSWE avg@3 的提升持续到第 52 步，平均轮次大致稳定。去掉后轮次和 token 增长快，更多任务撞到长度上限。这里的 token-mean 是消融的控制设置，旗舰混训采用 prompt-mean。<a href="https://arxiv.org/pdf/2610.11959v1#page=19">原图 Fig. 8</a></p>
-<h3 id="mimo-stability" data-anchor="mimo-stability">异步 rollout 与训练稳定性<a class="heading-link" href="#mimo-stability" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>报告用 Muown，主训练学习率 3e−6、grad clip 1.0。GRPO 目标按 prompt 聚合。token 级 IS 使用生成时保存的 behavior 概率与 trainer 当前概率，partial rollout 的历史采样概率沿用生成时记录。按优势正负各设比例上下界，初始均为 [0.2, 5.0]，并报告随 entropy 调整。在越界位置使用 mask。这个 mask 直接决定哪些 token 进入当前更新。</p>
-<p>MoE 路由有两项相互关联的工程措施：R3 重放采样侧路由用来对齐训推，冻结 router 参数用来约束训练中专家负载漂移。Fig. 11 对照中，router 可训练的 Pro 在前 20 步里，第 9 层专家负载 CV 从 0.78 到 2.0，峰值从平均的 6× 到 16×，冷专家从 0.5% 到 22%。恢复初始 router 后负载接近初态，作者报告该检查点的 benchmark 表现保持。</p>
+<h3>训练稳定性和推理侧元数据</h3>
+<p>报告用 Muown，主训练学习率 3e−6、grad clip 1.0。GRPO 目标按 prompt 聚合。token 级 IS 使用生成时保存的 behavior 概率与 trainer 当前概率，partial rollout 的历史采样概率沿用生成时记录。按优势正负各设比例上下界，初始均为 [0.2, 5.0]，并报告随 entropy 调整。在越界位置使用 mask。和 PPO 的 <code>min(rA, clip(r)A)</code> 比较时，应讲清超界样本究竟被屏蔽还是保留单侧纠正梯度。</p>
+<p>MoE 路由有两项相互关联的工程措施：R3 重放采样侧路由用来对齐训推，冻结 router 参数用来约束训练中专家负载漂移。Fig. 11 对照中，router 可训练的 Pro 在前 20 步里，第 9 层专家负载 CV 从 0.78 到 2.0，峰值从平均的 6× 到 16×，冷专家从 0.5% 到 22%。恢复初始 router 后负载接近初态，作者报告该检查点的 benchmark 表现保持。该证据对应这组实验的路由漂移原因。</p>
 <p>Harness Pool 让不同代码实现各自驻在持久 actor pool，组内共用 harness 配置。Sample Mixer 在任务完成速度与通过率不均时维持来源构成。Payload Porter 将重载荷写入分布式存储，driver 只调度 reward、长度、数据 key 等元数据。训练处再取 token、logprob、routing replay 和多模态 payload。公开 MiMo code 路径接入 Uni-Agent。General/Design 另有 agent loop。报告中的完整生产服务与公开 fork 应按各自版本阅读。</p>
 
-<p>MiMo §6.1 用 <code>Sample → Sequence → Context → Segment</code> 表达一个任务组、多条 rollout、可连续训练的上下文与局部生成片段。工具格式、重复行为等局部信号可以在 segment 上打 mask 或改优势，再按所定义的 loss 聚合。Context 划分界定了哪些生成片段能按同一连续 token prefix 进行计算。</p>
-<h3 id="mimo-mopd" data-anchor="mimo-mopd">MOPD² 与评测结果<a class="heading-link" href="#mimo-mopd" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>标准 MOPD 由学生自己交互完成长 rollout，匹配所分配领域 teacher 的输出分布。Prefix-conditioned OPD 从 teacher rollout 或 SFT 示范取多个 pre-assistant 历史。一条含 k 个 assistant turn 的轨迹可提取 k 个前缀，每个让学生只生成当前一轮，老师在相同历史和学生已生成前缀上给 token 级监督。这种做法可以复用现成的环境历史，省去学生从起点执行到当前轮的成本。给定历史的来源会影响学生实际接触到的状态分布。原图把 Standard MOPD、Teacher-Prefix OPD 和 SFT-Prefix OPD 并排展示。<a href="https://arxiv.org/html/2610.11959v1#S5.SS6">Fig. 13 与 §5.6</a></p>
+<p>MiMo §6.1 用 <code>Sample → Sequence → Context → Segment</code> 表达一个任务组、多条 rollout、可连续训练的上下文与局部生成片段。工具格式、重复行为等局部信号可以在 segment 上打 mask 或改优势，再按所定义的 loss 聚合。长轨迹多分支时，先问现在哪段 token 共享同一个可靠前缀。</p>
+<h3>MOPD² 与实验证据</h3>
+<p>标准 MOPD 由学生自己交互完成长 rollout，匹配所分配领域 teacher 的输出分布。Prefix-conditioned OPD 从 teacher rollout 或 SFT 示范取多个 pre-assistant 历史。一条含 k 个 assistant turn 的轨迹可提取 k 个前缀，每个让学生只生成当前一轮，老师在相同历史和学生已生成前缀上给 token 级监督。省掉从开头到该步的重复交互。后续需要验证学生自主进入的失误状态能否被覆盖。原图把 Standard MOPD、Teacher-Prefix OPD 和 SFT-Prefix OPD 并排展示。<a href="https://arxiv.org/html/2610.11959v1#S5.SS6">Fig. 13 与 §5.6</a></p>
 <div class="scroll"><table class="num"><thead><tr><th>观察</th><th>原报告数值</th><th>如何解读</th></tr></thead><tbody>
 <tr><td>DeepSWE v1.1 RL 曲线</td><td>Pro 58.4 → 72.6、Flash 48.7 → 65.7，avg@3。</td><td>Fig. 3 的 RL 阶段结果。最终 Table 3 另报告 Pro 71.9、Flash 67.9，分别跟随其报告口径。</td></tr>
 <tr><td>成本分解</td><td>Pro $2.6M、Flash $0.9M。Pro rollout 43.8%、训练 43.5%、grader 12.7%。</td><td>这是作者的大规模 RL 成本核算，grader 时间需要进系统预算。</td></tr>
@@ -395,42 +161,29 @@ pre code { color: inherit; background: none; font: inherit; white-space: pre; pa
 <tr><td>9B 公开环境复现</td><td>SWE Verified：60.0 → 61.1 → 66.2。SWE Pro：32.0 → 44.6 → 47.6。Terminal 2.1：27.0 → 37.1 → 52.8。AutomationBench：5.0 → 30.3 → 33.1。</td><td>顺序为 Qwen3.5-9B → Distill SFT → 对应域 RL。两项 SWE 用 avg@3，Terminal/Automation 用 avg@1。</td></tr>
 </tbody></table></div>
 <p class="refs"><a href="https://arxiv.org/pdf/2610.11959#page=23">原图 Fig. 10 · 跨 harness 曲线</a> · <a href="https://arxiv.org/html/2610.11959v1#S7">报告 §7 开放环境与 Table 6</a></p>
-
-<h3 id="mimo-reproduction" data-anchor="mimo-reproduction">开放环境与复现实验<a class="heading-link" href="#mimo-reproduction" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>论文 §7 另用 Qwen3.5-9B 验证开放任务环境。作者从 MiMo 收集 SFT 轨迹，再分别使用开放 RL 环境训练。下表是 9B 实验与公开代码的口径。</p>
-<div class="scroll"><table><thead><tr><th>资源</th><th>规模或配置</th><th>说明</th></tr></thead><tbody><tr><td>开源 9B 实验</td><td>Qwen3.5-9B 做 SFT，MiMo 生成数据 77.4B total / 27.2B loss token。公共环境约 7K 题，另有约 1K 音乐场景。</td><td>报告按 task ID 近似统计 Code 3K、General 1K、Visual 2K、Cyber 1K。公开 <code>code.parquet</code> 的固定版本为 2,602 行，数据行指向预构建环境。公开数据与旗舰内部混训规模分别看。<a href="https://huggingface.co/datasets/XiaomiMiMo/MiMo-V2.6-RL-oss/tree/e8e81e4945270b6212204bad99de1e598f7fb077">公开数据固定版本</a></td></tr>
-<tr><td>公开 Code launcher</td><td>8 × 8 GPU，共卡默认 <code>colocate_async</code>。64 prompts × 16。actor TP=8、CP=1，rollout TP=2。上下文上限 262,144，单次生成上限 32,768，off-policy 阈值 2。</td><td>工程复现入口的默认值来自 shell overrides 与 recipe 的合并。多轮轨迹可以远长于单次生成上限。</td></tr></tbody></table></div>
-
 </section>
 
 <section class="chapter" id="k3">
-
-<h2 data-anchor="k3">Kimi K3<a class="heading-link" href="#k3" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">Kimi K3 是月之暗面发布的原生多模态模型，总参数 2.8T、每 token 激活 104B，支持 1M context。它的 post-training 同时沿两个维度扩展：用领域专家学习不同任务，再让每个领域的专家适应不同推理预算。最后通过 multi-teacher on-policy distillation（MOPD）训练统一的模型。</p>
-<h3 id="k3-pipeline" data-anchor="k3-pipeline">从 SFT cold start 到 multi-effort RL<a class="heading-link" href="#k3-pipeline" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>论文 §4.1 首先用 SFT 初始化基础的推理、工具使用和 agent 行为。RL 阶段在 General、General Agent、Coding Agent 三个领域上训练，分别构造 Low、High 和 Max 三种 effort，共九个领域与预算组合。这样可以在同一个模型中暴露推理强度选择，由使用者根据任务和延迟要求调整。</p>
-<h3 id="k3-domains" data-anchor="k3-domains">训练领域与 reward<a class="heading-link" href="#k3-domains" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h2>Kimi K3 · 按领域和推理预算训练九个专家</h2>
+<p>月之暗面的 Kimi K3 为 2.8T 总参数、104B 激活，支持原生视觉与 1M 上下文。后训练先 SFT 学基础工具交互和 agent 行为，再把 General、General Agent、Coding Agent 三大域与 Low、High、Max 三种推理强度组合成九个专家，最后以多教师在线蒸馏把多域与不同 effort 合入一个可控模型。报告 §4 概述了各领域任务和目标，未给可直接与 MiMo 或 K2 学习步数对齐的完整域级 RL 任务表。</p>
+<h3>三个领域各自练什么</h3>
 <ul>
 <li><strong>General。</strong> 包括推理、视觉、搜索、知识工作、事实性和通用体验。部分开放任务采用 agentic generative reward model，以同题候选的比较提供组内信号。评审读取交付物，生成评分标准，再按标准记录证据与分数。</li>
 <li><strong>General Agent。</strong> 长程助理任务、deep research、段落级写作。表现取决于工具选择、观察后的更新和是否按证据完成多轮任务。</li>
 <li><strong>Coding Agent。</strong> SWE、代码使用体验、kernel 和 Web 开发。长任务保留 rollout 与 sandbox 状态，支持暂停后的交互续跑。</li>
 </ul>
-<h3 id="k3-budget" data-anchor="k3-budget">Reasoning budget 与蒸馏<a class="heading-link" href="#k3-budget" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>RL 同时约束任务表现与推理成本。用冷启动模型估计每题预算 b₀(x)，超过 τ·b₀(x) 的轨迹将 reward 改为 −1。General 统计思考 token，Agentic 统计累计输出，包含工具参数。先训练较宽预算的 Max，再逐步降低 τ 得到 High 与 Low。MOPD 采学生实际生成的 token，用按域和 effort 路由到的专家提供裁剪后的 log-prob 差。最终统一模型可根据 effort 选项改变推理开销。</p>
+<p>训练同时控制推理成本。用冷启动模型估计每题预算 b₀(x)，超过 τ·b₀(x) 的轨迹将 reward 改为 −1。General 统计思考 token，Agentic 统计累计输出，包含工具参数。先训练较宽预算的 Max，再逐步降低 τ 得到 High 与 Low。MOPD 采学生实际生成的 token，用按域和 effort 路由到的专家提供裁剪后的 log-prob 差。该信号是逐 token 的，能在同一训练系统上评估 mixed-effort 和 partial rollout。</p>
 <p>系统端在整体完成率达到门槛后即可暂停剩余生成并推进训练，下一轮优先恢复未完成项。一个 prompt 的 K 条响应收齐后再构造其组内目标。持久 sandbox 和 session 使长轨迹跨多次更新。报告的 MOPD top-k 实验未观察到收敛速度或最终性能的明确优势，结论对应 K3 自身配置。</p>
-<p><strong>结果口径。</strong> 报告主表中 Kimi K3 取得 Terminal-Bench 2.1 88.3、MCPMark-Verified 94.5、BrowseComp 91.2。Terminal 2.1 使用多 harness 中的最佳值。DeepSWE v1.1 也报告了官方 mini-SWE-agent 口径 67.3。论文还按 reasoning effort 分析了推理开销与表现。</p>
+<p><strong>结果口径。</strong> 报告主表中 Kimi K3 取得 Terminal-Bench 2.1 88.3、Toolathlon-Verified 76.5、MCPMark-Verified 94.5、BrowseComp 91.2。Terminal 2.1 使用多 harness 中的最佳值。DeepSWE v1.1 也报告了官方 mini-SWE-agent 口径 67.3。考察它的低预算版本时要配套报告实际生成 token 或工具动作数。</p>
 <p class="refs"><a href="https://arxiv.org/html/2607.24653v2#S4">Kimi K3 §4 训练</a> · <a href="https://arxiv.org/html/2607.24653v2#S5.SS3">§5.3 Agent RL 系统</a> · <a href="https://arxiv.org/html/2607.24653v2#S6">§6 评估</a></p>
-
 </section>
 
 <section class="chapter" id="iquest">
-
-<h2 data-anchor="iquest">IQuest-Q1<a class="heading-link" href="#iquest" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">IQuest-Q1 面向 CLI agent，训练目标包括多步任务完成、长 context 和跨 harness 的稳定表现。论文依次介绍可执行环境与轨迹的构建、两阶段 SFT、domain expert RL，以及把专家能力整合到一个 checkpoint 的方法。</p>
-<h3 id="iquest-training" data-anchor="iquest-training">Mid-training 与两阶段 SFT<a class="heading-link" href="#iquest-training" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h2>IQuest-Q1 · 多 harness、领域专家与在线蒸馏</h2>
+<p class="lead">IQuest Lab 2026 年 10 月发布的 <em>Advancing Foundation Capabilities for Agentic CLI Systems</em>，把环境合成、多版本 harness、TITO 和专家能力整合放进同一训练流程。3 月的 IQuest-Coder-V1 是更早一代代码模型，包含 7B、14B、40B 与 40B-Loop，有独立 Thinking / Instruct 后训练分支。</p>
 <div class="scroll"><table><thead><tr><th>阶段</th><th>规模</th><th>设计选择</th></tr></thead><tbody>
 <tr><td>模型</td><td>320B 总参数 / 15B 激活，88 层，模型卡 524,288 context。</td><td>每个 MoE 层从 256 个路由专家里选择 8 个。</td></tr>
-<tr><td>Pre-training 与 mid-training</td><td>合计 29T token。用于 mid-training 的轨迹采集使用了超过 100 万个可执行容器实例。</td><td>context window 逐步扩至 32K、128K 和 512K，并混合可执行环境上的完整轨迹。</td></tr>
+<tr><td>预训练与中训</td><td>合计 29T token。中训采集使用超过 100 万个可执行容器实例。</td><td>中训的上下文逐步扩至 32K、128K 和 512K，并混合可执行环境上的完整轨迹。</td></tr>
 <tr><td>两阶段 SFT</td><td>Stage 1 为 240B+ token，Stage 2 为 50B+。初始学习率分别为 5e−5 和 1.5e−5。</td><td>监督 assistant 输出含工具调用，用户指令、工具观测进 context。</td></tr>
 <tr><td>领域 RL、MOPD 与合并</td><td>蒸馏四个冻结专家。独立 RL 题量、总 rollout 和各域组大小未披露。</td><td>领域 SFT/RL → 从 SFT Stage 2 初始化学生在线蒸馏 → 参数残差合并。</td></tr>
 </tbody></table></div>
@@ -438,171 +191,157 @@ pre code { color: inherit; background: none; font: inherit; white-space: pre; pa
 <a href="https://arxiv.org/pdf/2610.30949v1#page=10"><img loading="lazy" src="https://arxiv.org/html/2610.30949v1/IQuest-Q1-Post-Training.png" alt="IQuest-Q1 论文图 6，SFT、领域专家、在线蒸馏与参数残差合并的训练流程"></a>
 <figcaption>IQuest-Q1 原文 Fig. 6。顺着每个 checkpoint 的初始化箭头阅读，SFT Stage 2 是 MOPD 学生起点，最终模型汇入不同阶段的残差。</figcaption>
 </figure>
-<h3 id="iquest-harnesses" data-anchor="iquest-harnesses">任务构建与跨 harness RL<a class="heading-link" href="#iquest-harnesses" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3>任务、奖励与多版本 Harness</h3>
 <p>通用任务从 API、MCP、公开技能和工作区文件出发，编码任务从 PR、issue、仓库文档等提取需求，同时构造执行环境、参考解和独立 verifier。基准有工程门槛，例如 reference solution 通过、空操作失败、重复运行稳定，然后试采估计难度。长任务用结构化事件去定位失败，策略自己造成的错误保留为训练信号，环境/harness 独立故障屏蔽，evaluator 故障跳过。</p>
 <p>领域 RL 在 Claude Code、Codex 及多个版本间采样。每个 GRPO group 固定任务、harness 和 evaluator，保证组内可比。终局 verifier 是主要信号，显式定义可验证阶段时可加入 progress reward。报告通过多种 harness 学跨接口行为，同时在实验表中固定各 benchmark 的 harness 或记录评测来源。</p>
-<h3 id="iquest-tito-prefix-tree" data-anchor="iquest-tito-prefix-tree">MOPD、模型合并与 trajectory 记录<a class="heading-link" href="#iquest-tito-prefix-tree" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>Multi-Teacher On-Policy Distillation（MOPD）使用四个 teacher expert，分别覆盖 Agent 使用体验、多 harness、长程、通用 Agent。学生执行自己的任务，每条轨迹使用对应领域的 teacher 计算蒸馏信号。以同一动作 token 的 <code>clip(log p_teacher − log p_behavior, −c, c)</code> 作为蒸馏优势，按序列有效动作 token 归一化。工具调用进入 loss，环境观测进入条件，重复轨迹权重置 0。最终还按共同参考 checkpoint 做权重增量合并和范数校准。</p>
-<p>服务层用会话前缀树保存跨轮和跨分支的 token 历史，下一轮拼已记录的 token 前缀与新 observation，结束后关联 mask、logprob 和 reward。全异步公开细节主要对应 MOPD：周期同步学生权重，限制样本陈旧度。多个 teacher 共享执行资源，所需权重分片按需加载并预取。</p>
-<div class="callout"><p><strong>诊断例。</strong> 报告跟进一条长任务的 35 次工具错误，跨 6,054 次工具调用定位了单一 schema 偏置和预处理中的定义/参数错配。团队审核后清洗并扩多 schema，做了一轮 2.35B token、938.7 GPU 小时的训练。报告披露了诊断过程和干预成本。</p></div>
-<p><strong>报告结果。</strong> DeepSWE v1.1 64.6，SWE-bench Pro 57.5，Terminal-Bench 2.1 / 3.0 / 4.0 为 83.2 / 17.9 / 22.7，SkillsBench 74.1，AutomationBench 52.7。DeepSWE 用 mini-SWE-agent，其他不少 coding suite 用 Claude Code。Terminal 2.1 给 8 小时，3.0 和 4.0 给 10 小时。内部 IQuest-CLIBench 53.7 的完整数据没有随主报告公开，主要用于理解作者如何分解 Agent 体验。</p>
+<h3>四个老师与 TITO 前缀树</h3>
+<p>四个老师的分工是 Agent 使用体验、多 harness、长程、通用 Agent。学生执行自己的任务，每轨迹按域拿一个老师打分。以同一动作 token 的 <code>clip(log p_teacher − log p_behavior, −c, c)</code> 作为蒸馏优势，按序列有效动作 token 归一化。工具调用进入 loss，环境观测进入条件，重复轨迹权重置 0。最终还按共同参考 checkpoint 做权重增量合并和范数校准。</p>
+<p>服务层用会话前缀树保存跨轮和跨分支的 token 历史，下一轮拼已记录的 token 前缀与新 observation，结束后关联 mask、logprob 和 reward。全异步公开细节主要对应 MOPD：周期同步学生权重，限制样本陈旧度。多个老师共享执行资源，所需权重分片按需加载并预取。把这些条件迁移到领域 GRPO 时仍需验证实现。</p>
+<div class="callout"><p><strong>诊断例。</strong> 报告跟进一条长任务的 35 次工具错误，跨 6,054 次工具调用定位了单一 schema 偏置和预处理中的定义/参数错配。团队审核后清洗并扩多 schema，做了一轮 2.35B token、938.7 GPU 小时的训练。文章给了诊断过程和干预成本，未给干预的量化增益。</p></div>
+<p><strong>报告结果。</strong> DeepSWE v1.1 64.6，SWE-bench Pro 57.5，Terminal-Bench 2.1 / 3.0 / 4.0 为 83.2 / 17.9 / 22.7，SkillsBench 74.1，Toolathlon-Verified 75.0，AutomationBench 52.7。DeepSWE 用 mini-SWE-agent，其他不少 coding suite 用 Claude Code。Terminal 2.1 给 8 小时，3.0 和 4.0 给 10 小时。内部 IQuest-CLIBench 53.7 的完整数据没有随主报告公开，主要用于理解作者如何分解 Agent 体验。</p>
 <p class="refs"><a href="https://arxiv.org/html/2610.30949v1#S4">Q1 §4–6、Table 2、Fig. 6</a> · <a href="https://github.com/IQuestLab/IQuest-Q1">IQuest-Q1</a> · <a href="https://huggingface.co/IQuestLab/IQuest-Q1">模型卡</a> · <a href="https://arxiv.org/abs/2603.16733">IQuest-Coder-V1</a></p>
-<details><summary>早期模型：IQuest-Coder-V1</summary><p>更早的 IQuest 系列把代码事实、仓库和补全放在预训练，再在 32K/128K 的 mid-training 阶段引入显式推理、agent 轨迹和 repo-scale 数据。Thinking 分支先用包含显式 reasoning 的 SFT，再针对代码能力做 RL。竞赛代码用 GRPO 和 clip-higher，以测试通过率给信号。SWE-RL 把仓库作为云 sandbox，用 agent 的多步工具行为和测试结果形成奖励，并考虑效率正则。Instruct 分支用通用与代码指令 SFT，再做 RL 优化指令跟随。40B-Loop 引入共享计算迭代。作者按不同设置报告结果，模型规模和 Loop 推理架构也会影响对比。<a href="https://arxiv.org/pdf/2603.16733#page=7">IQuest-Coder-V1 §3.5 与 SWE-RL</a></p></details>
-
+<details><summary>补读 IQuest-Coder-V1 · 从 code flow 到 SWE-RL</summary><p>更早的 IQuest 系列把代码事实、仓库和补全放在预训练，再在 32K/128K 中训阶段引入显式推理、agent 轨迹和 repo-scale 数据。Thinking 分支先用包含显式 reasoning 的 SFT，再针对代码能力做 RL。竞赛代码用 GRPO 和 clip-higher，以测试通过率给信号。SWE-RL 把仓库作为云 sandbox，用 agent 的多步工具行为和测试结果形成奖励，并考虑效率正则。Instruct 分支用通用与代码指令 SFT，再做 RL 优化指令跟随。40B-Loop 引入共享计算迭代。作者按不同设置报告结果，模型规模和 Loop 推理架构也会影响对比。<a href="https://arxiv.org/pdf/2603.16733#page=7">IQuest-Coder-V1 §3.5 与 SWE-RL</a></p></details>
 </section>
 
 <section class="chapter" id="compare">
-
-<h2 data-anchor="compare">后训练路线对照<a class="heading-link" href="#compare" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">四份报告都通过多轮轨迹学习 agent 行为。各自的训练顺序取决于 RL 要覆盖哪些领域，以及不同领域的能力如何合并进同一个 checkpoint。</p>
-<div class="scroll"><table><thead><tr><th>报告</th><th>主要学习与融合顺序</th><th>Reward 与训练单位</th><th>报告中的实验</th></tr></thead><tbody>
-<tr><td>K2-Horizon</td><td>五域专家 RL → ISO-RAM 参数合并 → 旗舰 SFT。</td><td>终局 verifier。轨迹等权的序列 mean。逐 token 截断 IS。</td><td>Knowledge Work 专家 pass@1/32。Terminal 2.1 跨 mid-training、合并与 SFT 的行为分析。</td></tr>
+<h2>后训练路线对照</h2>
+<div class="scroll"><table><thead><tr><th>报告</th><th>主要学习与融合顺序</th><th>组相对信号和训练单位</th><th>最有代表性的实验</th></tr></thead><tbody>
+<tr><td>K2-Horizon</td><td>五域专家 RL → ISO-RAM 参数合并 → 旗舰 SFT。</td><td>终局 verifier。轨迹等权的序列 mean。逐 token 截断 IS。</td><td>Knowledge Work 专家 pass@1/32。Terminal 2.1 跨中训、合并与 SFT 的行为分析。</td></tr>
 <tr><td>MiMo-V2.6</td><td>短 SFT → 多域大 batch MixRL → MOPD²。</td><td>同组 verifier 与质量 grader。GRS 改 reward，GAR 分配序列 advantage。prompt mean。</td><td>四个训练 mini-harness 与三个 held-out harness 曲线。可训练 router 和冻结 router 对照。</td></tr>
 <tr><td>Kimi K3</td><td>SFT → 3 域 × 3 effort 的 RL 专家 → MOPD。</td><td>按任务类型验收。部分开放任务以同组比较打分。每题预算和 effort 标签。</td><td>不同 reasoning effort 的任务和成本评估，长程 partial rollout。</td></tr>
 <tr><td>IQuest-Q1</td><td>两阶段 SFT → 多 harness 领域 RL → 四教师 MOPD 与参数残差合并。</td><td>组内固定 harness/evaluator。verifier 与可测的 progress。蒸馏覆盖模型实际生成的动作。</td><td>工具 schema 错误的轨迹回查。不同版本 Terminal 的分数差距。</td></tr>
 </tbody></table></div>
-<p>组内共用 harness 或随机配置有助于把 reward 方差解释为策略行为差异。使用多 harness 时，可跨组随机、固定组内环境协议，再在独立 harness 上留出测试。跨报告比较时，初始化模型、任务集、采样预算、harness 和 verifier 都会影响结果。所列实验主要用于理解各报告自己的设计。</p>
-
+<p>组内共用 harness 或随机配置有助于把 reward 方差解释为策略行为差异。使用多 harness 时，可跨组随机、固定组内环境协议，再在独立 harness 上留出测试。想说明一种训练机制带来改进，至少对齐初始化模型、任务集、采样预算、reward、harness 和验证口径，并报告未完成、过滤与基础设施故障。</p>
 </section>
 
 <section class="chapter" id="benchmarks">
-<h2 data-anchor="benchmarks">Agent Benchmarks<a class="heading-link" href="#benchmarks" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">本章介绍评估前沿 Agent 模型时常用的 benchmark，覆盖 Terminal 任务、仓库级软件工程、业务流程自动化和办公文档推理。先对照各评测集的任务规模、运行环境和评分方式，再看一组来自公开题面的例子。</p>
+<h2>Benchmark · 环境、交付物与真实案例</h2>
+<p class="lead">看 benchmark 时先找模型怎样留下结果：仓库补丁、终端产物、工具修改的业务状态，或需要专家评审的文件。每个案例都可以跳回官方题面或 verifier。</p>
+<h3>基准速查</h3>
+<div class="scroll">
+<table>
+<caption>范围覆盖共同采用的基准、各报告有代表性的扩展，以及 Uni-Agent 文档中的评测项。</caption>
+<thead><tr><th scope="col">基准</th><th scope="col">公开评测规模</th><th scope="col">Agent 交付</th><th scope="col">案例</th></tr></thead>
+<tbody>
+<tr><th scope="row">Terminal-Bench 2.1</th><td>89 题 · 公开发布集</td><td>终端任务指定的文件、代码或系统状态</td><td><a href="#tb21">统计数据集 token</a></td></tr>
+<tr><th scope="row">Terminal-Bench 4.0</th><td>66 题 · 公开发布集</td><td>终端产物，部分题另有性能预算</td><td><a href="#tb40">Spark 分布式去重</a></td></tr>
+<tr><th scope="row">SWE-bench Verified</th><td>500 题 · <code>test</code></td><td>修复公开 GitHub issue 的补丁</td><td><a href="#verified">Django 表单渲染修复</a></td></tr>
+<tr><th scope="row">SWE-bench Pro</th><td>V2 642 题 · <code>test</code>。V1 公开 731 题</td><td>满足多条工程需求的补丁</td><td><a href="#pro">NodeBB 缓存和批量查询</a></td></tr>
+<tr><th scope="row">SWE-bench Multilingual</th><td>300 题 · <code>test</code>。9 门语言</td><td>对应语言仓库的补丁</td><td><a href="#multi">Druid 幂运算聚合</a></td></tr>
+<tr><th scope="row">DeepSWE v1.1</th><td>113 题 · 公开发布集。5 门语言</td><td>版本库提交，抽取为补丁后重放</td><td><a href="#deep">Obsidian 自动目录</a></td></tr>
+<tr><th scope="row">SWE-Atlas QnA</th><td>124 题 · Codebase QnA</td><td>基于仓库证据的技术解释</td><td><a href="#atlas">k6 HTTP 计时异常</a></td></tr>
+<tr><th scope="row">Toolathlon-Verified</th><td>108 题 · 公开发布集</td><td>工具操作形成的状态、文件或答案</td><td><a href="#toolathlon">检索并下载论文</a></td></tr>
+<tr><th scope="row">AutomationBench v1.0.6</th><td>公开 600 题。另有独立私有集</td><td>模拟 SaaS 的最终业务状态</td><td><a href="#automation">Asana 演练安排</a></td></tr>
+<tr><th scope="row">SkillsBench v1.1</th><td>87 个原生 BenchFlow 任务</td><td>使用技能完成可验证工作</td><td><a href="#skillsbench">人口和收入透视表</a></td></tr>
+<tr><th scope="row">GDPval / GDPval-AA</th><td>1,320 总题，220 公开 Gold</td><td>职业工作交付物</td><td><a href="#gdpval">产线工装简报</a></td></tr>
+</tbody>
+</table>
+</div>
 
-<h3 id="benchmarks-overview" data-anchor="benchmarks-overview">评测集与运行环境<a class="heading-link" href="#benchmarks-overview" aria-label="小节链接" title="小节链接">¶</a></h3>
-<div class="scroll"><table><thead><tr><th>Benchmark</th><th>公开规模</th><th>任务环境</th><th>交付物与评分</th><th>案例</th></tr></thead><tbody>
-<tr><th scope="row">Terminal-Bench 2.1</th><td>89 题</td><td>Linux Docker sandbox，通过 Harbor 启动。任务可用 Dockerfile 或预构建镜像</td><td>文件、程序或系统状态，由单题 verifier 检查</td><td><a href="#tb21">Case 01</a></td></tr>
-<tr><th scope="row">Terminal-Bench 4.0</th><td>66 题</td><td>Harbor Docker 任务。部分任务使用独立 verifier 镜像</td><td>正确性与任务规定的性能指标</td><td><a href="#tb40">Case 02</a></td></tr>
-<tr><th scope="row">SWE-bench Verified</th><td>500 题</td><td>Docker 内的固定仓库与依赖</td><td>提交 patch，执行目标测试和回归测试</td><td><a href="#verified">Case 03</a></td></tr>
-<tr><th scope="row">SWE-bench Pro</th><td>V2 公开 642 题，V1 公开 731 题</td><td>V2 提供 Linux/amd64 Harbor/Docker 任务，含仓库及运行依赖</td><td>提交 patch，按任务的功能和回归测试判定通过</td><td><a href="#pro">Case 04</a></td></tr>
-<tr><th scope="row">SWE-bench Multilingual</th><td>300 题，9 种语言</td><td>Docker 中运行各语言的构建工具和测试框架</td><td>提交 patch，执行对应语言的测试</td><td><a href="#multi">Case 05</a></td></tr>
-<tr><th scope="row">DeepSWE v1.1</th><td>113 题，5 种语言</td><td>Harbor 容器。verifier 在独立的干净容器中重放 patch</td><td>提交代码并运行隐藏测试</td><td><a href="#deep">Case 06</a></td></tr>
-<tr><th scope="row">SWE-Atlas Codebase QnA</th><td>124 题</td><td>容器内访问目标 repo，可用 shell 阅读源码和运行实验</td><td>提交有证据的技术回答，由 judge 按 rubric 评分</td><td><a href="#atlas">Case 07</a></td></tr>
-<tr><th scope="row">AutomationBench v1.0.6</th><td>600 道公开计分题</td><td>官方 Python runner 驱动模拟 SaaS 工具和业务状态，以 REST 等接口暴露给 agent</td><td>按最终状态的程序断言评分</td><td><a href="#automation">Case 08</a></td></tr>
-<tr><th scope="row">SkillsBench v1.1</th><td>87 个默认任务</td><td>原生 BenchFlow task package，可按配置用 Docker sandbox 固定工具和附件</td><td>按任务验收文件或状态，比较 with-skill 与 no-skill</td><td><a href="#skillsbench">Case 09</a></td></tr>
-<tr><th scope="row">GDPval / GDPval-AA</th><td>1,320 道原始任务，220 道公开 Gold</td><td>文档和工作区。AA 用 Stirrup 提供文件、shell 和浏览器</td><td>职业工作交付物，使用 pairwise judging。AA 汇总 Elo</td><td><a href="#gdpval">Case 10</a></td></tr>
-<tr><th scope="row">OfficeQA Pro / Pro V2</th><td>133 / 90 题</td><td>共享 PDF 语料或解析文本，agent 使用文件搜索、代码等工具。可由 harness 自行选择 sandbox</td><td>多文档问答，按标准答案和数值误差评分</td><td><a href="#officeqa">Case 11</a></td></tr>
-</tbody></table></div>
-<p>表里的 <strong>任务</strong>指题目及其初始状态。<strong>环境</strong>指 agent 执行工具时可访问的文件、进程或模拟服务。仓库级 benchmark 通常把依赖打进 Docker 镜像。AutomationBench 主要复位模拟应用状态，OfficeQA 则让多道题复用同一套文档语料。</p>
 
-<h3 id="benchmarks-storage" data-anchor="benchmarks-storage">磁盘预算<a class="heading-link" href="#benchmarks-storage" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>运行 Docker 型 benchmark 时，需要分别准备镜像层、并发容器的写入空间、verifier 镜像或构建缓存，以及结果日志。<code>task.toml</code> 的 <code>storage_mb</code> 是单个任务环境配置的存储资源，镜像仓库显示的下载体积和 Docker data-root 上的实际占用是另外两个数字。下表的预算针对评测环境，模型权重单独计。</p>
-<div class="scroll"><table><thead><tr><th>Benchmark</th><th>可确认的体积或资源配置</th><th>单机规划</th></tr></thead><tbody>
-<tr><td>Terminal-Bench 2.1</td><td>一份社区复现记录中，较早的 2.0 全量镜像拉取约 <strong>75 GB</strong>。2.1 仍是 89 题，官方说明修改了 28 题</td><td>全量缓存可先按 <strong>150–250 GB</strong> 划盘。这是参考 2.0 下载量、镜像解包和写入余量的规划估算，2.1 实际值要按当前镜像测量</td></tr>
-<tr><td>Terminal-Bench 4.0</td><td>66 题。Case 02 使用独立 verifier，需要把 agent 和 verifier 两套镜像都算进去</td><td>用同一架构下的 5–10 题测量缓存增量。若平均每题实际新增 1–2 GiB，66 题的镜像场景是 66–132 GiB，之后再加运行余量</td></tr>
-<tr><td>SWE-bench Verified / Multilingual</td><td>SWE-bench 官方 Docker 安装指南建议 <strong>至少 120 GB 空闲</strong>。指南给的是运行前置条件</td><td>先按该下限检查机器。全量缓存按所选 split、版本和 CPU 架构测量，保留构建和写入余量。小规模复现可分批拉取</td></tr>
-<tr><td>SWE-bench Pro V2 / SWE-Atlas</td><td>Pro V2 公开 642 题，SWE-Atlas QnA 124 题。仓库依赖和评测镜像随任务与版本变化</td><td>优先抽不同仓库和语言的镜像。Pro 可先测 HARD-51 或自选小子集，再决定全量缓存策略</td></tr>
-<tr><td>DeepSWE v1.1</td><td>Case 06 的任务环境配置 <strong>20 GiB</strong>。同一 trial 还有干净 verifier 环境</td><td>若抽样量到每题合计新增 1–2 GiB，113 题的镜像场景是 113–226 GiB，之后再加并发工作区、verifier 临时文件和日志</td></tr>
-<tr><td>AutomationBench</td><td>官方用 Python/uv 安装并运行模拟服务</td><td>预算包括依赖、缓存与结果日志。官方 Python 路径无需预拉一套逐题镜像</td></tr>
-<tr><td>SkillsBench / GDPval-AA</td><td>SkillsBench 取决于 task 包及 sandbox backend。GDPval-AA 取决于选用的工作区、附件和运行栈</td><td>分别统计实际下载的附件、复用镜像和并发写入量</td></tr>
-<tr><td>OfficeQA Pro / Pro V2</td><td>官方数据卡给出原始 PDF 约 <strong>4 GB / 13.3 GB</strong></td><td>先保留共享 PDF 的容量。如果同时保存 parsed files 或检索索引，把它们及构建临时空间另算</td></tr>
-</tbody></table></div>
-<p>估算全量前，在实际执行节点上记录一轮测量。先记录 Docker 和文件系统用量，拉取一批不同仓库或语言的镜像。再读 <code>docker system df -v</code> 并比较前后差值。Docker 共享的 layer 只占一份磁盘，逐个加总 <code>docker image ls</code> 的 SIZE 往往会重复计入。并行跑几道代表题时，也要检查工作区和 verifier 文件的峰值。</p>
-<pre><code>docker info --format '{{.DockerRootDir}}'
-docker system df -v
-df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
-<p class="refs"><a href="https://github.com/graphwork/wg/blob/main/terminal-bench/docs/RUNBOOK.md">Terminal-Bench 2.0 社区复现</a> · <a href="https://www.tbench.ai/news/terminal-bench-2-1">Terminal-Bench 2.1 发布说明</a> · <a href="https://github.com/SWE-bench/SWE-bench/blob/main/docs/guides/docker_setup.md">SWE-bench 官方 Docker 指南</a> · <a href="https://docs.docker.com/reference/cli/docker/system/df/">Docker 磁盘统计</a> · <a href="https://huggingface.co/datasets/databricks/officeqa">OfficeQA 数据卡</a> · <a href="https://huggingface.co/datasets/databricks/officeqa-pro-v2">Pro V2 数据卡</a></p>
+<h3>终端环境中的任务完成</h3>
 
-<p>下面的 Case 使用本章连续编号。每个案例同时给出官方名称或 <code>Task ID</code>，可用它在 GitHub 或 Harbor 中定位同一题。例如 <code>distributed-dedup</code> 是 Terminal-Bench 4.0 中「分布式去重」这道题的目录名。</p>
-
-<h3 id="benchmarks-terminal" data-anchor="benchmarks-terminal">Terminal 任务<a class="heading-link" href="#benchmarks-terminal" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>这类任务给 agent 一个可运行命令的环境，以及需要完成的目标。agent 可以写代码、处理数据或修改系统状态，verifier 根据最终产物判断结果。</p>
 <article class="bench-case" id="tb21">
-<h4 data-anchor="tb21">Case 01 · 统计数据集 token 数<a class="heading-link" href="#tb21" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> Terminal-Bench 2.1 · <strong>Task ID</strong> <code>count-dataset-tokens</code></p>
+<h4>Terminal-Bench 2.1 · <code>count-dataset-tokens</code></h4>
 <dl>
 <dt>任务</dt><dd>在公开样本数据里筛选 science 类别，用指定的 Qwen2.5-1.5B-Instruct tokenizer 统计推理和答案两列，输出到 <code>/app/answer.txt</code>。</dd>
 <dt>环境</dt><dd>Harbor 任务使用预构建镜像。该题配置 1 CPU、2 GiB 内存、10 GiB 存储、900 秒 agent 和 verifier 超时，允许联网获取数据及 tokenizer。</dd>
-<dt>评分</dt><dd>Pytest 读取输出文件。公开任务要求文件写一个整数，而本例源码实际检查预期数字字符串是否出现在文件内容中。任务级结果是二元通过，整套评测汇总通过率。</dd>
-<dt>版本</dt><dd>2.0 与 2.1 都是 89 题。2.1 修订了其中 28 题，主要涉及外部依赖漂移、资源配置与任务描述和测试的对齐。MiMo、K2-Horizon、IQuest-Q1 和 Uni-Agent 都有 2.1 结果。</dd>
+<dt>Verifier</dt><dd>Pytest 读取输出文件。公开任务要求文件写一个整数，而本例源码实际检查预期数字字符串是否出现在文件内容中。论文式报告可分别记录规范和 verifier 的实际判定。任务级结果是二元通过，整套评测汇总通过率。</dd>
+<dt>版本与采用</dt><dd>2.0 与 2.1 都是 89 题。2.1 修订了其中 28 题，主要涉及外部依赖漂移、资源配置与任务描述和测试的对齐。MiMo、K2-Horizon、IQuest-Q1 和 Uni-Agent 都有 2.1 结果。</dd>
 </dl>
 <p class="refs"><a href="https://github.com/harbor-framework/terminal-bench-2-1/blob/main/tasks/count-dataset-tokens/instruction.md">官方题面</a> · <a href="https://github.com/harbor-framework/terminal-bench-2-1/blob/main/tasks/count-dataset-tokens/task.toml">环境配置</a> · <a href="https://github.com/harbor-framework/terminal-bench-2-1/blob/main/tasks/count-dataset-tokens/tests/test_outputs.py">测试源码</a> · <a href="https://www.tbench.ai/news/terminal-bench-2-1">2.1 发布说明</a></p>
 </article>
 
 <article class="bench-case" id="tb40">
-<h4 data-anchor="tb40">Case 02 · 用 Spark 进行分布式去重<a class="heading-link" href="#tb40" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> Terminal-Bench 4.0 · <strong>Task ID</strong> <code>distributed-dedup</code></p>
+<h4>Terminal-Bench 4.0 · <code>distributed-dedup</code></h4>
 <dl>
-<dt>任务</dt><dd>用 Scala 和 Spark DataFrame API 为近似重复文档分组。以文档片段的 Jaccard 相似度判断两篇文档能否相连，再为每个连通分量选最小文档 ID 作为代表。每篇输入文档都要输出其代表 ID。</dd>
+<dt>任务</dt><dd>用 Scala 和 Spark DataFrame API 实现分布式近重复文档去重。以文档 shingles 的 Jaccard 相似度连边，对连通分量选出最小文档 ID 作为代表，每篇输入文档输出一行。</dd>
 <dt>环境</dt><dd>固定到 <code>v4.0.0</code>。该题的工作容器有 8 CPU、约 16 GiB 内存、无 GPU，agent 预算 8 小时。Harbor 只收集指定的 Scala 文件，再交给独立 verifier 容器。</dd>
-<dt>评分</dt><dd>先与精确 all-pairs Jaccard 的结果比对，再检查性能。相对人写参考实现，题面要求延迟 ≤ 1.5×，executor 峰值内存、join 输出行数和 shuffle 字节数均 ≤ 1.2×。这些约束共同决定该 trial 是否通过。</dd>
-<dt>版本</dt><dd>3.0 有 74 题，4.0 移除 8 题并修订 19 题，发布 66 题，官方统一配置 8 小时 agent 超时。4.1 保留 66 题并更新 verifier，可对已保存产物重新评分。MiMo 和 IQuest-Q1 报告的是 4.0。IQuest 自评对 4.0 另设 10 小时运行上限。</dd>
+<dt>Verifier</dt><dd>先与精确 all-pairs Jaccard 的结果比对，再检查性能。相对人写参考实现，题面要求延迟 ≤ 1.5×，executor 峰值内存、join 输出行数和 shuffle 字节数均 ≤ 1.2×。这些约束共同决定该 trial 是否通过。</dd>
+<dt>版本与采用</dt><dd>3.0 有 74 题，4.0 移除 8 题并修订 19 题，发布 66 题，官方统一配置 8 小时 agent 超时。4.1 保留 66 题并更新 verifier，可对已保存产物重新评分。MiMo 和 IQuest-Q1 报告的是 4.0。IQuest 自评对 4.0 另设 10 小时运行上限。</dd>
 </dl>
 <p class="refs"><a href="https://github.com/harbor-framework/terminal-bench/blob/v4.0.0/tasks/distributed-dedup/instruction.md">官方题面</a> · <a href="https://github.com/harbor-framework/terminal-bench/blob/v4.0.0/tasks/distributed-dedup/task.toml">环境与产物配置</a> · <a href="https://github.com/harbor-framework/terminal-bench/blob/v4.0.0/tasks/distributed-dedup/tests/test.sh">Verifier 入口</a> · <a href="https://www.tbench.ai/news/terminal-bench-4-0">4.0 发布说明</a> · <a href="https://www.tbench.ai/news/terminal-bench-4-1">4.1 重评说明</a> · <a href="https://huggingface.co/datasets/harborframework/terminal-bench">版本题量</a></p>
 </article>
 
-<h3 id="benchmarks-software-engineering" data-anchor="benchmarks-software-engineering">仓库级软件工程<a class="heading-link" href="#benchmarks-software-engineering" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>这些 benchmark 以固定 commit 上的仓库为起点。SWE-bench 和 DeepSWE 要求修改代码并通过测试，SWE-Atlas Codebase QnA 则要求通过阅读源码或运行实验，回答有关实现的问题。</p>
+
+<h3>仓库级软件工程</h3>
+
 <article class="bench-case" id="verified">
-<h4 data-anchor="verified">Case 03 · 修复 Django 的表单属性回归<a class="heading-link" href="#verified" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> SWE-bench Verified · <strong>Task ID</strong> <code>django__django-11790</code></p>
+<h4>SWE-bench Verified · <code>django__django-11790</code></h4>
 <dl>
 <dt>任务</dt><dd>修复 Django <code>AuthenticationForm</code> 用户名输入框渲染时丢失 <code>maxlength</code> HTML 属性的回归。</dd>
 <dt>环境</dt><dd>给定真实 issue 描述和修复前的 Python 仓库快照。官方 SWE-bench harness 用容器评测代码补丁，Harbor 也提供同一数据集的适配器。</dd>
-<dt>评分</dt><dd>把模型补丁应用到基准快照，再跑任务的测试补丁。Fail-to-pass（F2P）要求原本失败的目标测试通过，pass-to-pass（P2P）要求原本通过的测试继续通过。两组满足时记为 resolved，汇总为 resolved rate。</dd>
-<dt>版本</dt><dd>Verified 是原始 2,294 道 test 题中经过人工筛选的 500 题，重点核验题意、测试和可解性。K2-Horizon 用 canonical 500 题评小模型。Uni-Agent 用这份集做推理评测和训练验证。</dd>
+<dt>Verifier</dt><dd>把模型补丁应用到基准快照，再跑任务的测试补丁。Fail-to-pass（F2P）要求原本失败的目标测试通过，pass-to-pass（P2P）要求原本通过的测试继续通过。两组满足时记为 resolved，汇总为 resolved rate。</dd>
+<dt>版本与采用</dt><dd>Verified 是原始 2,294 道 test 题中经过人工筛选的 500 题，重点核验题意、测试和可解性。K2-Horizon 用 canonical 500 题评小模型。Uni-Agent 用这份集做推理评测和训练验证。</dd>
 </dl>
 <p class="refs"><a href="https://hub.harborframework.com/tasks/swe-bench/django__django-11790/latest">官方任务及集合归属</a> · <a href="https://forum.djangoproject.com/t/possible-authenticationform-max-length-regression-in-django-2-1/241">Django 上游讨论</a> · <a href="https://www.swebench.com/verified">上游版本说明</a> · <a href="https://hub.harborframework.com/datasets/swe-bench/swe-bench-verified">Harbor 适配与对照实验</a></p>
 </article>
 
 <article class="bench-case" id="pro">
-<h4 data-anchor="pro">Case 04 · 修复 NodeBB 缓存与批量查询<a class="heading-link" href="#pro" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> SWE-bench Pro V2</p>
+<h4>SWE-bench Pro V2 · NodeBB 帖子缓存与 slug 查询</h4>
 <dl>
 <dt>任务</dt><dd>统一帖子缓存的惰性初始化，使调用方共享同一个缓存实例，并扩展 slug 存在性查询，支持标量和批量输入。批量结果和输入保持同序，非法值按要求处理。</dd>
 <dt>环境</dt><dd>V2 的 Harbor 任务在专用 Linux/amd64 Docker 镜像中准备 NodeBB 固定快照。该题仓库在 <code>/app</code>。Scale 的锁定协议在 agent 阶段只允许模型端点，setup 和 verifier 保留各自的网络配置。</dd>
-<dt>评分</dt><dd>以测试补丁验证功能与回归要求。该题数据行明确列出缓存切换与用户、用户组存在性查询的 F2P 测试。V2 同时发布原 trial 和干净镜像重评结果，并在发行前核验参考补丁通过、空补丁失败。主指标为任务解决率。</dd>
-<dt>版本</dt><dd>原论文合计 1,865 题，其中公开 731、held-out 858、commercial 276。V2 重整公开集至 642 题，覆盖 11 个仓库，另发布其 HARD-51 子集。旧 Harbor 包 <code>scale-ai/swe-bench-pro</code> 显示 731 题。K2-Horizon 报 strict，IQuest-Q1 表中写 SWE-Bench Pro。引用报告时保留各自的版本标注，单凭名称或 strict 设置无法确定同一 revision。</dd>
+<dt>Verifier</dt><dd>以测试补丁验证功能与回归要求。该题数据行明确列出缓存切换与用户、用户组存在性查询的 F2P 测试。V2 同时发布原 trial 和干净镜像重评结果，并在发行前核验参考补丁通过、空补丁失败。主指标为任务解决率。</dd>
+<dt>版本与采用</dt><dd>原论文合计 1,865 题，其中公开 731、held-out 858、commercial 276。V2 重整公开集至 642 题，覆盖 11 个仓库，另发布其 HARD-51 子集。旧 Harbor 包 <code>scale-ai/swe-bench-pro</code> 显示 731 题。K2-Horizon 报 strict，IQuest-Q1 表中写 SWE-Bench Pro。引用报告时保留各自的版本标注，单凭名称或 strict 设置无法确定同一 revision。</dd>
 </dl>
 <p class="refs"><a href="https://github.com/scaleapi/SWE-bench_Pro-os/blob/main/v2/tasks/instance_NodeBB__NodeBB-00c70ce7b0541cfc94afe567921d7668cdc8f4ac-vnan/instruction.md">官方题面</a> · <a href="https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro/viewer/default/test">官方 V2 数据行（首行）</a> · <a href="https://github.com/scaleapi/SWE-bench_Pro-os/blob/main/v2/README.md">V2 协议与目录</a> · <a href="https://labs.scale.com/leaderboard/swe_bench_pro_public_v2">V2 发布说明</a> · <a href="https://arxiv.org/abs/2509.16941">原始论文</a> · <a href="https://hub.harborframework.com/datasets/scale-ai/swe-bench-pro">Harbor 旧包</a></p>
 </article>
 
 <article class="bench-case" id="multi">
-<h4 data-anchor="multi">Case 05 · 为 Druid 增加幂运算<a class="heading-link" href="#multi" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> SWE-bench Multilingual · <strong>Task ID</strong> <code>apache__druid-13704</code></p>
+<h4>SWE-bench Multilingual · <code>apache__druid-13704</code></h4>
 <dl>
 <dt>任务</dt><dd>给 Apache Druid 的 arithmetic post-aggregator 增加幂运算，覆盖平方、立方和开方等用例。</dd>
 <dt>环境</dt><dd>固定到 Java 仓库的修复前提交，使用 SWE-bench 提供的 Druid 容器，测试经 Maven 日志解析。公开 test split 有 300 题，9 门语言涵盖 C、C++、Go、Java、JavaScript、TypeScript、PHP、Ruby 和 Rust。</dd>
-<dt>评分</dt><dd>官方行列出 F2P <code>testPow</code>，并用 <code>testDiv</code>、<code>testQuotient</code> 回归检查原有行为。任务通过率沿用 SWE-bench 的 resolved rate。</dd>
-<dt>版本</dt><dd>Multilingual 扩展了 SWE-bench 的语言、仓库与构建工具范围，与独立发布的 Multi-SWE-bench 是不同数据集。上游介绍统计 42 个仓库，当前官方 HF viewer 的 <code>repo</code> 列显示 41 个值。IQuest-Q1 与 Uni-Agent 均有 Multilingual 结果。</dd>
+<dt>Verifier</dt><dd>官方行列出 F2P <code>testPow</code>，并用 <code>testDiv</code>、<code>testQuotient</code> 回归检查原有行为。任务通过率沿用 SWE-bench 的 resolved rate。</dd>
+<dt>版本与采用</dt><dd>Multilingual 扩展了 SWE-bench 的语言、仓库与构建工具范围，与独立发布的 Multi-SWE-bench 是不同数据集。上游介绍统计 42 个仓库，当前官方 HF viewer 的 <code>repo</code> 列显示 41 个值。IQuest-Q1 与 Uni-Agent 均有 Multilingual 结果。</dd>
 </dl>
 <p class="refs"><a href="https://huggingface.co/datasets/SWE-bench/SWE-bench_Multilingual/viewer/default/test">官方题面与测试字段（首行）</a> · <a href="https://www.swebench.com/multilingual">数据集与评测说明</a></p>
 </article>
 
 <article class="bench-case" id="deep">
-<h4 data-anchor="deep">Case 06 · 为 Obsidian Linter 增加自动目录<a class="heading-link" href="#deep" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> DeepSWE v1.1 · <strong>Task ID</strong> <code>obsidian-linter-auto-table-of-contents</code></p>
+<h4>DeepSWE v1.1 · <code>obsidian-linter-auto-table-of-contents</code></h4>
 <dl>
 <dt>任务</dt><dd>在 Obsidian Linter 的 TypeScript 仓库中增加 opt-in 自动目录规则。它按 Markdown 标题生成目录，处理层级、重复锚点，以及代码块等不应被纳入的内容。</dd>
 <dt>环境</dt><dd>固定原始仓库提交和任务镜像。该题配置 2 CPU、8 GiB 内存、20 GiB 存储、0 GPU，agent 3 小时，独立 verifier 30 分钟。113 道题覆盖 TypeScript、Go、Python、JavaScript、Rust。</dd>
-<dt>评分</dt><dd>agent 将改动提交到 Git。<code>[[verifier.collect]]</code> 从 base commit 到 HEAD 抽取补丁，重放到干净容器，再执行该任务的 Jest 测试。CTRF 结构化报告用来核对各个规定测试是否运行并通过。整套分数按通过的 trial 汇总。</dd>
-<dt>版本</dt><dd>v1.1 保留 v1 的任务集合，重点更新执行和评分协议。公开任务包采用 Harbor 格式，Datacurve 给出 Pier 运行入口。MiMo 与 IQuest-Q1 都明确报告 v1.1，IQuest 对该项用 mini-SWE-agent。</dd>
+<dt>Verifier</dt><dd>agent 将改动提交到 Git。<code>[[verifier.collect]]</code> 从 base commit 到 HEAD 抽取补丁，重放到干净容器，再执行该任务的 Jest 测试。CTRF 结构化报告用来核对各个规定测试是否运行并通过。整套分数按通过的 trial 汇总。</dd>
+<dt>版本与采用</dt><dd>v1.1 保留 v1 的任务集合，重点更新执行和评分协议。公开任务包采用 Harbor 格式，Datacurve 给出 Pier 运行入口。MiMo 与 IQuest-Q1 都明确报告 v1.1，IQuest 对该项用 mini-SWE-agent。</dd>
 </dl>
 <p class="refs"><a href="https://hub.harborframework.com/tasks/datacurve/obsidian-linter-auto-table-of-contents">官方任务题面</a> · <a href="https://github.com/datacurve-ai/deep-swe/blob/main/tasks/obsidian-linter-auto-table-of-contents/task.toml">资源和补丁收集配置</a> · <a href="https://github.com/datacurve-ai/deep-swe/blob/main/tasks/obsidian-linter-auto-table-of-contents/tests/test.sh">任务验证脚本</a> · <a href="https://deepswe.datacurve.ai/blog/deepswe-v1-1">v1.1 发布说明</a> · <a href="https://hub.harborframework.com/datasets/datacurve/deep-swe-1-1">Harbor 数据集</a></p>
 </article>
 
 <article class="bench-case" id="atlas">
-<h4 data-anchor="atlas">Case 07 · 解释 k6 的 HTTP 计时现象<a class="heading-link" href="#atlas" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> SWE-Atlas Codebase QnA · <strong>Task ID</strong> <code>qa-6905333b74f22949d97baa20</code></p>
+<h4>SWE-Atlas Codebase QnA · <code>qa-6905333b74f22949d97baa20</code></h4>
 <dl>
 <dt>任务</dt><dd>在 <code>grafana/k6</code> 仓库解释 HTTP tracer 的几种现象，例如连续请求的连接及 TLS 计时变为零、Windows 上出现全零，以及连接回调为什么可能触发多次。交付物是基于源码和实验的解释。</dd>
 <dt>环境</dt><dd>容器挂载目标仓库，agent 可使用 shell、构建和执行工具调查。官方要求保留源码状态并清理临时调试文件。</dd>
-<dt>评分</dt><dd>LLM judge 逐条检查专家撰写的 rubric。整题所有条目通过才计入 Task Resolve Rate。发布示例的 rubric 涵盖连接复用、Windows 计时精度和双栈拨号等独立判断。</dd>
-<dt>版本</dt><dd>QnA 为 124 题。全套 SWE Atlas 共 284 题，另含 Test Writing 90 和 Refactoring 70。原 QnA 榜用 Claude Opus 4.5 评判。11 月发布的 v1.1 保留 284 题，调整评分项、限制联网、采用 GPT-6.1 Sol 三票多数判定。K2-Horizon 报的是 QnA strict。</dd>
+<dt>Verifier</dt><dd>LLM judge 逐条检查专家撰写的 rubric。整题所有条目通过才计入 Task Resolve Rate。发布示例的 rubric 涵盖连接复用、Windows 计时精度和双栈拨号等独立判断。</dd>
+<dt>版本与采用</dt><dd>QnA 为 124 题。全套 SWE Atlas 共 284 题，另含 Test Writing 90 和 Refactoring 70。原 QnA 榜用 Claude Opus 4.5 评判。11 月发布的 v1.1 保留 284 题，调整评分项、限制联网、采用 GPT-6.1 Sol 三票多数判定。K2-Horizon 报的是 QnA strict。</dd>
 </dl>
 <p class="refs"><a href="https://github.com/scaleapi/SWE-Atlas/blob/b3cdddf44414c0ccca50c6e89fe978bb4d844d26/data/qa/qa-6905333b74f22949d97baa20/instruction.md">官方任务 ID 和题面</a> · <a href="https://labs.scale.com/leaderboard/sweatlas-qna">发布示例、rubric 与原始指标</a> · <a href="https://github.com/scaleapi/SWE-Atlas">v1.1 全套配置</a></p>
 </article>
 
-<h3 id="benchmarks-workflow" data-anchor="benchmarks-workflow">办公文档与业务流程<a class="heading-link" href="#benchmarks-workflow" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>AutomationBench 检查模拟业务系统的状态变化。SkillsBench 和 GDPval 关心具体工作产物。OfficeQA 让 agent 在共享文档库中检索数据并回答问题。三类任务在运行与评分时依赖的资源各不相同。</p>
+
+<h3>工具调用与办公工作流</h3>
+
+<article class="bench-case" id="toolathlon">
+<h4>Toolathlon-Verified · <code>finalpool/find-alita-paper</code></h4>
+<dl>
+<dt>任务</dt><dd>根据模糊题名和发布时间检索论文，下载最新版 PDF 到工作目录，并按指定格式返回论文标题、arXiv 摘要页和代码仓库链接。</dd>
+<dt>环境</dt><dd>该题声明 <code>arxiv_local</code>、<code>filesystem</code> 与 <code>scholarly</code> MCP 服务。官方支持每题独立 Docker/Podman 容器，也提供 agent loop 在宿主机执行的 decoupled 路径。</dd>
+<dt>Verifier</dt><dd>脚本检查实际下载的 PDF，并检查标题、摘要页和代码链接字段，输出该 trial 的成败。官方 Verified 默认每题 5,400 秒，单轮输出上限 64K。</dd>
+<dt>版本与采用</dt><dd>Verified 公开最终版有 108 题，复核了题面、参考结果和 evaluator。K2-Horizon 用官方 scaffold、全 108 题、512K 上下文、最多 100 steps，报告三次 pass@1 的平均。IQuest-Q1 也报告 Verified。</dd>
+</dl>
+<p class="refs"><a href="https://github.com/hkust-nlp/Toolathlon/blob/main/tasks/finalpool/find-alita-paper/docs/task.md">官方题面</a> · <a href="https://github.com/hkust-nlp/Toolathlon/blob/main/tasks/finalpool/find-alita-paper/task_config.json">MCP 配置</a> · <a href="https://github.com/hkust-nlp/Toolathlon/blob/main/tasks/finalpool/find-alita-paper/evaluation/main.py">Verifier 源码</a> · <a href="https://github.com/hkust-nlp/Toolathlon#quick-example">官方单题运行示例</a> · <a href="https://huggingface.co/datasets/hkust-nlp/Toolathlon">Verified 数据卡</a></p>
+</article>
+
 <article class="bench-case" id="automation">
-<h4 data-anchor="automation">Case 08 · 安排演练并通知团队<a class="heading-link" href="#automation" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> AutomationBench v1.0.6 · <strong>Task ID</strong> <code>operations.asana_fire_drill</code></p>
+<h4>AutomationBench v1.0.6 · <code>operations.asana_fire_drill</code></h4>
 <dl>
 <dt>任务</dt><dd>从模拟 Gmail 找到符合政策的设施邮件，先核对模拟 Google Sheets 的邮件处理规则，再在模拟 Asana 的指定项目和分区创建演练任务，并在指定 Slack 频道通知。</dd>
-<dt>环境</dt><dd><a href="#glossary-zapier">Zapier</a> 提供的 Python 环境模拟了 47 个 SaaS 应用。Agent 通过工具调用读取业务记录并修改模拟状态。该题属于公开 Operations split，<code>example_id</code> 为 1201。</dd>
-<dt>评分</dt><dd>该题代码有 11 项状态断言，覆盖 Asana 任务、分区、标签和通知，也检查草稿、过期邮件或错误频道引起的副作用。<code>partial_credit</code> 是通过断言的比例，官方任务通过率以全部断言通过的 <code>task_completed_correctly</code> 取平均。</dd>
-<dt>版本</dt><dd>公开计分集 600 题，六个领域各 100。另有 200 道 simple 基础题供快速检查，官方私榜使用独立 held-out。Artificial Analysis 的 AA 口径列出 657 道私有题。v1.0.6 修复发现性、格式容差与未明确副作用等问题。K2-Horizon 明确用 v1.0.6 public，小米模型卡也列 v1.0.6。IQuest-Q1 的表格仅写 AutomationBench。</dd>
+<dt>环境</dt><dd>Zapier 模拟 47 个 SaaS 应用，预置业务记录、规则和干扰项。Agent 通过 REST 工具调用读取和写入模拟应用状态。该题在公开 Operations 数据加载器中，<code>example_id</code> 为 1201。</dd>
+<dt>Verifier</dt><dd>该题代码有 11 项状态断言，覆盖 Asana 任务、分区、标签和通知，也检查草稿、过期邮件或错误频道引起的副作用。<code>partial_credit</code> 是通过断言的比例，官方任务通过率以全部断言通过的 <code>task_completed_correctly</code> 取平均。</dd>
+<dt>版本与采用</dt><dd>公开计分集 600 题，六个领域各 100。另有 200 道 simple 基础题供快速检查，官方私榜使用独立 held-out。Artificial Analysis 的 AA 口径列出 657 道私有题。v1.0.6 修复发现性、格式容差与未明确副作用等问题。K2-Horizon 明确用 v1.0.6 public，小米模型卡也列 v1.0.6。IQuest-Q1 的表格仅写 AutomationBench。</dd>
 </dl>
 <p class="refs"><a href="https://github.com/zapier/AutomationBench/blob/main/automationbench/domains/operations/tasks.py#L23-L268">公开任务定义与 11 项断言</a> · <a href="https://github.com/zapier/AutomationBench/blob/main/automationbench/domains/operations/tasks.py#L30770-L30775">公开集合加载器</a> · <a href="https://arxiv.org/html/2604.18934v1#S11.SS2">论文附录任务示例</a> · <a href="https://github.com/zapier/AutomationBench#scoring">官方评分说明</a> · <a href="https://github.com/zapier/AutomationBench/blob/main/CHANGELOG.md">版本变更</a> · <a href="https://artificialanalysis.ai/methodology/intelligence-benchmarking">AA 私有集口径</a></p>
 <figure class="chart">
@@ -611,60 +350,38 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 </figure>
 </article>
 
+
 <article class="bench-case" id="skillsbench">
-<h4 data-anchor="skillsbench">Case 09 · 汇总人口与收入数据<a class="heading-link" href="#skillsbench" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> SkillsBench v1.1 · <strong>Task ID</strong> <code>sales-pivot-analysis</code></p>
+<h4>SkillsBench v1.1 · <code>sales-pivot-analysis</code></h4>
 <dl>
 <dt>任务</dt><dd>用人口 PDF 和收入 XLSX 做人口、领薪人数、地区数量和收入分位汇总。交付 <code>demographic_analysis.xlsx</code>，含四张透视表与一张源数据表。</dd>
 <dt>环境</dt><dd>固定任务附件和工作目录。技能条件提供可读的领域步骤、文件格式说明或脚本。用同一模型、harness 和预算跑 with-skill / no-skill，衡量技能带来的同题变化。</dd>
-<dt>评分</dt><dd>程序读取新工作簿并核验交付结构和数据。题面要求可用的透视表，静态汇总不能完整满足该格式要求。</dd>
-<dt>版本</dt><dd>官方 v1.1 注册表列出 87 个 BenchFlow 任务，IQuest-Q1 报告中有 SkillsBench 分数。ToolSpace 的自包含版本应另行固定任务清单、OpenHands 配置和技能设置。</dd>
+<dt>Verifier</dt><dd>程序读取新工作簿并核验交付结构和数据。题面要求可用的透视表，静态汇总不能完整满足该格式要求。</dd>
+<dt>版本与采用</dt><dd>官方 v1.1 注册表列出 87 个 BenchFlow 任务，IQuest-Q1 报告中有 SkillsBench 分数。ToolSpace 的自包含版本应另行固定任务清单、OpenHands 配置和技能设置。</dd>
 </dl>
 <p class="refs"><a href="https://www.skillsbench.ai/tasks/sales-pivot-analysis">官方题面与 verifier 标签</a> · <a href="https://www.skillsbench.ai/tasks">v1.1 任务表</a> · <a href="https://toolspace-agent.github.io/">ToolSpace 评估口径</a></p>
 </article>
-
 <article class="bench-case" id="gdpval">
-<h4 data-anchor="gdpval">Case 10 · 编写产线工装简报<a class="heading-link" href="#gdpval" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> GDPval / GDPval-AA</p>
+<h4>GDPval / GDPval-AA v2.1 · 汽车装配产线工装简报</h4>
 <dl>
 <dt>任务</dt><dd>官方制造工程师样例要求理解卡车卷缆测试的既有流程，提出辅助工装概念，以减少测试所需人力。</dd>
 <dt>环境</dt><dd>GDPval 任务附文件或工作背景。AA v2.1 让 agent 在 Stirrup 中操作文件、shell 和浏览器并提交成果。</dd>
-<dt>评分</dt><dd>原始 GDPval 用与专业人员产物的盲评对照。GDPval-AA 通过盲 pairwise 比较计算 Elo。跨职业的开放式交付依赖评分标准、评审与比较对象。</dd>
-<dt>版本</dt><dd>原始完整集 1,320 题，覆盖 9 个行业、44 个职业，公开 Gold 220 题。AA v2.1 使用 220 题。MiMo 与 K2 报告中的 1,673 / 1,441 是两份报告各自列出的 Elo。</dd>
+<dt>Verifier</dt><dd>原始 GDPval 用与专业人员产物的盲评对照。GDPval-AA 通过盲 pairwise 比较计算 Elo。跨职业的开放式交付依赖评分标准、评审与比较对象。</dd>
+<dt>版本与采用</dt><dd>原始完整集 1,320 题，覆盖 9 个行业、44 个职业，公开 Gold 220 题。AA v2.1 使用 220 题。MiMo 与 K2 报告中的 1,673 / 1,441 是两份报告各自列出的 Elo。</dd>
 </dl>
 <p class="refs"><a href="https://openai.com/index/gdpval/">GDPval 来源与官方样例</a> · <a href="https://huggingface.co/datasets/openai/gdpval">Gold 数据集</a> · <a href="https://artificialanalysis.ai/evaluations/gdpval-aa">AA v2.1 评测协议</a></p>
 </article>
-
-<article class="bench-case" id="officeqa">
-<h4 data-anchor="officeqa">Case 11 · 从 Treasury Bulletin 表格做回归<a class="heading-link" href="#officeqa" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p class="small"><strong>Benchmark</strong> OfficeQA Pro · <strong>Task ID</strong> <code>UID0013</code></p>
-<dl>
-<dt>任务</dt><dd>找到一份 U.S. Treasury Bulletin 中的相关表格，取出指定数据，再做线性回归。题目来自 OfficeQA Pro 论文 Fig. 3 的公开示例。</dd>
-<dt>环境</dt><dd>OfficeQA Pro 的 133 道题共享 697 份 PDF（1939–2025，约 4 GB）。也可以用解析后的文本版本。评测 harness 提供检索和代码执行，agent 只访问题目及允许的文档，标准答案由 evaluator 持有。</dd>
-<dt>评分</dt><dd>回答与标准答案比较。论文报告 exact match，并对数值答案报告不同相对误差阈值下的准确率。</dd>
-<dt>版本</dt><dd>OfficeQA Full 是 246 题的合集，包含 Pro 的 133 道 hard 题。Pro V2 有 90 题，改用另一套 1,435 份政府收支 PDF（1793–2024，约 13.3 GB）。</dd>
-</dl>
-<p class="refs"><a href="https://arxiv.org/html/2603.08655v1#S2">OfficeQA Pro 论文与 Fig. 3</a> · <a href="https://github.com/databricks/officeqa">官方仓库和 evaluator</a> · <a href="https://huggingface.co/datasets/databricks/officeqa">Pro / Full 数据卡</a> · <a href="https://huggingface.co/datasets/databricks/officeqa-pro-v2">Pro V2 数据卡</a></p>
-</article>
-
-<h3 id="benchmarks-reproducibility" data-anchor="benchmarks-reproducibility">评测记录与结果对比<a class="heading-link" href="#benchmarks-reproducibility" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>同一 benchmark 的得分也会随 split、harness、模型版本、时间和 token 预算、联网规则及 verifier 变化。记录结果时保存这些配置。<code>avg@3</code> 表示三次结果的平均，<code>pass@3</code> 表示三次中至少一次成功，两者回答的问题不同。</p>
-<p>验证本地的 Docker、task 和 verifier 能连起来时，可以先跑下列 Oracle。Oracle 会执行任务自带的参考解，所得分数可作为环境检查结果。</p>
+<h3>复现实验怎样读分数</h3>
+<p>冻结 task revision、镜像或 commit、harness 与版本、网络、上限、sampling、verifier 版本及聚合方式。一题跑 3 次时，<code>avg@3</code> 可报告单次结果的平均，<code>pass@3</code> 关注三次至少一次成功，两者不同。用实际耗时、未完成率和 verifier 错误一起解释成功率。SWE-bench Verified 仍适合比较 Uni-Agent 训练前后，对前沿模型的泛化结论还应结合其公开题训练污染及测试覆盖审计。</p>
+<p>下面用参考解对一个 Terminal-Bench 2.1 的任务走通环境和评分。模型结果要换成实际 agent、模型与预算配置。</p>
 <pre><code>git clone https://github.com/harbor-framework/terminal-bench-2-1.git
 harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</code></pre>
-<p class="refs"><a href="https://github.com/harbor-framework/terminal-bench-2-1#reproduce-the-benchmark">Terminal-Bench 2.1 运行指南</a> · <a href="https://github.com/harbor-framework/docs/blob/main/cli/run.mdx">Harbor CLI</a></p>
-
-<h3 id="benchmarks-glossary" data-anchor="benchmarks-glossary">术语与项目<a class="heading-link" href="#benchmarks-glossary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<dl class="glossary">
-<dt id="glossary-zapier"><strong>Zapier</strong></dt><dd>提供应用集成和业务流程自动化的平台。Zapier 团队发布了 AutomationBench。评测中的 Gmail、Google Sheets、Asana 和 Slack 是模拟应用，方便复位并检查最终状态。<a href="https://help.zapier.com/hc/en-us/articles/37518970271245-What-is-Zapier">Zapier 介绍</a> · <a href="https://github.com/zapier/AutomationBench">AutomationBench</a> · <a href="#automation">返回 Case 08</a></dd>
-<dt><strong>Task ID</strong></dt><dd>数据集给单道题的标识，通常对应仓库目录名或数据行的主键。它和本章的 Case 编号分别用于定位上游定义和本文案例。</dd>
-<dt><strong>Harness</strong></dt><dd>运行 agent 的程序，负责组织消息、调用模型、执行工具和管理上下文。详见 <a href="#harness-opencode">OpenCode 与 agent harness</a>。</dd>
-</dl>
+<p class="refs"><a href="https://github.com/harbor-framework/terminal-bench-2-1#reproduce-the-benchmark">2.1 官方仓库</a> · <a href="https://github.com/harbor-framework/docs/blob/main/cli/run.mdx">Harbor CLI</a> · <a href="https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/">Verified 评测审计</a></p>
 </section>
 
 <section class="chapter" id="async">
-<h2 data-anchor="async">异步 RL 与 partial rollout<a class="heading-link" href="#async" aria-label="小节链接" title="小节链接">¶</a></h2>
-<h3 id="async-modes" data-anchor="async-modes">Rollout 与训练的调度模式<a class="heading-link" href="#async-modes" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h2>异步 RL 与 partial rollout</h2>
+<h3>先把三种「异步」分开</h3>
 <p>同一批 agent 各自以 async I/O 等工具，这是<strong>采集并发</strong>。训练与采集是否重叠，这是<strong>执行调度</strong>。行为策略相对学习策略隔了几个权重版本，这是<strong>数据新鲜度</strong>。一个系统可以有数百个并发 agent，却仍在每个训练步等全批收齐。</p>
 <div class="scroll"><table><thead><tr><th>模式</th><th>执行顺序与 GPU</th><th>代价与适用场景</th></tr></thead><tbody>
 <tr><td>同步</td><td>用版本 v 启动一批，收齐并评分，再更新到 v+1。可以共卡轮换，也能分卡后保留批次屏障。</td><td>回归容易做。一个慢工具或超长轨迹能拖住整批。适合建小规模对照。</td></tr>
@@ -675,7 +392,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <p class="refs"><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">veRL V1 Async Trainer</a> · <a href="https://verl.readthedocs.io/en/latest/advance/fully_async.html">V0 fully-async recipe 迁移入口</a></p>
 
 <p>V1 文档的 <code>trainer.v1.sampler.max_off_policy_threshold</code> 默认值为 8，可选 <code>drop</code> 或 <code>wait</code>。GRPO 的 drop 会驱逐包含 stale 轨迹的整个 prompt group 并补样，wait 允许被卡住的在途组完成。MiMo 的 4、其公开 launcher 的 2、K2 的 5、veRL 当前默认 8 都依各自版本和退场规则解释。veRL 的 <code>FullyAsyncLLMServerClient</code> 支持同一请求内保留已生成 60/100 token 后，用实际前缀和剩余 40 个 token 续跑。有些团队选择在请求边界切权重，episode 状态则由外层环境继续保存。</p>
-<h3 id="async-partial-rollout" data-anchor="async-partial-rollout">Partial rollout 的状态与版本<a class="heading-link" href="#async-partial-rollout" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3>从版本 v 续到 v+1，需要保存什么</h3>
 <ol>
 <li><strong>环境。</strong> 文件、进程、数据库、用户模拟器状态和待完成工具调用。续跑要能找到同一个 sandbox，或从快照和可重放记录恢复。给有副作用的动作分配调用 ID，重试时检查执行状态。</li>
 <li><strong>Harness。</strong> 当前轮次、历史消息或实际 token 前缀、tool-call IDs、摘要检查点、remaining budgets、终止原因。模型在生成一半停下时，已有 completion tokens 仍属于旧采样段。</li>
@@ -683,15 +400,15 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <li><strong>Trainer。</strong> 完成轨迹、待训练或已消费的 group、权重同步计数。某些 checkpoint 只保存 pending/running group 的任务入口并重新发起，和运行期的 partial rollout 语义不同。V1 文档明确区分重新派发未完成组与恢复已完成轨迹。</li>
 </ol>
 <div class="callout"><p><strong>为什么保留慢轨迹。</strong> 若每次同步都杀掉长任务，新数据会偏向短任务和低延迟工具。Partial rollout 对长任务有覆盖收益，但一条轨迹可能跨多个策略版本。报告时同时看每种任务的完成率、丢弃率、P50/P95 完成时长、按 token 或段统计的版本差，以及每 GPU 小时得到多少可训练轨迹。</p></div>
-<h3 id="async-logprobs" data-anchor="async-logprobs">三个 logprob 与两种概率比<a class="heading-link" href="#async-logprobs" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3>三个 logprob 与两种概率比</h3>
 <p>对动作位置 t，设 <code>μₜ</code> 为实际生成该 token 的 behavior policy，<code>π_old</code> 为 trainer 在更新周期采用的锚点，<code>π_θ</code> 是当前训练参数。若还有冻结的 reference policy，它服务 KL 项，拥有独立的角色。</p>
 <div class="formula">r<sub>PPO,t</sub> = exp(log π<sub>θ,t</sub> − log π<sub>old,t</sub>)<br>w<sub>IS,t</sub> = exp(log π<sub>old,t</sub> − log μ<sub>t</sub>)<br>r<sub>PPO,t</sub> × w<sub>IS,t</sub> = exp(log π<sub>θ,t</sub> − log μ<sub>t</sub>)</div>
 <p>等式是代数关系。若分别在两项上做 PPO clipping、截断 IS 或 rejection，损失和梯度会不同。逐 token 校正仍使用已采到的状态，无法把过去环境分支变成新策略本应访问的分支。GSPO 的长度归一化比率是动作 token ratio 的几何均值。完整轨迹的密度比是在同环境动态等条件下对动作概率比连乘。采样器有 top-k/top-p 时，还要确认引擎给的 logprob 对应哪一分布，以及过滤后支持集变化如何处理。</p>
-<h3 id="async-gradients" data-anchor="async-gradients">Trajectory reward 与 token loss<a class="heading-link" href="#async-gradients" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3>终局奖励怎样进入梯度</h3>
 <p>对同题四条轨迹的 reward <code>[1,0,0,1]</code>，用组均值 0.5 和总体标准差 0.5 得到优势 <code>[+1,-1,-1,+1]</code>。把每条轨迹的优势复制到它实际生成的动作 token，tool result、用户消息、padding 的 loss mask 为 0。每题先平均、每条轨迹先平均、跨全 batch 按 token 平均，会改变长短样本权重。全通过或全失败组的中心化 outcome advantage 为零，独立 KL 或蒸馏信号依目标仍可能存在。MiMo GRS、K2 丢整组的逻辑、标准 GRPO 分组应分别辨认。</p>
 <p>若任务需要对中间阶段做 credit assignment，可以引入 turn-level critic。状态可包含实际可见历史、允许使用的结构化状态，价值头预测从该状态到要求结算时的期望回报。只有终局奖励时，较早位置的直接终局项会受折扣影响，但 GAE 还含相邻价值估计差，因此早期 token 的优势没有统一的单调关系。SCOPE 的路线则是利用 hindsight 找关键步骤、在选中步骤做 self-distillation，保留任务终局 RL 信号。</p>
 <p class="refs"><a href="https://verl.readthedocs.io/en/latest/advance/rollout_corr.html">veRL Rollout Correction</a> · <a href="https://arxiv.org/abs/2507.18071">GSPO</a> · <a href="https://arxiv.org/abs/1506.02438">GAE</a></p>
-<h3 id="async-debugging" data-anchor="async-debugging">Workers、队列与训练吞吐<a class="heading-link" href="#async-debugging" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3>异步变慢时怎么看</h3>
 <div class="scroll"><table><thead><tr><th>观测</th><th>检查点</th></tr></thead><tbody>
 <tr><td>Trainer 等数据</td><td>拆开镜像冷启动、sandbox 排队、模型 prefill/decode、工具执行、verifier 与 reward 入队。先判断是 GPU 缺采集能力还是环境阻塞。</td></tr>
 <tr><td>快任务越来越多</td><td>按域/难度对比被派发、完成、丢弃、被训练的比例。考虑按 prompt group 配额或抽样，给慢域保留在途预算，分层观察 staleness。</td></tr>
@@ -700,118 +417,123 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 </tbody></table></div>
 </section>
 
+
 <section class="chapter" id="uni">
-<h2 data-anchor="uni">Uni-Agent<a class="heading-link" href="#uni" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">Uni-Agent 是一个面向长程 agent 的运行与采集框架。它把任务、agent、工具和 sandbox 接到同一个 execution workflow 中，支持批量推理和评测，也可以将多轮交互记录成 veRL 能使用的训练轨迹。</p>
-
-<h3 id="uni-gateway" data-anchor="uni-gateway">组件与一次 rollout 的运行流程<a class="heading-link" href="#uni-gateway" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以一道仓库修复题为例。<code>Task</code> 提供 issue 和验收逻辑，<code>Sandbox</code> 准备指定 commit 与依赖，agent 在其中读代码、修改文件和运行测试。任务完成后，verifier 检查 repo 的最终状态并产生 reward。使用 veRL 训练时，同一 rollout 的模型请求由 <code>Gateway</code> 接收，生成记录与最终 reward 通过 session 关联起来。</p>
-<div class="scroll"><table><thead><tr><th>组件</th><th>职责</th></tr></thead><tbody>
-<tr><td><code>Task</code></td><td>用样本的 prompt 和元数据定义初始条件，调用 agent，再根据环境状态生成 <code>TaskResult</code>。</td></tr>
-<tr><td><code>Sandbox</code> / <code>Toolbox</code></td><td>Sandbox 管理执行环境、命令和文件。Toolbox 组织可调用的工具。</td></tr>
-<tr><td><code>Agent</code> / harness</td><td>管理交互循环。模型决定下一步，harness 执行工具，将结果放入下一轮 context。</td></tr>
-<tr><td><code>Gateway</code> / session</td><td>接收相同 rollout 的模型请求，转给推理后端，记录与实际生成对应的 token IDs、mask 和可用的 logprobs。</td></tr>
-<tr><td>veRL</td><td>提供 rollout engine、RL trainer 和权重同步。trainer 用轨迹和 reward 计算 advantage、loss 并更新 policy。</td></tr>
+<h2>Uni-Agent 相对 veRL 的增量 · Gateway 与 TITO</h2>
+<h3>为什么还需要一层 Agent 接口</h3>
+<p>veRL 提供 actor/critic/reference、rollout engine、训练算法、权重同步、异步 trainer 等设施，自身也有 multi-turn AgentLoop。Uni-Agent 的增量是把可以独立运行的 agent harness 接成训练端标准数据：统一 Task、Sandbox、Toolbox、AgentRunner 的生命周期，维护一个 rollout 对应的 session，从调用现场保留 token 与坐标，最终交 Trainer。</p>
+<div class="scroll"><table><thead><tr><th>角色</th><th>接收到什么</th><th>交付什么</th></tr></thead><tbody>
+<tr><td>Harness / AgentRunner</td><td>任务说明、工具与环境访问方式、session endpoint。</td><td>把每轮决定和工具结果推进到下一轮，最终返回 task result。可用 Python 原生 ReAct 或 Claude Code 等外部 CLI。</td></tr>
+<tr><td>Gateway / Session</td><td>OpenAI、Anthropic 风格的文本或结构化请求，或内部请求。</td><td>协议归一、token prefix、实际生成 token IDs、mask、可用的 rollout logprobs。再向 harness 返回其期望的文本或工具调用。</td></tr>
+<tr><td>Sandbox / Task / Verifier</td><td>环境快照、任务输入与最后状态。</td><td>隔离执行环境、工具观测和 reward。可以走原生 Python task，也可用 HarborTask 适配任务包或注册表。</td></tr>
+<tr><td>veRL</td><td>完整训练 record、组标识、reward、policy metadata。</td><td>计算优势和 loss，更新 actor，给 rollout 同步权重。V1 sampler 与 ReplayBuffer/TransferQueue 协作取样。</td></tr>
 </tbody></table></div>
-<p>原生 <strong>white-box</strong> 接入在 Uni-Agent 中实现 agent loop，例如用 Python 组织 ReAct 和工具调用。外部 <strong>black-box</strong> 接入使用已有的 harness，例如 Claude Code 或 mini-SWE-agent，并将可配置的模型 endpoint 指向 Gateway。这里的 black-box 描述执行和接入边界。Harbor 任务也可经 Harbor 集成复用，其中 Task、环境和 verifier 来自 Harbor 数据集。</p>
-<p class="refs"><a href="https://github.com/verl-project/uni-agent">Uni-Agent 项目说明</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/harbor-integration.html">Harbor 集成</a></p>
+<p>当 harness 已能直接以 token IDs 调引擎并正确回传采样概率、mask 和版本时，可以自己写同样的连接层。Gateway 的价值在于让不同 I/O 协议与外部 CLI 复用一致的训练数据契约。文档中的 white-box / black-box 指训练框架对 harness 内部执行过程的接入方式。即使某个项目的源代码可读，只要它在试验中作为独立 CLI 运行并经 HTTP 拦接推理，仍可归到 black-box 模式。</p>
 
-<h3 id="uni-tito" data-anchor="uni-tito">Gateway 与 Token-in / Token-out<a class="heading-link" href="#uni-tito" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>外部 harness 通常通过兼容 OpenAI 或 Anthropic 的 API 发送 messages 和工具定义，接收文本或结构化 tool call。训练时，每个动作的 logprob 对应它生成时真实的 token prefix。全文解码后再重新 tokenization，可能因为模板、工具调用序列化或摘要而得到不同的 prefix。</p>
-<p>Token-in / Token-out（TITO）将实际 token 序列留在生成记录里。第一轮用模板编码输入，推理引擎返回生成 token IDs 和可用的 logprobs。下一轮若只追加工具结果，Gateway 复用之前的生成 IDs，继续编码新增 context。对外仍按 harness 的 API 格式返回。训练侧使用 mask 区分模型生成的动作和上下文输入。</p>
-<pre><code># 示例包含两轮模型生成，中间有一次 tool result。
-prompt_ids    = [101, 102, 103]
-response_ids  = [201, 202, 301, 302, 303, 211, 212]
-response_mask = [  1,   1,   0,   0,   0,   1,   1]
+<h3>String-in / String-out 与 Token-in / Token-out</h3>
+<p>API 常见输入是 JSON messages 和 tool schemas，返回文本或 tool calls。推理和学习真正依赖的是 token IDs。若把采样文本解码后，下一轮用聊天模板重新编码全历史，分词边界、call ID、序列化、特殊 token、思考段删改乃至 compact summary 都可能修改前缀。即使文字看起来一样，原 logprob 对应的条件上下文也可能已变。TITO 将训练所用的 token 序列锚在引擎实际执行的请求和返回上：</p>
+<ol>
+<li>第一轮用当前模板把系统/用户消息和工具定义编码成初始 prompt token。</li>
+<li>引擎以 token IDs 生成，记录 completion IDs、实际 logprobs 和可用的 policy version 等元数据。codec 解码为 harness 所期待的角色消息或工具调用。</li>
+<li>下一轮若沿用前缀，复用历史实际生成 token。只将新增的工具观测、边界标记和下一轮提示转成 continuation token。环境观测的 mask 为 0，模型实际生成的动作 mask 为 1。</li>
+<li>将完整轨迹或合法分段与 task reward 绑定，补齐 attention、position 和 loss mask，再通过 TransferQueue 交给 trainer。调试时核对 action-token 数、logprob 数和坐标，确认 scorer 识别的是同一个 task、trial、session。</li>
+</ol>
+<pre><code># 教学数据。第一轮 call 两个 token，tool result 三个 token，
+# 第二轮 answer 两个 token。logp 中 None 表示该位置没有动作概率。
+prompt_ids   = [101, 102, 103]
+response_ids = [201, 202, 301, 302, 303, 211, 212]
+response_mask = [1, 1, 0, 0, 0, 1, 1]
 behavior_logp = [-0.4, -0.7, None, None, None, -0.2, -0.3]
+policy_version = [7, 7, None, None, None, 8, 8]
 
-actions = [i for i, active in enumerate(response_mask) if active]
+positions = [i for i, is_action in enumerate(response_mask) if is_action]
 assert len(response_ids) == len(response_mask) == len(behavior_logp)
-assert all(behavior_logp[i] is not None for i in actions)</code></pre>
-<p>ID 为 301、302、303 的三个 token 来自工具返回，参与第二轮的条件计算。模型 loss 只落在 mask 为 1 的位置。相邻轮次共享原始 prefix 时，可以打包为一条连续训练轨迹。如果每轮重建了 prompt，也可以按轮保存实际输入和本轮输出。两种表示都依赖真实的生成条件。</p>
+assert all(behavior_logp[i] is not None for i in positions)
+# verifier 返回 1.0。先算该轨迹的组内优势，再广播到 positions。</code></pre>
+<p>保留连续轨迹时，训练序列是 <code>prompt + action₁ + obs₁ + action₂ + …</code>，其中边界以原请求的 token 契约为准。trainer 的自回归前缀对第 2 轮包含已保存的上一步和观测。另一种合法方案是每个 assistant turn 独立存成「实际推理时完整 prompt + 本轮生成 token」，只训练本轮动作。它允许任意历史重组，代价是重复计算历史或做更细粒度拼包。应按实际训练取样和 loss 归一化明确步骤是否重复计权。</p>
 
-<h3 id="uni-rollback" data-anchor="uni-rollback">Context 改写与 trajectory rollback<a class="heading-link" href="#uni-rollback" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>长程 agent 可能压缩历史、修订最近一轮 assistant 消息或派生并行分支。Gateway 需要在每次请求时检查可复用的 prefix，再确定继续、拆分还是 rollback。</p>
-<div class="scroll"><table><thead><tr><th>请求中的历史变化</th><th>训练轨迹的处理</th></tr></thead><tbody>
-<tr><td>只追加新消息</td><td>沿原 chain 延长，新增的环境观测使用 mask 0。</td></tr>
-<tr><td>把若干轮压成摘要或重新排列历史</td><td>记录新的 context 或新分支，让后续 token 以生成时看到的输入为条件。</td></tr>
-<tr><td>只改写最近一轮 assistant 消息</td><td>last-assistant rollback 回到对应边界，重编码替换内容，并更新 token、mask 和 logprob 的范围。已执行工具的外部副作用由环境负责。</td></tr>
-<tr><td>多个并行分支</td><td>可使用多条 chain，或通过 <code>use_tree_trajectory_manager</code> 共享前缀。共享历史作为 context 保存，每条分支记录自身生成的动作。</td></tr>
+<p>源码里，Gateway record 常名为 <code>response_logprobs</code>，框架向 trainer 导出 <code>rollout_log_probs</code>。在 veRL bypass correction 下它可直接用作 <code>old_log_probs</code>，decoupled PPO 路线可以用 trainer 侧锚点重算。对齐调试先看字段来源和实际 mask，再看 loss 是否启用 rollout correction。<a href="https://github.com/verl-project/uni-agent/blob/fbed8b542c190049ee8daab1dacb37eebaf83f1b/uni_agent/gateway/session/session.py#L362-L436">固定提交 · Gateway 生成校验</a></p>
+<h3>重排历史、摘要与 rollback</h3>
+<div class="scroll"><table><thead><tr><th>Harness 行为</th><th>轨迹怎么保存</th><th>容易踩到的问题</th></tr></thead><tbody>
+<tr><td>把新消息追加到历史</td><td>沿同一 chain 继续，保存原生成 IDs，新增 observation mask 为 0。</td><td>工具 schema 或模板变更也可能使旧 prefix 无法复用。</td></tr>
+<tr><td>把旧历史重写为「观测历史如下」或摘要</td><td>当作新上下文或建分支。把新 prompt 条件单独记录。来自摘要的文本按其实际角色处理。</td><td>直接把摘要后的生成接到旧 token 序列，trainer 会在错误条件下重算概率。</td></tr>
+<tr><td>只改写最近一轮 assistant 消息</td><td>Gateway 的默认 last-assistant rollback 可回到该轮开头，重编码替换 suffix，同时截短相应 mask/logprobs。</td><td>这项回退只修复训练记录的条件与对齐。若工具已经执行过，需要由环境/Runner 管理副作用。</td></tr>
+<tr><td>同时派生子 agent 或并行分支</td><td>多条 chain，或配置 <code>use_tree_trajectory_manager</code> 共享树前缀。共享祖先可当作初始 prompt，分支各自拥有自己生成的 token。</td><td>避免把父和子共享上下文计两次梯度。外部 harness 的身份标识、可见上下文和 reward 归属都要测。</td></tr>
+<tr><td>网络重试或相同的并发调用</td><td>网关可合并同 session 尚在途的完全一致请求。<code>rollout.n</code> 的组成员分别创建独立 session。</td><td>若应用需要同 session 的相同并发请求独立采样，应核对 coalescing 配置。</td></tr>
 </tbody></table></div>
-<p class="refs"><a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html">Gateway 与 trajectory 文档</a> · <a href="https://github.com/verl-project/uni-agent/blob/main/uni_agent/gateway/session/tree_session.py">TreeGatewaySession</a></p>
+<p>当前 Uni-Agent 文档允许 runner 选择保留所有轨迹、最长轨迹或自定义选择器。<code>mask_unfinished_episode</code> 开启时，未完成样本可以全 mask 训练位置但仍把 reward 放进组均值与标准差。和把整组逐出 ReplayBuffer 是两种不同的选择，会产生不同 sibling advantage。验收时同时检查该轨迹的 loss mask 和同组其他成员的优势。</p>
 
-<h3 id="uni-quickstart" data-anchor="uni-quickstart">推理、评测与 RL 入口<a class="heading-link" href="#uni-quickstart" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>通常先用小批次验证任务环境和 verifier，再收集 rollout，检查 messages、token、mask 与 reward 的对应关系。切换到 veRL 训练时，由 trainer 选择 <code>colocate_async</code> 或 <code>separate_async</code>，继续负责取样、权重同步和优化。两种模式的运行方式见 <a href="#async-modes">异步 RL</a>。</p>
-<p>官方 4B Quickstart 以 1,150 条 SWE-reBench 处理后样本训练、以 SWE-bench Verified 验证。示例在 64 张 H100 上使用 Qwen3.5-4B、<code>colocate_async</code> 和 GRPO，每步 512 条轨迹，ReAct 最多 200 个 agent step。这是官方示例的运行配置。改变 GPU 数量、context 与并发组合时，需要在目标节点重新测量显存和吞吐。</p>
-<p class="refs"><a href="https://uni-agent.readthedocs.io/en/latest/quickstart/installation.html#install-uni-agent">安装文档</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/rl-training.html">RL Quickstart</a> · <a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">veRL 异步 trainer</a></p>
+<h3>以官方 Quickstart 为参照</h3>
+<p>官方训练使用 1,150 条 SWE-reBench 预处理训练样本和 SWE-bench Verified 验证。Qwen3.5-4B 示例在 64 张 H100 上使用 <code>colocate_async</code>，默认 GRPO、学习率 1e−6、10 步 warmup、每步 512 条轨迹、ReAct 上限 200 个 agent step。官方配方证明了这一配置可运行。4×H200 能否保持原上下文和全部预算，要以实际峰值显存、参数同步、prefill、并发 sandbox 及有效吞吐的测量回答。</p>
+<pre><code># veRL V1 文档中的模式配置节选。作为现有 launcher 的 overrides。
+trainer.v1.trainer_mode=colocate_async
+trainer.v1.colocate_async.num_warmup_batches=1
+
+# 如果使用独立 rollout 池，64 个 prompt/step、16 个 prompt/minibatch
+trainer.v1.trainer_mode=separate_async
+data.train_batch_size=64
+actor_rollout_ref.actor.ppo_mini_batch_size=16
+trainer.v1.separate_async.parameter_sync_step=4
+actor_rollout_ref.rollout.checkpoint_engine.backend=nccl</code></pre>
+<p class="refs"><a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html">Gateway / MessageCodec / trajectory 规范</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/rl-training.html">Quickstart 与 4B launcher</a> · <a href="https://github.com/verl-project/uni-agent/blob/main/uni_agent/gateway/session/tree_session.py">TreeGatewaySession</a> · <a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">veRL V1 overrides</a></p>
 </section>
 
 <section class="chapter" id="harness">
-<h2 data-anchor="harness">Harbor、OpenCode 与运行环境<a class="heading-link" href="#harness" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">Harbor 用来运行和评估 agent 任务。它把任务说明、运行环境与 verifier 组织成可复现的 task。OpenCode 是可以执行这类任务的 coding agent harness。一个负责启动试验并记录结果，一个负责在试验中调用模型和工具。</p>
-
-<h3 id="harness-task" data-anchor="harness-task">Harbor task 的目录结构<a class="heading-link" href="#harness-task" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以一个表格任务为例。agent 收到 <code>instruction.md</code>，在工作区内读取 <code>input.csv</code> 并写出 <code>output.xlsx</code>。环境目录提供运行所需的文件和依赖，verifier 读取最终生成的表格并验收。下面是该任务的目录结构。</p>
+<h2>Harbor、OpenCode 与运行环境</h2>
+<h3>一个 trial 的生命周期</h3>
+<p>任务输入和 verifier 由 Harbor task 定义。Harbor 为一个 trial 启动环境、调用所选 agent、在同一任务状态上执行或调度 verifier、收集奖励和日志。Harness 负责把目标变成多轮请求与动作。模型权重更新由 trainer 负责，推理由 vLLM、SGLang 等引擎提供。Harbor 的 agent adapter 决定 agent 进程如何启动及如何访问模型。</p>
 <pre><code>task/
-  instruction.md
-  task.toml
+  instruction.md             # agent 看到的目标与交付路径
+  task.toml                  # 超时、CPU/内存和 verifier 配置
   environment/
-    Dockerfile
+    Dockerfile               # 或按任务配置使用已构建镜像
     input.csv
   solution/
-    solve.sh
+    solve.sh                 # 可选，Oracle 参考解
   tests/
-    test.sh
-    test_outputs.py</code></pre>
-<ul>
-<li><code>instruction.md</code> 写明 agent 看到的任务、输入和交付位置。</li>
-<li><code>task.toml</code> 配置资源、超时和 verifier，Docker 环境可在配置中引用预构建镜像。</li>
-<li><code>environment/</code> 设置初始文件系统、依赖和工作目录。Dockerfile 可将 <code>input.csv</code> 写入约定路径。</li>
-<li><code>tests/</code> 保存评分脚本。可选的 <code>solution/solve.sh</code> 提供 Oracle 使用的参考解。</li>
-</ul>
-<p class="refs"><a href="https://docs.harborframework.com/tasks/overview">Harbor task 规范</a> · <a href="https://docs.harborframework.com/tasks/configuration">task.toml 字段</a></p>
-
-<h3 id="harness-trial-lifecycle" data-anchor="harness-trial-lifecycle">从 task 到 trial<a class="heading-link" href="#harness-trial-lifecycle" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>一个 <strong>trial</strong> 是某个 agent 对一道 task 的一次尝试。以本地 Docker 为例，Harbor 先从任务配置创建容器，再通过 agent adapter 启动指定 harness。harness 读任务说明并调用模型，模型选择工具，harness 执行并回传观察。agent 结束后，Harbor 运行 verifier，保存 reward、日志和配置要求的文件。有些任务会把指定产物送给独立的 verifier 环境。</p>
-<p>下面的 <code>tests/test.sh</code> 用 Python 检查表格，并将通过或失败写入 Harbor 的 reward 文件。Oracle 运行可确认参考解与 verifier 能在同一个任务配置下工作。</p>
-<pre><code>mkdir -p /logs/verifier
+    test.sh                  # verifier 入口
+    test_outputs.py          # 可执行检查</code></pre>
+<p>最小 verifier 可以在 <code>tests/test.sh</code> 中调用 Python 校验文件，再将标量写到 <code>/logs/verifier/reward.txt</code>。多个评分维度可使用 <code>reward.json</code>。根据 Harbor 版本和 task 配置，可使用独立 verifier 环境。对自建任务先跑 Oracle 和空操作，再跑表面满足格式但内容错误的样例。Oracle 证明参考解可被验收，空操作和错误样例帮助检查测试区分度。</p>
+<pre><code># 在 tests/test.sh 中。示例假定校验脚本位于 /tests。
+mkdir -p /logs/verifier
 if python3 /tests/test_outputs.py /app/output.xlsx; then
   printf '1\n' &gt; /logs/verifier/reward.txt
 else
   printf '0\n' &gt; /logs/verifier/reward.txt
 fi</code></pre>
-<p class="refs"><a href="https://docs.harborframework.com/">Harbor 文档</a> · <a href="https://docs.harborframework.com/tasks/overview">Verifier 与 reward 文件</a></p>
+<p class="refs"><a href="https://docs.harborframework.com/tasks/overview">Harbor task 与 reward 规范</a> · <a href="https://docs.harborframework.com/tasks/configuration">task.toml 配置</a></p>
 
-<h3 id="harness-opencode" data-anchor="harness-opencode">OpenCode 与 agent harness<a class="heading-link" href="#harness-opencode" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>OpenCode 接到任务后，会根据项目指令、工具定义和会话历史构造模型请求。如果模型返回 tool call，OpenCode 解析动作、执行命令或文件操作，并将结果作为下一轮 context。它还管理权限、工具输出、停止条件和长会话 compaction。换一个 harness，模型可访问的工具和看到的历史都可能变化，因此 benchmark 配置通常会记录 harness 及其版本。</p>
-<div class="scroll"><table><thead><tr><th>能力</th><th>在一次任务中的作用</th></tr></thead><tbody>
-<tr><td>Tools 与权限</td><td>定义可读写文件、可调用命令和可用 MCP 工具。权限限制也是执行条件的一部分。</td></tr>
-<tr><td>Skills</td><td>通过 <code>SKILL.md</code> 提供可按需载入的做事方法，可附脚本或参考文件。</td></tr>
-<tr><td>Context compaction</td><td>历史过长时整理上下文，让会话继续执行。采集训练轨迹时，以各轮真正送给模型的输入为准。</td></tr>
-<tr><td>Model provider</td><td>决定模型 API 和请求编码。评测可使用固定 API 模型。若接入 RL，可由 Gateway 转发到受训 policy 的 rollout engine。</td></tr>
+<h3>OpenCode 除了拼 prompt，还在做什么</h3>
+<div class="scroll"><table><thead><tr><th>运行部分</th><th>影响训练的地方</th></tr></thead><tbody>
+<tr><td>上下文与 provider adapter</td><td>系统指令、AGENTS.md、会话历史、工具 schema、模型 provider 参数最终形成每步实际消息。跨 provider 的角色编码、参数和模板可能不同。</td></tr>
+<tr><td>工具注册与权限</td><td>read/edit/bash 等内置工具和 MCP/自定义工具共同定义动作空间。工具输出裁剪、重试和权限失败也改变下一轮模型可见状态。</td></tr>
+<tr><td>事件循环</td><td>流式接收 assistant 输出，解析工具调用，执行并保存 tool result，随后决定继续、停止或创建摘要。存在交互和并行工具时，处理顺序也影响可重放性。</td></tr>
+<tr><td>技能</td><td>发现并给模型展示可用技能的元数据，按需读取 <code>SKILL.md</code> 的正文。技能可引用局部脚本或资料。工具启用条件、技能发现与注入方式依版本和配置。</td></tr>
+<tr><td>上下文压缩</td><td>当前文档说明可由会话模型或配置的模型写摘要，保留近期窗口，默认约 15,000 token。支持 provider-native compaction 的配置可能产生不透明压缩项。训练时要记录实际可见前缀并按需要分段。旧版参数与默认值另行核对。</td></tr>
 </tbody></table></div>
-<p class="refs"><a href="https://github.com/anomalyco/opencode">OpenCode 仓库</a> · <a href="https://opencode.ai/docs/tools">Tools</a> · <a href="https://opencode.ai/docs/skills/">Skills</a> · <a href="https://opencode.ai/docs/compaction/">Compaction</a></p>
+<p>项目中的 OpenCode 2.3.2 是办公任务原型固定版本。项目源码研究使用的工作树快照是 <code>a0fdbf9b91ed2cf8bfd778ccec340285403eddc2</code>，其当前目录结构包含 <code>packages/core/src/session/prompt.ts</code> 和 <code>compaction.ts</code>。分析 provider 请求时，应以请求前的实际 messages、tools 和推理引擎模板为证据，单看终端 UI 只能观察展示层。生产日志应排除鉴权字段并避免记录无关凭据。</p>
+<p class="refs"><a href="https://github.com/anomalyco/opencode">OpenCode 源码</a> · <a href="https://opencode.ai/docs/tools">工具</a> · <a href="https://opencode.ai/docs/skills/">技能</a> · <a href="https://opencode.ai/docs/compaction/">上下文压缩</a></p>
 
-<h3 id="harness-sandbox" data-anchor="harness-sandbox">Sandbox backend 与分布式部署<a class="heading-link" href="#harness-sandbox" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>本地 Docker、远程 sandbox provider 和 Python 模拟环境适合不同的任务。仓库任务需要真实编译器、依赖和文件系统，常用容器。业务流程可以把 CRM、工单等状态实现为可复位的 Python 对象或数据库，再通过 API 暴露操作。文档问答也可以把同一套语料挂到多个执行环境中。</p>
-<div class="scroll"><table><thead><tr><th>运行方式</th><th>需要准备的资源</th></tr></thead><tbody>
-<tr><td>本地 Docker</td><td>每个执行节点拉取或构建所需镜像。相同镜像可启动多份隔离容器，共享 layer 缓存在各节点的 Docker data-root。</td></tr>
-<tr><td>远程 sandbox provider</td><td>调度程序向 provider 创建环境、调用命令及读写文件。镜像和运行资源由远端维护。</td></tr>
-<tr><td>原生 Python 模拟</td><td>安装 runner 依赖，提供可复位的任务状态、工具函数和 verifier。每次尝试拥有独立状态。</td></tr>
+<h3>镜像、Ray 与远程 sandbox 怎么组织</h3>
+<div class="scroll"><table><thead><tr><th>实体</th><th>运行位置与共享边界</th></tr></thead><tbody>
+<tr><td>任务元数据与代码</td><td>dataset manifest、Parquet 或 Harbor 任务目录描述要做什么。Ray <code>working_dir</code> 和 <code>runtime_env</code> 可把代码和 Python 依赖下发给 job worker。每个 node 仍需要能运行 Ray 及对应设备 runtime。</td></tr>
+<tr><td>任务容器镜像</td><td>镜像层由执行 trial 的 Docker/container runtime 拉取或构建，通常按 host/worker 缓存。同一镜像可启动许多隔离容器。Ray 安装 Python 依赖时不会同时铺设这些镜像层。具体是按需还是提前拉取取决于 provider 与部署配置。</td></tr>
+<tr><td>远程 provider</td><td>调度方向 provider 请求创建 sandbox、执行命令、读写文件，镜像的缓存、构建和底层资源位于 provider 一侧。可用地区、网络、镜像上限和计费以服务说明为准。</td></tr>
+<tr><td>原生 Python 环境</td><td>ALFWorld 或 Python + SQLite 一类可实现 task/reset/step/verify 直接接入。跨 rollout 必须隔离状态。只有任务、adapter 或安全边界要求容器时，才由对应运行层提供容器。</td></tr>
 </tbody></table></div>
-<p>使用 Ray 调度 rollout 时，<code>working_dir</code> 和 <code>runtime_env</code> 可以分发训练代码及 Python 依赖。任务容器镜像仍由真正执行该 trial 的节点或远程 provider 拉取、构建和缓存。评测所需的本地容量见 <a href="#benchmarks-storage">磁盘预算</a>。</p>
-<p class="refs"><a href="https://uni-agent.readthedocs.io/en/latest/quickstart/installation.html#ray-runtime-environments">Ray Runtime Environments</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/harbor-integration.html">Uni-Agent Harbor 集成</a></p>
+<p><strong>单节点的实际区别。</strong> 单机推理 CLI 可以直接启动。使用以 Ray 调度的训练入口时，actor、worker 和 rollout 仍可在同一台机器上运行。单机拉镜像慢时，先按任务清单去重镜像、预热首批任务、复用公共层，并单独测冷启动和热缓存时间。跨节点时，每台可能承接该任务的执行节点需要能访问同一 registry 或相应远程 sandbox。</p>
+<p class="refs"><a href="https://uni-agent.readthedocs.io/en/latest/quickstart/installation.html#ray-runtime-environments">Uni-Agent Ray Runtime Environments</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/harbor-integration.html">Uni-Agent Harbor adapter</a> · <a href="https://docs.harborframework.com/">Harbor 文档与 environments</a></p>
 </section>
 
 <section class="chapter" id="project">
-<h2 data-anchor="project">六卡实验复现<a class="heading-link" href="#project" aria-label="小节链接" title="小节链接">¶</a></h2>
+<h2>六张 H200 · 把学习笔记落到项目上</h2>
 <p>项目目标是从<strong>同一个 Qwen3.5-4B checkpoint</strong> 出发，学会软件工程/终端、办公知识工作和模拟业务流程，再验证是否迁移到没见过的任务族或 harness。当前计划用 Qwen3.8-27B BF16 做第一轮 teacher，复杂 SWE 可再比较较大的 teacher。下表列的是项目的实验设计，训练资源和规模是起点。</p>
 <div class="scroll"><table><thead><tr><th>领域</th><th>初始状态与环境</th><th>训练 verifier</th><th>冻结评测</th></tr></thead><tbody>
 <tr><td>软件工程与终端</td><td>固定仓库快照或终端输入。Harbor 管理 Docker、任务指令和 trial。</td><td>隐藏目标测试、回归测试、产物文件检查。核对初始失败与 reference 通过。</td><td>Terminal-Bench 2.1、独立仓库任务。需要仓库级外部结果时单列 SWE-bench。</td></tr>
 <tr><td>办公知识工作</td><td>用 K2 两阶段合成 workflow，从真实文件派生可复位的 Excel/PDF/DOCX 任务包。</td><td>查金额/公式/行键/出处，开放式文档评阅读价值。Rubric 和 reference 放在 scorer 侧。</td><td>SkillsBench 自包含固定版本与事先定义的办公子集。</td></tr>
 <tr><td>业务自动化</td><td>Python + SQLite 模拟 CRM/表格/工单，创建独立初始状态。可从 Uni-Agent 原生 task 暴露工具。</td><td>比对数据库状态、跨应用一致性、重复执行和无关记录。</td><td>AutomationBench v1.0.6 public。</td></tr>
 </tbody></table></div>
-<h3 id="project-verification-chain" data-anchor="project-verification-chain">数据合成与训练验证<a class="heading-link" href="#project-verification-chain" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3>最短的数据和训练验证链</h3>
 <ol>
 <li><strong>12 题。</strong> 三域各 4 题，验证 oracle、空操作、典型错误、状态复位和重复评分。短期以可执行 verifier 为先。</li>
 <li><strong>约 150 题。</strong> 每域约 50 个种子。按 repo / 文件模板 / workflow family 切分，避免同一个模板族同时出现在训练与自建未见测试中。</li>
@@ -819,7 +541,7 @@ fi</code></pre>
 <li><strong>继续做隔离的机制对照。</strong> 同样环境、harness、预算下比较 Base / SFT / SFT+GRPO。随后单独加入跨 harness 采样或选 step 的 OPD。部署用不同 harness 时另报工具错误率与完成率。</li>
 </ol>
 <p>按当前计划，可先一张 H200 跑 teacher、用少量 GPU 验证 4B 训练闭环，再决定是否四卡正式采集。TP 把层内矩阵切到多卡，PP 把不同层分到不同 GPU，CP 分摊长上下文，DP 复制模型处理不同样本。4B 是否能保留官方 4B launcher 的长度和并发，要联合量 actor 权重和 optimizer、长序列激活、推理 KV、peak 预填充、sandbox 拉镜像和同步开销。若原长度是研究变量，先以同长度做单并发或小 batch smoke，再用利用率和 GPU 小时判断放量。</p>
-<h3 id="project-example" data-anchor="project-example">示例：办公文件任务<a class="heading-link" href="#project-example" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3>一个可从现有目录阅读的 pattern</h3>
 <p>办公流水线的 <code>replay</code> 使用固定回放附件和阶段产物，<code>generate</code> 调用模型真实构造新任务。项目计划当时已验证 CPU 回放与测试端点工具调用，Docker 加真实 27B 生成属于后续联调。记录里区分这两种模式和实际产物来源。</p>
 <pre><code># 在 office-task-pipeline/ 下运行，保留独立输出目录
 python3 -B pipeline.py replay --out runs/ha047-replay
@@ -832,359 +554,21 @@ python3 -B pipeline.py generate \
   --model qwen-teacher \
   --out runs/ha047-qwen</code></pre>
 <p>第一阶段审计 <code>design_space.json</code> 和 sampler 的一致性，第二阶段检查 <code>prompt.md</code>、<code>rubric.md</code>、<code>deliverable_shape.md</code> 以及输入附件。Harbor 导出需要进一步接上 <code>tests/test.sh</code> 和独立 scorer，再作为在线 RL 环境。所示 27B 地址是计划里的同机网络例子，实际地址应按宿主机、容器和网络配置核对。</p>
-<p class="refs"><a href="https://github.com/ifm-ai/file-manipulation-pipeline">IFM 参考实现</a></p>
+<p class="refs"><a href="https://chatgpt.com/library?file_id=libfile_ad85afb6d4348191ae5d1e376d176623&amp;account_id=personal">项目总计划</a> · <a href="https://chatgpt.com/library?file_id=libfile_aa588df2006c8191afa167292d1592b1&amp;account_id=personal">办公流水线计划</a> · <a href="https://github.com/ifm-ai/file-manipulation-pipeline">IFM 参考实现</a></p>
 
-<h3 id="project-interview" data-anchor="project-interview">复习问题<a class="heading-link" href="#project-interview" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3>面试口述与追问</h3>
 <details><summary>1. 用一分钟比较四份报告的 Agent 后训练</summary><p>MiMo 把多域同时放进大规模 GRPO，GRS/GAR 强化组内信号，之后用 MOPD² 扩能力。K2-Horizon 各域先训专家，ISO-RAM 在权重上融合，最后 SFT 做能力和 harness 对齐。Kimi K3 在领域之外还沿 effort 轴训练九个专家，通过 token 级 MOPD 合为一个模型。IQuest-Q1 先两段 SFT，再做多 harness 领域 RL，四教师蒸馏叠加参数残差合并。</p></details>
 <details><summary>2. 验证器只有 0/1，它够不够</summary><p>足以在明确可验的目标上做 outcome RL。每组全对或全错时，中心化 reward 没有区分。可加入实现质量、阶段性可验证进度或动态采样，但要测 reward 是否仍分得开真解、表面解和有效的另一种实现。MiMo 的 GRS 改 reward，GAR 调 mixed-outcome 组内通过者的优势。另外记录裁判一致性与独立测试。</p></details>
 <details><summary>3. 为什么恢复 rollout 要保留行为 logprob</summary><p>一条交互跨版本 v 和 v+1，行为概率取决于当时的权重、输入 token 和采样分布。累积环境状态保持，模型后缀续采。把新模型的概率覆盖前半段会错误估计 IS。训练侧可以另重算 π_old 或当前策略概率，让不同变量各司其职。</p></details>
 <details><summary>4. 为什么一个 Chat Completions proxy 就能帮对接 RL</summary><p>对 CLI，它暴露原协议。对引擎，它把有效前缀和新增上下文换成 token 调用，相应保留生成 IDs、概率、版本与角色 mask。Gateway 把这个训练表示传给 veRL，而 harness 继续负责工具循环。若 API 只提供最终文本，采样现场的 logprob 与原始 token 条件无法靠事后拼文本保证重建。</p></details>
 <details><summary>5. 长历史做摘要时怎样保持训练正确</summary><p>摘要改变有效条件。当前 action 的训练样本要保存摘要后的实际 prompt。若前缀被改写，保存新段或树分支。历史被复用时，在新段把该历史当 context，防止重复计权。摘要生成本身是否参与梯度取决于它是否来自训练 policy，以及采集配置是否保留其自身动作轨迹。</p></details>
-<details><summary>6. 怎样判断多 harness 学到了迁移</summary><p>让同题组内固定 harness 和 evaluator，跨组覆盖多个训练 harness，验证专门留出一种实现。让各组模型使用同一个冻结集和等价的工具资源，记录对齐过的 step、token、时间预算和工具格式错误。解释涨分时区分领域能力、上下文管理和协议熟练度。K2-Horizon 的 Terminus-2 行为分析可作为例子。</p></details>
+<details><summary>6. 怎样判断多 harness 学到了迁移</summary><p>让同题组内固定 harness 和 evaluator，跨组覆盖多个训练 harness，验证专门留出一种实现。给四组模型同一个冻结集和等价工具资源，记录对齐过的 step/token/time budget和工具格式错误。解释涨分时区分领域能力、上下文管理和协议熟练度。K2-Horizon 的 Terminus-2 行为分析可作为例子。</p></details>
 <details><summary>7. 终局奖励下什么时候用 turn-level PPO 或 SCOPE</summary><p>任务存在重复出现的可解释中间状态时，turn-level critic 可以估计阶段价值，降低轨迹反馈方差。若已有可判断成败的关键互动，可用 hindsight 从真实轨迹提取可监督决策，像 SCOPE 一样在关键步骤加自蒸馏。在同一个验证器与采样预算下拆开比较，附上关键步骤成功率、后续可解性和整题收益。</p></details>
 <details><summary>8. 如果效率低，怎样决定共卡还是分卡</summary><p>先分解每个 trial 的冷启动、工具 I/O、prefill、decode、verifier、训练及权重同步，按有效 prompt group / GPU 小时计量。慢 sandbox 占主导时，先修环境供给。采集与训练都在吃 GPU 且彼此等待时，再估 rollout 池与 trainer 池各自所需比例，观察 staleness 和慢任务覆盖。</p></details>
 </section>
-    <nav class="chapter-pager" id="chapter-pager" aria-label="相邻章节" data-enhanced hidden></nav>
-    <footer class="doc-footer">
-      <p class="small">代码片段用于理解配置与验证链路。实验数字来自相应报告及上游数据版本，公开案例依据题面、配置与评分源码整理。</p>
-      <button class="back-top" id="back-top" type="button" data-enhanced hidden>↑ 回到顶部</button>
-    </footer>
-  </main>
-  <aside class="page-toc" aria-label="本页目录" hidden>
-    <p class="toc-label">本页目录</p>
-    <nav class="toc-links" data-toc></nav>
-  </aside>
+<p class="small">代码片段用于理解配置与验证链路。实验数字来自相应报告及上游数据版本，公开案例依据题面、配置与评分源码整理。</p>
+</main>
 </div>
-<dialog class="search-dialog" id="search-dialog" aria-label="搜索文档">
-  <div class="search-heading">
-    <span class="search-icon" aria-hidden="true"></span>
-    <input id="search-box" type="search" aria-label="搜索文档" placeholder="搜索文档" autocomplete="off" autofocus>
-    <button type="button" aria-label="关闭搜索" data-close-search>Esc</button>
-  </div>
-  <p class="search-status" role="status" id="search-status">搜索标题、正文、案例和代码。</p>
-  <ul class="search-results" aria-label="搜索结果" id="search-results"></ul>
-</dialog>
-<script>
-(() => {
-  const root = document.documentElement;
-  const pages = Array.from(document.querySelectorAll("section.chapter"));
-  const chapterLinks = Array.from(document.querySelectorAll(".chapter-link"));
-  const titleByPage = new Map(chapterLinks.map(link => [link.hash.slice(1), link.textContent.trim()]));
-  const nav = document.querySelector(".chapter-nav");
-  const navOpen = document.querySelector("#nav-open");
-  const navClose = document.querySelector("#nav-close");
-  const scrim = document.querySelector(".nav-scrim");
-  const tocLists = Array.from(document.querySelectorAll("[data-toc]"));
-  const pager = document.querySelector("#chapter-pager");
-  const topButton = document.querySelector("#back-top");
-  const theme = document.querySelector("#theme-toggle");
-  const dialog = document.querySelector("#search-dialog");
-  const searchOpen = document.querySelector("#search-open");
-  const searchBox = document.querySelector("#search-box");
-  const searchStatus = document.querySelector("#search-status");
-  const searchResults = document.querySelector("#search-results");
-  const homeTop = document.querySelector("#top");
-  const narrow = matchMedia("(max-width: 720px)");
-  const systemTheme = matchMedia("(prefers-color-scheme: dark)");
-  let currentPage = null;
-  let tocEntries = [];
-  let searchIndex;
-  let frame = 0;
-
-  function anchor(id, label, classes) {
-    const link = document.createElement("a");
-    link.href = "#" + id;
-    link.textContent = label;
-    if (classes) link.className = classes;
-    return link;
-  }
-
-  function fragment() {
-    try { return decodeURIComponent(location.hash.slice(1)); }
-    catch (_) { return ""; }
-  }
-
-  function headingText(heading) {
-    return Array.from(heading.childNodes)
-      .filter(node => node.nodeType !== 1 || !node.classList.contains("heading-link"))
-      .map(node => node.textContent)
-      .join("").trim();
-  }
-
-  function setDrawer(open, returnFocus = false) {
-    nav.classList.toggle("is-open", open);
-    scrim.classList.toggle("is-open", open);
-    scrim.hidden = !open;
-    navOpen.setAttribute("aria-expanded", String(open));
-    if (open) navClose.focus();
-    else if (returnFocus) navOpen.focus();
-  }
-
-  function renderToc(page) {
-    const entries = Array.from(page.querySelectorAll("h3[data-anchor], h4[data-anchor]"));
-    if (page.id === "sources") entries.unshift(page.querySelector("h2[data-anchor]"));
-    tocEntries = entries.map(heading => ({
-      id: heading.dataset.anchor,
-      title: headingText(heading),
-      depth: heading.tagName.slice(1),
-      node: heading,
-      links: []
-    }));
-    tocLists.forEach(list => {
-      const children = tocEntries.map(entry => {
-        const link = anchor(entry.id, entry.title, "toc-link");
-        link.dataset.depth = entry.depth;
-        entry.links.push(link);
-        return link;
-      });
-      list.replaceChildren(...children);
-      list.parentElement.hidden = !entries.length;
-    });
-  }
-
-  function renderPager(index) {
-    const neighbor = (page, label) => {
-      if (!page) return document.createElement("span");
-      const link = anchor(page.id, titleByPage.get(page.id), "pager-link");
-      const hint = document.createElement("small");
-      hint.textContent = label;
-      link.prepend(hint);
-      return link;
-    };
-    pager.replaceChildren(neighbor(pages[index - 1], "← 上一章"), neighbor(pages[index + 1], "下一章 →"));
-  }
-
-  function updateToc() {
-    frame = 0;
-    let active = null;
-    const line = document.querySelector(".site-header").offsetHeight + 40;
-    for (const entry of tocEntries) {
-      if (entry.node.getBoundingClientRect().top > line) break;
-      active = entry;
-    }
-    for (const entry of tocEntries) {
-      for (const link of entry.links) {
-        if (entry === active) link.setAttribute("aria-current", "location");
-        else link.removeAttribute("aria-current");
-      }
-    }
-  }
-
-  function scheduleToc() {
-    if (!frame) frame = requestAnimationFrame(updateToc);
-  }
-
-  function route(focus = false) {
-    const id = fragment();
-    const target = id ? document.getElementById(id) : null;
-    const page = target?.closest("section.chapter") || (id === "main" && currentPage) || pages[0];
-    const changed = page !== currentPage;
-    if (changed) {
-      const index = pages.indexOf(page);
-      currentPage = page;
-      pages.forEach(section => { section.hidden = section !== page; });
-      homeTop.hidden = page.id !== "sources";
-      chapterLinks.forEach(link => {
-        if (link.hash === "#" + page.id) link.setAttribute("aria-current", "page");
-        else link.removeAttribute("aria-current");
-      });
-      renderToc(page);
-      renderPager(index);
-      document.title = page.id === "sources" ? "Agentic RL 学习笔记" : titleByPage.get(page.id) + " · Agentic RL 学习笔记";
-      document.querySelector(".mobile-toc").open = false;
-    }
-    if (id === "main") {
-      document.querySelector("main").focus({preventScroll: true});
-    } else if (target && target !== page && target.closest("section.chapter") === page) {
-      target.scrollIntoView({block: "start"});
-      if (focus) {
-        target.setAttribute("tabindex", "-1");
-        target.focus({preventScroll: true});
-      }
-    } else {
-      window.scrollTo(0, 0);
-      if (focus) {
-        const heading = (page.id === "sources" ? homeTop : page).querySelector("h1,h2");
-        heading.setAttribute("tabindex", "-1");
-        heading.focus({preventScroll: true});
-      }
-    }
-    scheduleToc();
-  }
-
-  function go(id, focus = true) {
-    const next = "#" + id;
-    if (location.hash !== next) history.pushState(null, "", next);
-    setDrawer(false);
-    route(focus);
-  }
-
-  function syncTheme() {
-    const dark = (root.dataset.theme || (systemTheme.matches ? "dark" : "light")) === "dark";
-    theme.textContent = dark ? "☀" : "☾";
-    const label = dark ? "切换浅色模式" : "切换深色模式";
-    theme.setAttribute("aria-label", label);
-    theme.title = label;
-    return dark;
-  }
-
-  try {
-    const preference = localStorage.getItem("agentic-rl-docs-theme");
-    if (preference === "dark" || preference === "light") root.dataset.theme = preference;
-  } catch (_) { /* File previews can disable storage. */ }
-  theme.addEventListener("click", () => {
-    root.dataset.theme = syncTheme() ? "light" : "dark";
-    syncTheme();
-    try { localStorage.setItem("agentic-rl-docs-theme", root.dataset.theme); }
-    catch (_) { /* The setting still applies to this view. */ }
-  });
-  systemTheme.addEventListener("change", syncTheme);
-  syncTheme();
-
-  const normalize = value => value.normalize("NFKC").toLowerCase();
-  function collectSearchIndex() {
-    const records = [];
-    for (const page of pages) {
-      const pageTitle = titleByPage.get(page.id);
-      let record = {id: page.id, label: pageTitle, pageTitle, text: ""};
-      records.push(record);
-      for (const node of page.querySelectorAll("h3[data-anchor], h4[data-anchor], p, pre, li, dd, td, th, summary, figcaption")) {
-        if (node.matches("h3,h4")) {
-          record = {id: node.dataset.anchor, label: headingText(node), pageTitle, text: ""};
-          records.push(record);
-        } else {
-          record.text += " " + node.textContent.replace(/\s+/g, " ").trim();
-        }
-      }
-    }
-    return records.map(record => ({
-      ...record,
-      keyword: normalize(record.label),
-      haystack: normalize(record.label + " " + record.pageTitle + record.text)
-    }));
-  }
-
-  function renderSearch() {
-    const query = normalize(searchBox.value.trim());
-    searchResults.replaceChildren();
-    if (!query) {
-      searchStatus.textContent = "搜索标题、正文、案例和代码。";
-      return;
-    }
-    if (!searchIndex) searchIndex = collectSearchIndex();
-    const terms = query.split(/\s+/);
-    const matches = searchIndex
-      .filter(record => terms.every(term => record.haystack.includes(term)))
-      .map(record => ({
-        record,
-        score: (record.keyword === query ? 12 : 0) + terms.reduce((acc, term) => acc + (record.keyword.includes(term) ? 3 : 0), 0)
-      }))
-      .sort((left, right) => right.score - left.score);
-    searchStatus.textContent = matches.length ? "找到 " + matches.length + " 条结果" : "没有找到结果。";
-    for (const {record} of matches) {
-      const li = document.createElement("li");
-      const link = anchor(record.id, "", "search-result");
-      const title = document.createElement("strong");
-      title.textContent = record.label;
-      const excerpt = document.createElement("span");
-      const position = normalize(record.text).indexOf(terms[0]);
-      const start = Math.max(0, position - 18);
-      const snippet = record.text.slice(start, start + 100).trim();
-      excerpt.textContent = record.pageTitle + (snippet ? " · " + (start ? "…" : "") + snippet + (start + 100 < record.text.length ? "…" : "") : "");
-      link.append(title, excerpt);
-      li.append(link);
-      searchResults.append(li);
-    }
-  }
-
-  function openSearch() {
-    if (!dialog.open) dialog.showModal();
-    searchBox.focus();
-    searchBox.select();
-  }
-
-  searchOpen.addEventListener("click", openSearch);
-  searchBox.addEventListener("input", renderSearch);
-  dialog.addEventListener("click", event => {
-    if (event.target === dialog || event.target.closest("[data-close-search]")) dialog.close();
-  });
-  document.addEventListener("keydown", event => {
-    if (event.isComposing) return;
-    if (event.key === "Escape" && nav.classList.contains("is-open")) setDrawer(false, true);
-    if (event.key === "/" && !dialog.open && !event.target.closest("input,textarea,[contenteditable]")) {
-      event.preventDefault();
-      openSearch();
-    }
-    if (!dialog.open) return;
-    const results = Array.from(searchResults.querySelectorAll("a"));
-    if (event.key === "Enter" && event.target === searchBox && results.length) {
-      event.preventDefault();
-      results[0].click();
-    } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && results.length) {
-      event.preventDefault();
-      const index = results.indexOf(document.activeElement);
-      const next = index + (event.key === "ArrowDown" ? 1 : -1);
-      if (next < 0) searchBox.focus();
-      else results[Math.min(next, results.length - 1)].focus();
-    }
-  });
-  document.addEventListener("click", event => {
-    const link = event.target.closest('a[href^="#"]');
-    if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    if (dialog.open) dialog.close();
-    go(link.hash.slice(1), event.detail === 0);
-  });
-
-  for (const pre of document.querySelectorAll("main pre")) {
-    const code = pre.querySelector("code");
-    if (!code) continue;
-    const wrapper = document.createElement("div");
-    wrapper.className = "code-wrap";
-    pre.before(wrapper);
-    wrapper.append(pre);
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "copy-button";
-    button.textContent = "复制";
-    button.setAttribute("aria-label", "复制代码");
-    let timer;
-    button.addEventListener("click", async () => {
-      let copied = false;
-      try {
-        await navigator.clipboard.writeText(code.textContent);
-        copied = true;
-      } catch (_) {
-        const field = document.createElement("textarea");
-        field.value = code.textContent;
-        field.style.cssText = "position:fixed;left:-9999px;top:0";
-        document.body.append(field);
-        field.select();
-        try { copied = document.execCommand("copy"); } catch (_) { /* Clipboard permission. */ }
-        field.remove();
-        button.focus();
-      }
-      button.textContent = copied ? "已复制" : "复制失败";
-      clearTimeout(timer);
-      timer = setTimeout(() => { button.textContent = "复制"; }, 1400);
-    });
-    wrapper.append(button);
-  }
-
-  navOpen.addEventListener("click", () => setDrawer(!nav.classList.contains("is-open")));
-  navClose.addEventListener("click", () => setDrawer(false, true));
-  scrim.addEventListener("click", () => setDrawer(false, true));
-  narrow.addEventListener("change", event => { if (!event.matches) setDrawer(false); });
-  topButton.addEventListener("click", () => go(currentPage.id));
-  window.addEventListener("popstate", () => route());
-  window.addEventListener("hashchange", () => route());
-  window.addEventListener("scroll", scheduleToc, {passive: true});
-  window.addEventListener("resize", scheduleToc);
-  root.classList.add("docs-ready");
-  route();
-  document.querySelectorAll("[data-enhanced]").forEach(element => { element.hidden = false; });
-})();
-
-</script>
+<script src="./script.js"></script>
 </body>
 </html>
