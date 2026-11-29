@@ -74,7 +74,6 @@
 </ul></div>
 </div>
 <p>数字跟随其统计单位：总参数与每 token 激活参数、任务与轨迹、公开子集与生产数据、上下文上限与单次生成上限分别记录。论文分数沿用原报告的 harness 和预算口径。原图链接附在对应段落，可回到图注和上下文核对。</p>
-<p class="refs">项目讨论入口：<a href="https://chatgpt.com/library?file_id=libfile_ad85afb6d4348191ae5d1e376d176623&amp;account_id=personal">六卡 Agentic RL 项目计划</a> · <a href="https://chatgpt.com/library?file_id=libfile_aa588df2006c8191afa167292d1592b1&amp;account_id=personal">办公任务流水线</a> · <a href="https://chatgpt.com/library?file_id=libfile_efbed123e76c8191be9d2550fcf4a1e9&amp;account_id=personal">RL360 × Harbor 调用流程</a> · <a href="https://chatgpt.com/library?file_id=libfile_198daac05a98819191b9e58a4d9c59ba&amp;account_id=personal">Accio 面试题库</a></p>
 </section>
 
 <section class="chapter" id="k2">
@@ -625,7 +624,7 @@ python3 -B pipeline.py generate \
   --model qwen-teacher \
   --out runs/ha047-qwen</code></pre>
 <p>第一阶段审计 <code>design_space.json</code> 和 sampler 的一致性，第二阶段检查 <code>prompt.md</code>、<code>rubric.md</code>、<code>deliverable_shape.md</code> 以及输入附件。Harbor 导出需要进一步接上 <code>tests/test.sh</code> 和独立 scorer，再作为在线 RL 环境。所示 27B 地址是计划里的同机网络例子，实际地址应按宿主机、容器和网络配置核对。</p>
-<p class="refs"><a href="https://chatgpt.com/library?file_id=libfile_ad85afb6d4348191ae5d1e376d176623&amp;account_id=personal">项目总计划</a> · <a href="https://chatgpt.com/library?file_id=libfile_aa588df2006c8191afa167292d1592b1&amp;account_id=personal">办公流水线计划</a> · <a href="https://github.com/ifm-ai/file-manipulation-pipeline">IFM 参考实现</a></p>
+<p class="refs"><a href="https://github.com/ifm-ai/file-manipulation-pipeline">IFM 参考实现</a></p>
 
 <h3 id="project-interview" data-anchor="project-interview">复习问题<a class="heading-link" href="#project-interview" aria-label="小节链接" title="小节链接">¶</a></h3>
 <details><summary>1. 用一分钟比较四份报告的 Agent 后训练</summary><p>MiMo 把多域同时放进大规模 GRPO，GRS/GAR 强化组内信号，之后用 MOPD² 扩能力。K2-Horizon 各域先训专家，ISO-RAM 在权重上融合，最后 SFT 做能力和 harness 对齐。Kimi K3 在领域之外还沿 effort 轴训练九个专家，通过 token 级 MOPD 合为一个模型。IQuest-Q1 先两段 SFT，再做多 harness 领域 RL，四教师蒸馏叠加参数残差合并。</p></details>
