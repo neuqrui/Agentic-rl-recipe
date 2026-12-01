@@ -11,6 +11,7 @@
 - **技术报告**：K2-Horizon、MiMo-V2.6、Kimi K3、IQuest-Q1 及后训练路线对照。
 - **Agent Benchmarks**：11 个公开案例（Terminal-Bench 2.1/4.0、SWE-bench Verified/Pro/Multilingual、DeepSWE v1.1、SWE-Atlas QnA、AutomationBench v1.0.6、SkillsBench v1.1、GDPval / GDPval-AA、OfficeQA Pro / Pro V2），含运行环境、磁盘预算与术语对照。
 - **系统与实现**：异步 RL 与 partial rollout、Uni-Agent（Gateway 与 TITO）、Harbor 与 OpenCode 运行环境。
+- **最小复现实践**：面向办公任务的最小 Agent 后训练复现蓝图（数据构造 → SFT → RL），现已完整记录办公任务四阶段合成、离线轨迹采集、双层验证器架构、27B vs 4B 基线实测与 7 条一线工程排坑经验（含 3 张自适应深浅主题 SVG 流程图与对比图）。
 - **项目与面试**：六张 H200 实验复现规划、办公文件任务示例与面试复习题。
 
 ## 项目结构

@@ -6,7 +6,7 @@
 <title>Agentic RL 学习笔记</title>
 <meta name="description" content="长程 Agent RL 的训练方法、常用评测集、开源训练系统与六卡复现指南。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="./styles.css?v=2">
+<link rel="stylesheet" href="./styles.css?v=3">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -43,6 +43,9 @@
 <a class="chapter-link" href="#uni">Uni-Agent</a>
 <a class="chapter-link" href="#harness">Harbor、OpenCode 与环境</a>
 </div>
+<div class="nav-group"><h2>最小复现实践</h2>
+<a class="chapter-link" href="#repro">办公任务数据构造</a>
+</div>
 <div class="nav-group"><h2>项目与面试</h2>
 <a class="chapter-link" href="#project">六卡项目与面试复习</a>
 </div>
@@ -53,9 +56,9 @@
       <nav class="toc-links" aria-label="本页目录" data-toc></nav>
     </details>
 <div class="doc-intro" id="top">
-<p class="tagline">RL 项目学习报告 · 2026 年 11 月 26 日</p>
+<p class="tagline">RL 项目学习报告 · 更新于 2026 年 12 月 1 日</p>
 <h1>Agentic RL 学习笔记</h1>
-<p class="lead">本文介绍长程 Agent RL 的训练方法、常用评测集和开源工具。技术报告按各自的训练路线展开。系统章节从任务定义和运行环境出发，说明 agent 如何执行任务，以及 rollout 如何进入训练。</p>
+<p class="lead">本文介绍长程 Agent RL 的训练方法、常用评测集、开源训练系统，以及一套从零跑通的<strong>最小 Agent 后训练复现流程</strong>（办公任务数据构造 → SFT → RL，当前已完成办公任务数据合成、轨迹采集与验证闭环）。</p>
 </div>
 <section class="chapter" id="sources">
 <h2 data-anchor="sources">来源与阅读顺序<a class="heading-link" href="#sources" aria-label="小节链接" title="小节链接">¶</a></h2>
@@ -595,6 +598,576 @@ fi</code></pre>
 <p class="refs"><a href="https://uni-agent.readthedocs.io/en/latest/quickstart/installation.html#ray-runtime-environments">Ray Runtime Environments</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/harbor-integration.html">Uni-Agent Harbor 集成</a></p>
 </section>
 
+<section class="chapter" id="repro">
+<h2 data-anchor="repro">最小后训练复现：办公任务数据构造<a class="heading-link" href="#repro" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead">这一章记录我们从零搭建的一套<strong>最小 Agent 后训练复现流程</strong>：先自己合成可验证的办公任务并采集教师轨迹，再基于同一批环境与数据依次完成多轮 SFT 冷启动和在线 Agentic RL。本阶段先把<strong>数据构造、离线轨迹采集、双层验证与一线排坑经验</strong>落到实处；SFT 与 RL 两段将在实验收口后按同样口径补齐。</p>
+
+<h3 id="repro-roadmap" data-anchor="repro-roadmap">整体闭环与当前进度<a class="heading-link" href="#repro-roadmap" aria-label="小节链接" title="小节链接">¶</a></h3>
+<div class="roadmap-grid">
+  <div class="roadmap-card is-active">
+    <div class="roadmap-top">
+      <span class="roadmap-step">Stage 01</span>
+      <span class="badge badge-done">已完成 · 本章重点</span>
+    </div>
+    <h4>办公任务数据构造与轨迹采集</h4>
+    <p>从 2,695 个真实办公文档源包出发，经四阶段非视觉任务合成产出标准化 Harbor 任务，再用教师模型离线采样并做确定性 Verifier + LLM 失败断言复核。</p>
+  </div>
+  <div class="roadmap-card is-upcoming">
+    <div class="roadmap-top">
+      <span class="roadmap-step">Stage 02</span>
+      <span class="badge badge-next">规划中 · 待更新</span>
+    </div>
+    <h4>多轮 SFT 冷启动</h4>
+    <p>将筛选后的 <code>trajectories.jsonl</code> 经 <code>prepare_sft_data.py</code> 无损转为 veRL 多轮 Parquet，在 Uni-Agent 中对 <code>Qwen3.5-4B</code> 做思维链 + 工具调用蒸馏。</p>
+  </div>
+  <div class="roadmap-card is-upcoming">
+    <div class="roadmap-top">
+      <span class="roadmap-step">Stage 03</span>
+      <span class="badge badge-next">规划中 · 待更新</span>
+    </div>
+    <h4>在线 Agentic RL</h4>
+    <p>直接复用同一批 Harbor 办公环境与 <code>office_verifier.py</code> 确定性奖励，接入 Uni-Agent + veRL 异步 GRPO 验证小模型多轮策略的进一步抬升。</p>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">教师 / 学生基座</div>
+    <div class="kpi-value">27B → 4B</div>
+    <div class="kpi-sub"><code>Qwen3.8-27B</code> 合成与采样，目标蒸馏 <code>Qwen3.5-4B</code></div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">真实种子源包</div>
+    <div class="kpi-value">2,695</div>
+    <div class="kpi-sub">真实公开文档（PDF / XLSX / ODS / DOCX + 支撑附件）</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">验证引擎架构</div>
+    <div class="kpi-value">1 引擎 × 11 算子</div>
+    <div class="kpi-sub">每题独立 <code>assertions.json</code>，共用 <code>office_verifier.py</code></div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">4B vs 27B 基线差</div>
+    <div class="kpi-value">+39.4 pts</div>
+    <div class="kpi-sub">关思考 0.48 vs 0.87（3.2× 步数）；开思考 4B 崩溃 0.00</div>
+  </div>
+</div>
+
+<h3 id="repro-pipeline" data-anchor="repro-pipeline">办公任务合成与轨迹采集全流程<a class="heading-link" href="#repro-pipeline" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>整套办公数据产线改编自 K2-Horizon §5.9 的文件任务思路，在 6 张 H200 上拆分出两条独立并发流水线：<strong>4 张 H200（TP=1 × 4，20 容器并发）</strong> 负责源包到 <code>harbor_task/</code> 的四阶段合成，<strong>2 张 H200（TP=2，8 容器并发）</strong> 负责教师模型在隔离容器内离线求解、自动验证并导出自包含轨迹。</p>
+
+<figure class="diagram-card">
+  <div class="diagram-head">
+    <span class="diagram-title">图 1 · 办公任务数据构造、离线轨迹采集与下游复用全链路</span>
+    <span class="badge badge-accent">端到端架构</span>
+  </div>
+  <svg viewBox="0 0 880 420" role="img" aria-label="办公任务数据合成、教师离线推理、确定性验证与 SFT/RL 下游复用流程图">
+    <defs>
+      <marker id="arr-p" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--link)"/>
+      </marker>
+      <marker id="arr-m" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--muted)"/>
+      </marker>
+    </defs>
+
+    <!-- Row 1 backdrop: Task Synthesis -->
+    <rect x="6" y="10" width="868" height="136" rx="10" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+    <rect x="18" y="18" width="448" height="20" rx="10" fill="var(--accent-soft)" stroke="var(--accent-border)" stroke-width="1"/>
+    <text x="30" y="31.5" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="var(--link)">PHASE A · 四阶段 Harbor 任务合成（4×H200 TP=1 · EndpointPool 20 并发）</text>
+
+    <!-- Step 0: Seeds -->
+    <rect x="18" y="48" width="134" height="86" rx="8" fill="var(--surface)" stroke="var(--line)" stroke-width="1.2"/>
+    <text x="85" y="69" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">真实办公源包</text>
+    <text x="85" y="88" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--link)">2,695 packages</text>
+    <text x="85" y="106" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">PDF · XLSX · ODS</text>
+    <text x="85" y="122" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">DOCX + 支撑附件</text>
+
+    <line x1="152" y1="91" x2="174" y2="91" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-p)"/>
+
+    <!-- Step 1: Classify -->
+    <rect x="178" y="48" width="146" height="86" rx="8" fill="var(--surface)" stroke="var(--accent-border)" stroke-width="1.3"/>
+    <text x="251" y="69" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">1. Classify 筛模板</text>
+    <text x="251" y="88" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--ink)">屏蔽 8 个视觉/PPT 模板</text>
+    <text x="251" y="105" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">优先表格/对账/合规</text>
+    <text x="251" y="122" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--warn-fg)">不适配 → 秒退 no_fit</text>
+
+    <line x1="324" y1="91" x2="346" y2="91" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-p)"/>
+
+    <!-- Step 2: Stage 1 Designer -->
+    <rect x="350" y="48" width="146" height="86" rx="8" fill="var(--surface)" stroke="var(--accent-border)" stroke-width="1.3"/>
+    <text x="423" y="69" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">2. Stage 1 Designer</text>
+    <text x="423" y="88" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--ink)">100% 离线自包含约束</text>
+    <text x="423" y="105" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">禁画图 / 地图 / 精排 PDF</text>
+    <text x="423" y="122" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--muted)">→ design_brief.md</text>
+
+    <line x1="496" y1="91" x2="518" y2="91" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-p)"/>
+
+    <!-- Step 3: Stage 2 Writer -->
+    <rect x="522" y="48" width="166" height="86" rx="8" fill="var(--accent-soft)" stroke="var(--link)" stroke-width="1.5"/>
+    <text x="605" y="69" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">3. Stage 2 Writer</text>
+    <text x="605" y="88" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--ink)">生成题面 + assertions.json</text>
+    <text x="605" y="105" text-anchor="middle" font-family="var(--text)" font-size="10.5" font-weight="600" fill="var(--link)">自建黄金解 completed_work</text>
+    <text x="605" y="122" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--ok-fg)">黄金全过 &amp; 空目录=0.0</text>
+
+    <line x1="688" y1="91" x2="710" y2="91" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-p)"/>
+
+    <!-- Step 4: Checker & Export -->
+    <rect x="714" y="48" width="148" height="86" rx="8" fill="var(--ok-bg)" stroke="var(--ok-border)" stroke-width="1.4"/>
+    <text x="788" y="69" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--ok-fg)">4. Checker &amp; Export</text>
+    <text x="788" y="88" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--ink)">静态规则 + 独立审校</text>
+    <text x="788" y="105" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">34% 打回定向修复</text>
+    <text x="788" y="122" text-anchor="middle" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="var(--ok-fg)">→ harbor_task/</text>
+
+    <!-- Connector Row 1 -> Row 2 -->
+    <path d="M 788 134 L 788 156 L 106 156 L 106 190" fill="none" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-p)"/>
+
+    <!-- Row 2 backdrop: Trajectory Collection -->
+    <rect x="6" y="166" width="868" height="120" rx="10" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+    <rect x="18" y="173" width="468" height="20" rx="10" fill="var(--accent-soft)" stroke="var(--accent-border)" stroke-width="1"/>
+    <text x="30" y="186.5" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="var(--link)">PHASE B · 教师离线轨迹采集与双层验证（2×H200 TP=2 · batch-infer 8 并发）</text>
+
+    <!-- Step 5: Harbor Queue -->
+    <rect x="18" y="200" width="176" height="76" rx="8" fill="var(--surface)" stroke="var(--line)" stroke-width="1.2"/>
+    <text x="106" y="220" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">Harbor 非视觉任务池</text>
+    <text x="106" y="239" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--muted)">instruction.md + ref_files/</text>
+    <text x="106" y="256" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--muted)">tests/assertions.json + rubric</text>
+
+    <line x1="194" y1="238" x2="218" y2="238" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-p)"/>
+
+    <!-- Step 6: Offline Rollout -->
+    <rect x="222" y="200" width="206" height="76" rx="8" fill="var(--surface)" stroke="var(--accent-border)" stroke-width="1.3"/>
+    <text x="325" y="220" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">隔离容器推理 (infer.py)</text>
+    <text x="325" y="239" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--ink)">--offline 断外网 · 放行宿主机 vLLM</text>
+    <text x="325" y="256" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">自动查 /v1/models 配 256K 上下文</text>
+
+    <line x1="428" y1="238" x2="452" y2="238" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-p)"/>
+
+    <!-- Step 7: Verifier -->
+    <rect x="456" y="200" width="196" height="76" rx="8" fill="var(--ok-bg)" stroke="var(--ok-border)" stroke-width="1.4"/>
+    <text x="554" y="220" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--ok-fg)">确定性打分 + 文本复核</text>
+    <text x="554" y="239" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--ink)">office_verifier.py 11 算子</text>
+    <text x="554" y="256" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">可选 LLM 复核文本假阴性</text>
+
+    <line x1="652" y1="238" x2="676" y2="238" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-p)"/>
+
+    <!-- Step 8: Export JSONL -->
+    <rect x="680" y="200" width="182" height="76" rx="8" fill="var(--accent-soft)" stroke="var(--link)" stroke-width="1.5"/>
+    <text x="771" y="220" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">自包含轨迹聚合导出</text>
+    <text x="771" y="239" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--link)">优先读 opencode.db 保思维链</text>
+    <text x="771" y="256" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--muted)">results + trajectories.jsonl</text>
+
+    <!-- Connector Row 2 -> Row 3 -->
+    <path d="M 771 276 L 771 298 L 154 298 L 154 316" fill="none" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-p)"/>
+
+    <!-- Row 3: Downstream Post-training -->
+    <rect x="18" y="320" width="272" height="82" rx="8" fill="var(--surface)" stroke="var(--ok-border)" stroke-width="1.4"/>
+    <text x="154" y="341" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">轨迹筛选（与转换职责解耦）</text>
+    <text x="154" y="361" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--ok-fg)">completed · reward ≥ 0.80</text>
+    <text x="154" y="379" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">剔除超长步数与未写 .done 的半句轨迹</text>
+
+    <line x1="290" y1="361" x2="316" y2="361" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+
+    <rect x="320" y="320" width="262" height="82" rx="8" fill="var(--surface)" stroke="var(--line)" stroke-width="1.3" stroke-dasharray="5 4"/>
+    <text x="451" y="341" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--muted)">Stage 02 · 多轮 SFT（待补完）</text>
+    <text x="451" y="361" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--muted)">prepare_sft_data.py → Parquet</text>
+    <text x="451" y="379" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">Uni-Agent + veRL · Qwen3.5-4B</text>
+
+    <line x1="582" y1="361" x2="608" y2="361" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+
+    <rect x="612" y="320" width="250" height="82" rx="8" fill="var(--surface)" stroke="var(--line)" stroke-width="1.3" stroke-dasharray="5 4"/>
+    <text x="737" y="341" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--muted)">Stage 03 · 在线 RL（待补完）</text>
+    <text x="737" y="361" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">复用同批 Harbor 环境与 Verifier</text>
+    <text x="737" y="379" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">Uni-Agent Gateway + 异步 GRPO</text>
+  </svg>
+  <figcaption>办公任务数据构造全链路。合成与推理两条线物理隔离在独立 GPU 组上，共享标准化 <code>harbor_task/</code> 接口；采集完的轨迹经自包含 JSONL 落盘，把“按质量筛选”与“转训练格式”彻底解耦。</figcaption>
+</figure>
+
+<h4 id="repro-synth-stages" data-anchor="repro-synth-stages">四阶段合成耗时拆解与 <code>completed_work/</code> 的必要性<a class="heading-link" href="#repro-synth-stages" aria-label="小节链接" title="小节链接">¶</a></h4>
+<p>抽样 50 条已产出任务的实测日志表明，单条合成任务之所以需要 ~1.5 小时，不是卡死，而是四轮 Agent 串行累计生成超过 <strong>17 万 output tokens</strong>（开启 <code>enable_thinking=true, reasoning_effort=medium</code>）：</p>
+<div class="scroll"><table class="num">
+<thead><tr><th>合成阶段</th><th>平均耗时</th><th>平均轮次（含重修）</th><th>平均步数</th><th>平均输出 Tokens</th><th>核心职责与把关点</th></tr></thead>
+<tbody>
+<tr><td><code>classify</code></td><td>6.0 min</td><td>1.72</td><td>13.4</td><td>12,240</td><td>判断源包与工作模板适配度；硬过滤 8 个视觉/媒体模板，不适合直接 <code>no_fit</code> 退出。</td></tr>
+<tr><td><code>stage1</code> (Designer)</td><td>13.8 min</td><td>1.06</td><td>20.6</td><td>28,265</td><td>采样任务变量并撰写 <code>design_brief.md</code>，强制离线自包含与非视觉交付约束。</td></tr>
+<tr><td><code>stage2</code> (Writer)</td><td>53.4 min</td><td>1.42</td><td>42.3</td><td>103,680</td><td>写出 <code>prompt.md</code>、<code>assertions.json</code>、<code>rubric.md</code>，并亲手做出黄金解 <code>completed_work/</code> 跑通自检。</td></tr>
+<tr><td><code>checker</code> (独立审查)</td><td>37.6 min</td><td>1.40</td><td>—</td><td>—</td><td>静态校验 + 独立审查员复核一致性；约 34% 的包会因阻断项被打回 <code>stage2</code> 定向修复。</td></tr>
+</tbody>
+</table></div>
+
+<div class="callout"><p><strong>为什么 <code>stage2</code> 里必须完整做一遍 <code>completed_work/</code>？</strong> <code>export_harbor()</code> 不会把黄金成品放进测试环境，但它是防止出现“永远过不了的坏题”的唯一硬防线：Writer 必须亲手用参考文件算出所有数值并让 <code>office_verifier.py</code> 跑出 <code>all_passed=true</code>（同时确认空目录得分 <code>0.0</code>）。一旦省掉这一步，列名拼错、正则笔误、源表口径矛盾会让 20%–40% 的题目变成无解废题，在下游采集和 RL 阶段浪费更多算力。</p></div>
+
+<h4 id="repro-infer-export" data-anchor="repro-infer-export">教师轨迹采集与双 JSONL 落盘格式<a class="heading-link" href="#repro-infer-export" aria-label="小节链接" title="小节链接">¶</a></h4>
+<p>轨迹采集通过精简后的单条入口命令驱动，跑完自动调用 <code>export_trajectories.py</code> 生成两个 JSONL 文件：轻量索引 <code>results.jsonl</code> 用于秒级统计分数分布，自包含的 <code>trajectories.jsonl</code> 直接内嵌从 <code>opencode.db</code> 提取的完整 <code>messages</code>（含 <code>reasoning_content</code>、<code>tool_calls</code>、<code>tool</code> 输出与后台 <code>synthetic</code> 消息）及 <code>tools</code> 定义，单文件即可迁移、按 reward 筛选和送入 SFT 格式转换。</p>
+<pre><code># 1. 批量离线推理 + 自动验证 + 自动导出 results.jsonl / trajectories.jsonl
+python3 -B data-synthesis/office-task-pipeline/infer.py \
+  --tasks generated/batch/non_vision_tasks.txt \
+  --output generated/infer_Qwen3.8-27B_non_vision \
+  --base-url http://127.0.0.1:8008/v1 \
+  --harness opencode \
+  --temperature 0.7 \
+  --max-tokens 32768 \
+  --enable-thinking \
+  --reasoning-effort medium \
+  --offline \
+  --workers 8 \
+  --verify
+
+# 2. 按完成状态与确定性得分筛选高质量轨迹（不和格式转换耦合）
+jq -c 'select(.status == "completed" and (.reward // 0) >= 0.80 and (.assistant_turns // 999) <= 60)' \
+  generated/infer_Qwen3.8-27B_non_vision/trajectories.jsonl \
+  &gt; generated/infer_Qwen3.8-27B_non_vision/filtered_sft.jsonl</code></pre>
+
+<h3 id="repro-verifier" data-anchor="repro-verifier">验证器架构：1 份通用引擎 + 每题独立断言 + 失败复核<a class="heading-link" href="#repro-verifier" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>我们在办公任务上没有为每道题手写几百份零散的 Python 评分脚本，而是采用<strong>「引擎与题目解耦」</strong>的设计：每道题目录下独立保存专属的 <code>tests/assertions.json</code> 和 <code>tests/rubric.md</code>，而全盘所有题目（228+ 题的 <code>tests/verify.py</code> MD5 完全一致）共用同一份 <code>office_verifier.py</code> 引擎。这种架构带来一个极实用的工程红利——<strong>只要修复一次引擎里的通用解析 Bug，全量历史轨迹无需重跑模型即可一键重算得分</strong>。</p>
+
+<div class="scroll"><table>
+<thead><tr><th>类别</th><th>确定性算子（共 11 种）</th><th>检验目标与防作弊机制</th></tr></thead>
+<tbody>
+<tr><td>文件与表结构</td><td><code>file_exists</code> · <code>table_shape</code> · <code>table_column_absent</code> <span class="badge badge-warn">负向</span></td><td>检查 ZIP/Office 容器完整性、工作表行列结构与必需列名；负向算子禁止伪造多余估算列。</td></tr>
+<tr><td>数值、聚合与公式</td><td><code>table_row_matches</code> · <code>table_column_aggregate</code> · <code>xlsx_formula_present</code></td><td>按行键精确核对单元格数值（含容差、千分位与会计负数）、列汇总指标以及真实 Excel 公式。</td></tr>
+<tr><td>文档文本与跨文件对账</td><td><code>doc_contains_all</code> · <code>doc_contains_metric</code> · <code>doc_not_contains</code> <span class="badge badge-warn">负向</span> · <code>doc_sections_in_order</code> · <code>cross_file_reconciles</code></td><td>校验 DOCX/PDF/MD 关键事实、数值口径、章节顺序、防跑题禁忌词，以及“文档引用的指标必须与 Excel 计算列一致”的跨文件对账。</td></tr>
+</tbody>
+</table></div>
+
+<p>计分上实行<strong>负向不送分原则</strong>：若所有正向断言均未通过，负向断言不会凭空给分，直接记 <code>0.0</code>；否则按 <code>max(0, pos_earned − neg_penalty) / pos_total</code> 计算连续 <code>partial_credit</code>。针对纯程序断言在开放文本措辞上的偶发假阴性，我们又叠加了一层<strong>按断言类型分流的轻量 LLM Double-Check</strong>：</p>
+
+<figure class="diagram-card">
+  <div class="diagram-head">
+    <span class="diagram-title">图 2 · 确定性 Verifier 与“防串台”LLM 失败断言分流复核机制</span>
+    <span class="badge badge-done">实测 1.9s / 条</span>
+  </div>
+  <svg viewBox="0 0 880 344" role="img" aria-label="office_verifier.py 确定性评分与按断言类型分流的 LLM 失败断言复核架构图">
+    <defs>
+      <marker id="arr-v" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--link)"/>
+      </marker>
+    </defs>
+
+    <!-- Input Box -->
+    <rect x="14" y="88" width="166" height="168" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.3"/>
+    <text x="97" y="116" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">候选交付物与配置</text>
+    <line x1="28" y1="128" x2="166" y2="128" stroke="var(--line)" stroke-width="1"/>
+    <text x="97" y="150" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--link)">deliveries/</text>
+    <text x="97" y="168" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">XLSX · CSV · DOCX · JSON</text>
+    <text x="97" y="194" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--link)">tests/assertions.json</text>
+    <text x="97" y="212" text-anchor="middle" font-family="var(--text)" font-size="10.5" fill="var(--muted)">每题独立（15–39 条）</text>
+    <text x="97" y="236" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--muted)">tests/verify.py（10 行入口）</text>
+
+    <line x1="180" y1="172" x2="208" y2="172" stroke="var(--link)" stroke-width="1.7" marker-end="url(#arr-v)"/>
+
+    <!-- Core Engine Box -->
+    <rect x="212" y="68" width="204" height="208" rx="10" fill="var(--accent-soft)" stroke="var(--link)" stroke-width="1.6"/>
+    <text x="314" y="96" text-anchor="middle" font-family="var(--mono)" font-size="12" font-weight="700" fill="var(--link)">office_verifier.py</text>
+    <text x="314" y="115" text-anchor="middle" font-family="var(--text)" font-size="11" font-weight="600" fill="var(--heading)">全盘共用 1 份确定性引擎</text>
+    <line x1="228" y1="127" x2="400" y2="127" stroke="var(--accent-border)" stroke-width="1"/>
+    <text x="230" y="149" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• _select_header_row() 跳过抬头行</text>
+    <text x="230" y="171" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 跨行连字符 / 货币 / 单位规范化</text>
+    <text x="230" y="193" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 11 种算子秒级输出 partial_credit</text>
+    <text x="230" y="215" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 零 API 成本，修引擎可一键重算</text>
+    <rect x="228" y="233" width="172" height="26" rx="6" fill="var(--paper)" stroke="var(--accent-border)" stroke-width="1"/>
+    <text x="314" y="250" text-anchor="middle" font-family="var(--mono)" font-size="10.2" font-weight="600" fill="var(--ok-fg)">修表头后 &lt;0.5 低分减半</text>
+
+    <!-- Branching connectors -->
+    <path d="M 416 120 L 436 120 L 436 58 L 454 58" fill="none" stroke="var(--ok-fg)" stroke-width="1.6" marker-end="url(#arr-v)"/>
+    <line x1="416" y1="172" x2="454" y2="172" stroke="var(--warn-fg)" stroke-width="1.6" marker-end="url(#arr-v)"/>
+    <path d="M 416 224 L 436 224 L 436 276 L 454 276" fill="none" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-v)"/>
+
+    <!-- Branch 1: High score pass -->
+    <rect x="458" y="16" width="408" height="86" rx="9" fill="var(--ok-bg)" stroke="var(--ok-border)" stroke-width="1.4"/>
+    <text x="474" y="40" font-family="var(--text)" font-size="12.2" font-weight="700" fill="var(--ok-fg)">① 程序得分 ≥ 0.80 → 直接入选 SFT 候选池</text>
+    <text x="474" y="61" font-family="var(--text)" font-size="10.8" fill="var(--ink)">无需触发 LLM 复核，兼顾 0.85–0.96 高质量轨迹，不死卡 1.0。</text>
+    <text x="474" y="82" font-family="var(--mono)" font-size="9.8" fill="var(--muted)">例：11087c66 0.2143 → 1.0000 · 12415b31 0.1250 → 0.8750</text>
+
+    <!-- Branch 2: Hard table/numeric fail -->
+    <rect x="458" y="116" width="408" height="96" rx="9" fill="var(--warn-bg)" stroke="var(--warn-border)" stroke-width="1.4"/>
+    <text x="474" y="140" font-family="var(--text)" font-size="12.2" font-weight="700" fill="var(--warn-fg)">② 硬表格 / 数值失败 → 严格采信 Python，禁止放水</text>
+    <text x="474" y="160" font-family="var(--mono)" font-size="9.8" fill="var(--ink)">table_row_matches · table_column_aggregate</text>
+    <text x="474" y="176" font-family="var(--mono)" font-size="9.8" fill="var(--ink)">table_shape · xlsx_formula_present · file_exists</text>
+    <text x="474" y="197" font-family="var(--text)" font-size="10.5" fill="var(--muted)">算错数或漏行均为硬伤（例：013f0530 错口径稳拦在 0.2778）。</text>
+
+    <!-- Branch 3: Soft text/wording fail -->
+    <rect x="458" y="226" width="408" height="104" rx="9" fill="var(--paper)" stroke="var(--link)" stroke-width="1.5"/>
+    <text x="474" y="250" font-family="var(--text)" font-size="12.2" font-weight="700" fill="var(--link)">③ 文本 / 措辞类失败 → llm_double_check.py 复核</text>
+    <text x="474" y="270" font-family="var(--mono)" font-size="9.8" fill="var(--ink)">doc_contains_all · doc_not_contains</text>
+    <text x="474" y="286" font-family="var(--mono)" font-size="9.8" fill="var(--ink)">doc_sections_in_order · doc_contains_metric</text>
+    <text x="474" y="307" font-family="var(--text)" font-size="10.5" fill="var(--muted)">不喂参考答案防串台 + Python 验 verbatim 引文（救回 1c8f54a1）。</text>
+  </svg>
+  <figcaption>双层验证分流。确定性引擎解决 90%+ 的结构与数值验收；少量文本假阴性（如否定语境引用旧法、同义单位改写）由轻量 LLM 复核兜底，并用 Python 引文存在性校验杜绝评委幻觉。</figcaption>
+</figure>
+
+<h4 id="repro-header-fix" data-anchor="repro-header-fix">真实效果：修复 Excel 表头读取 Bug 后的 78 题重算对照<a class="heading-link" href="#repro-header-fix" aria-label="小节链接" title="小节链接">¶</a></h4>
+<p>排查首批 165 条非视觉任务中的低分样本时，我们发现 <strong>14 条 <code>&lt; 0.5</code> 低分里超过一半是冤假错案</strong>：教师模型制作专业 Excel 时会在 Row 1–3 放置标题栏与元信息，真实列名在 Row 4，而旧版 <code>read_table()</code> 硬取第 1 个非空行当列名，导致整张 Sheet 断言全军覆没。为 <code>office_verifier.py</code> 补上 <code>_select_header_row()</code>（按断言已知列名在前 25 行精确定位表头，兜底跳过单格标题行）后，在不重跑一次模型的前提下直接重算已完成 78 条轨迹：</p>
+<div class="scroll"><table class="num">
+<thead><tr><th>指标（78 条已完成非视觉任务）</th><th>修复前</th><th>修复后</th><th>变化</th></tr></thead>
+<tbody>
+<tr><td>平均 <code>partial_credit</code></td><td>0.6978</td><td><strong>0.7490</strong></td><td><span class="metric-delta">+0.0512</span></td></tr>
+<tr><td><code>== 1.0</code> 满分任务数</td><td>3 条</td><td><strong>4 条</strong></td><td><span class="metric-delta">+1</span>（含 <code>11087c66</code>：0.2143 → 1.0000）</td></tr>
+<tr><td><code>≥ 0.8</code> 高分任务数</td><td>29 条</td><td><strong>33 条</strong></td><td><span class="metric-delta">+4</span>（含 <code>12415b31</code>、<code>021449e1</code> 翻盘）</td></tr>
+<tr><td><code>&lt; 0.5</code> 低分任务数</td><td>14 条</td><td><strong>6 条</strong></td><td><span class="metric-delta">−8（腰斩过半）</span></td></tr>
+</tbody>
+</table></div>
+
+<h3 id="repro-pilot" data-anchor="repro-pilot">教师 vs 学生基线实测：确认蒸馏空间<a class="heading-link" href="#repro-pilot" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>在大规模采集教师轨迹前，我们专门挑选了 <code>Qwen3.8-27B</code> 步数最短的 4 道非视觉任务，在完全相同的离线容器与新版 <code>office_verifier.py</code> 下，对比了目标学生模型 <code>Qwen3.5-4B</code>（分别测试<strong>开 thinking</strong> 与<strong>关 thinking</strong> 两种模式），用来验证这套合成数据是否存在清晰的能力落差。</p>
+
+<figure class="diagram-card">
+  <div class="diagram-head">
+    <span class="diagram-title">图 3 · Qwen3.8-27B vs Qwen3.5-4B 在 4 项非视觉办公任务上的得分与步数对比</span>
+    <span class="badge badge-accent">Pilot Baseline</span>
+  </div>
+  <svg viewBox="0 0 880 318" role="img" aria-label="Qwen3.8-27B 与 Qwen3.5-4B 在四项非视觉任务上的得分和交互步数双面板对比柱状图">
+    <!-- Left Panel: Scores -->
+    <rect x="10" y="10" width="424" height="296" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+    <text x="26" y="34" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">A. 任务得分（partial_credit，越高越好）</text>
+
+    <!-- Legend Left -->
+    <rect x="26" y="45" width="11" height="11" rx="2.5" fill="var(--link)"/>
+    <text x="42" y="54.5" font-family="var(--text)" font-size="10.5" fill="var(--ink)">Qwen3.8-27B (开思考)</text>
+    <rect x="166" y="45" width="11" height="11" rx="2.5" fill="var(--warn-fg)"/>
+    <text x="182" y="54.5" font-family="var(--text)" font-size="10.5" fill="var(--ink)">Qwen3.5-4B (关思考)</text>
+    <rect x="304" y="45" width="11" height="11" rx="2.5" fill="var(--err-fg)"/>
+    <text x="320" y="54.5" font-family="var(--text)" font-size="10.5" fill="var(--err-fg)">4B 开思考全 0.00</text>
+
+    <!-- Grid lines Left (y=252 is 0.0, y=82 is 1.0 => height=170) -->
+    <line x1="48" y1="82" x2="416" y2="82" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="48" y1="124.5" x2="416" y2="124.5" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="48" y1="167" x2="416" y2="167" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="48" y1="209.5" x2="416" y2="209.5" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3"/>
+    <line x1="48" y1="252" x2="416" y2="252" stroke="var(--muted)" stroke-width="1.2"/>
+
+    <text x="42" y="86" text-anchor="end" font-family="var(--mono)" font-size="10" fill="var(--muted)">1.0</text>
+    <text x="42" y="128" text-anchor="end" font-family="var(--mono)" font-size="10" fill="var(--muted)">0.75</text>
+    <text x="42" y="171" text-anchor="end" font-family="var(--mono)" font-size="10" fill="var(--muted)">0.50</text>
+    <text x="42" y="213" text-anchor="end" font-family="var(--mono)" font-size="10" fill="var(--muted)">0.25</text>
+    <text x="42" y="255" text-anchor="end" font-family="var(--mono)" font-size="10" fill="var(--muted)">0.0</text>
+
+    <!-- Task 1: 05dbdaa5 (0.8810 -> h=149.8 y=102.2; 0.2143 -> h=36.4 y=215.6) -->
+    <rect x="64" y="102.2" width="22" height="149.8" rx="3" fill="var(--link)"/>
+    <text x="75" y="96.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">0.88</text>
+    <rect x="90" y="215.6" width="22" height="36.4" rx="3" fill="var(--warn-fg)"/>
+    <text x="101" y="210" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--warn-fg)">0.21</text>
+    <text x="88" y="269" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--heading)">05dbdaa5</text>
+    <text x="88" y="283" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">PDF→Excel</text>
+
+    <!-- Task 2: 070ce67d (1.0000 -> h=170 y=82; 0.4000 -> h=68 y=184) -->
+    <rect x="136" y="82" width="22" height="170" rx="3" fill="var(--link)"/>
+    <text x="147" y="76.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">1.00</text>
+    <rect x="162" y="184" width="22" height="68" rx="3" fill="var(--warn-fg)"/>
+    <text x="173" y="178.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--warn-fg)">0.40</text>
+    <text x="160" y="269" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--heading)">070ce67d</text>
+    <text x="160" y="283" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">60条SOP</text>
+
+    <!-- Task 3: 028dbdf4 (0.6786 -> h=115.4 y=136.6; 0.4643 -> h=78.9 y=173.1) -->
+    <rect x="208" y="136.6" width="22" height="115.4" rx="3" fill="var(--link)"/>
+    <text x="219" y="131" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">0.68</text>
+    <rect x="234" y="173.1" width="22" height="78.9" rx="3" fill="var(--warn-fg)"/>
+    <text x="245" y="167.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--warn-fg)">0.46</text>
+    <text x="232" y="269" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--heading)">028dbdf4</text>
+    <text x="232" y="283" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">交接协议</text>
+
+    <!-- Task 4: 01345e17 (0.9375 -> h=159.4 y=92.6; 0.8438 -> h=143.4 y=108.6) -->
+    <rect x="280" y="92.6" width="22" height="159.4" rx="3" fill="var(--link)"/>
+    <text x="291" y="87" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">0.94</text>
+    <rect x="306" y="108.6" width="22" height="143.4" rx="3" fill="var(--warn-fg)"/>
+    <text x="317" y="103" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--warn-fg)">0.84</text>
+    <text x="304" y="269" text-anchor="middle" font-family="var(--mono)" font-size="9.5" fill="var(--heading)">01345e17</text>
+    <text x="304" y="283" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">评估方案</text>
+
+    <!-- Divider before Mean -->
+    <line x1="342" y1="74" x2="342" y2="290" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3"/>
+
+    <!-- Mean (0.8743 -> h=148.6 y=103.4; 0.4806 -> h=81.7 y=170.3) -->
+    <rect x="354" y="103.4" width="22" height="148.6" rx="3" fill="var(--link)"/>
+    <text x="365" y="97.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">0.87</text>
+    <rect x="380" y="170.3" width="22" height="81.7" rx="3" fill="var(--warn-fg)"/>
+    <text x="391" y="164.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--warn-fg)">0.48</text>
+    <text x="378" y="269" text-anchor="middle" font-family="var(--text)" font-size="10.5" font-weight="700" fill="var(--heading)">4 题均值</text>
+    <text x="378" y="284" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--ok-fg)">+0.394</text>
+
+    <!-- Right Panel: Steps -->
+    <rect x="446" y="10" width="424" height="296" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+    <text x="462" y="34" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--heading)">B. 工具交互步数对比（越短越紧凑）</text>
+    <text x="462" y="54" font-family="var(--text)" font-size="10.5" fill="var(--muted)">4B 关思考虽能跑完，但平均耗费 27B 的 3.2 倍步数（最高 101 步）</text>
+
+    <!-- Horizontal bars: x0=542, maxW=264 for 110 steps => 2.4 px/step -->
+    <!-- Row 1: 05dbdaa5 (18 vs 62) -->
+    <text x="534" y="88" text-anchor="end" font-family="var(--mono)" font-size="10.5" font-weight="600" fill="var(--heading)">05dbdaa5</text>
+    <rect x="542" y="73" width="43.2" height="13" rx="3" fill="var(--link)"/>
+    <text x="591" y="83.5" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--link)">18 步</text>
+    <rect x="542" y="90" width="148.8" height="13" rx="3" fill="var(--warn-fg)"/>
+    <text x="697" y="100.5" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--warn-fg)">62 步 (3.4×)</text>
+
+    <!-- Row 2: 070ce67d (23 vs 101) -->
+    <text x="534" y="135" text-anchor="end" font-family="var(--mono)" font-size="10.5" font-weight="600" fill="var(--heading)">070ce67d</text>
+    <rect x="542" y="120" width="55.2" height="13" rx="3" fill="var(--link)"/>
+    <text x="603" y="130.5" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--link)">23 步</text>
+    <rect x="542" y="137" width="242.4" height="13" rx="3" fill="var(--warn-fg)"/>
+    <text x="790" y="147.5" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--warn-fg)">101 步 (4.4×)</text>
+
+    <!-- Row 3: 028dbdf4 (28 vs 59) -->
+    <text x="534" y="182" text-anchor="end" font-family="var(--mono)" font-size="10.5" font-weight="600" fill="var(--heading)">028dbdf4</text>
+    <rect x="542" y="167" width="67.2" height="13" rx="3" fill="var(--link)"/>
+    <text x="615" y="177.5" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--link)">28 步</text>
+    <rect x="542" y="184" width="141.6" height="13" rx="3" fill="var(--warn-fg)"/>
+    <text x="690" y="194.5" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--warn-fg)">59 步 (2.1×)</text>
+
+    <!-- Row 4: 01345e17 (21 vs 67) -->
+    <text x="534" y="229" text-anchor="end" font-family="var(--mono)" font-size="10.5" font-weight="600" fill="var(--heading)">01345e17</text>
+    <rect x="542" y="214" width="50.4" height="13" rx="3" fill="var(--link)"/>
+    <text x="598" y="224.5" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--link)">21 步</text>
+    <rect x="542" y="231" width="160.8" height="13" rx="3" fill="var(--warn-fg)"/>
+    <text x="709" y="241.5" font-family="var(--mono)" font-size="10" font-weight="700" fill="var(--warn-fg)">67 步 (3.2×)</text>
+
+    <!-- Divider before Mean -->
+    <line x1="462" y1="255" x2="854" y2="255" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3"/>
+
+    <!-- Mean Row (22.5 vs 72.3) -->
+    <text x="534" y="280" text-anchor="end" font-family="var(--text)" font-size="11" font-weight="700" fill="var(--heading)">4 题均值</text>
+    <rect x="542" y="264" width="54" height="14" rx="3" fill="var(--link)"/>
+    <text x="602" y="275" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="var(--link)">22.5 步</text>
+    <rect x="542" y="282" width="173.5" height="14" rx="3" fill="var(--warn-fg)"/>
+    <text x="722" y="293" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="var(--warn-fg)">72.3 步 (3.2×)</text>
+  </svg>
+  <figcaption>同一批 4 道非视觉任务上的教师/学生对照。最大落差出现在最核心的结构化填表对账（<code>05dbdaa5</code>，+0.667）和长规范完整覆盖（<code>070ce67d</code>，+0.600）。</figcaption>
+</figure>
+
+<div class="scroll"><table class="num nowrap-col">
+<thead><tr><th>任务 ID</th><th>任务类型</th><th>Qwen3.8-27B</th><th>Qwen3.5-4B (开思考)</th><th>Qwen3.5-4B (关思考)</th><th>27B − 4B 差距</th></tr></thead>
+<tbody>
+<tr><td><code>05dbdaa5</code></td><td>PDF → Excel 成本对账表 + 邮件</td><td><strong>0.8810</strong> (20/23, 18 步)</td><td><span class="metric-drop">0.0000</span> (13 步崩)</td><td>0.2143 (7/23, 62 步)</td><td><span class="metric-delta">+0.6667</span></td></tr>
+<tr><td><code>070ce67d</code></td><td>60 条合规 SOP + 通知</td><td><strong>1.0000</strong> (17/17, 23 步)</td><td><span class="metric-drop">0.0000</span> (15 步崩)</td><td>0.4000 (7/17, 101 步)</td><td><span class="metric-delta">+0.6000</span></td></tr>
+<tr><td><code>028dbdf4</code></td><td>志愿任务交接协议模板</td><td><strong>0.6786</strong> (11/15, 28 步)</td><td><span class="metric-drop">0.0000</span> (6 步崩)</td><td>0.4643 (8/15, 59 步)</td><td><span class="metric-delta">+0.2143</span></td></tr>
+<tr><td><code>01345e17</code></td><td>职业指导实施与评估方案</td><td><strong>0.9375</strong> (12/13, 21 步)</td><td><span class="metric-drop">0.0000</span> (7 步崩)</td><td>0.8438 (11/13, 67 步)</td><td><span class="metric-delta">+0.0937</span></td></tr>
+<tr><td><strong>均值</strong></td><td><strong>4 项非视觉任务</strong></td><td><strong>0.8743</strong> (均 22.5 步)</td><td><strong>0.0000</strong> (0/4 完成)</td><td><strong>0.4806</strong> (均 72.3 步)</td><td><span class="metric-delta">+0.3937</span></td></tr>
+</tbody>
+</table></div>
+
+<p>逐条解剖 4B 失败轨迹后，可以看到它最需要通过后续 SFT 补齐的三个具体短板：</p>
+<ol>
+  <li><strong>开思考时多轮协议崩溃（4/4 归零）</strong>：即使 vLLM 已配齐官方 <code>--reasoning-parser qwen3 --tool-call-parser qwen3_coder</code>，4B 仍全部在第 6–15 轮漏掉闭合标签 <code>&lt;/think&gt;</code> 就直接吐出 <code>&lt;tool_call&gt;</code>，导致解析为纯思考、<code>tool_calls=[]</code> 而被 OpenCode 判停，交付物全空。</li>
+  <li><strong>长表结构错位与长清单偷懒</strong>：<code>05dbdaa5</code> 填表时关键行与表头几乎全未对齐；<code>070ce67d</code> 要求覆盖 <code>UKBC 1-1</code> 至 <code>1-60</code>，27B 完整覆盖拿满分，而 4B 写到第 7 条便直接省略后 50 余条。</li>
+  <li><strong>工具调用高度冗余（3.2× 步数）</strong>：反复把 Python 代码传给 JS 的 <code>execute</code> 工具、在离线容器里死磕 <code>pip install</code>、遇到带括号文件名不加引号导致报错死循环。</li>
+</ol>
+
+<h3 id="repro-lessons" data-anchor="repro-lessons">一线实战经验与排坑清单<a class="heading-link" href="#repro-lessons" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>以下是从真实 6×H200 合成与批量推理中沉淀出来的 7 条高价值工程经验，几乎每一条都直接对应成倍的吞吐提升或大幅的噪声削减：</p>
+
+<div class="lessons-grid">
+  <article class="lesson-card">
+    <div class="lesson-head">
+      <span class="lesson-num">01</span>
+      <h4>区分「读 PDF」与「画 PPT/图表」，源头砍掉视觉模板</h4>
+    </div>
+    <p>早期合成的 489 条任务中 <strong>65.4%（320 条）</strong>需要视觉，其中 <strong>88.8%（284 条）</strong>来自单个模板 <code>b1_performance_analysis_presentation.md</code>。读文本/矢量 PDF 用 <code>pymupdf</code>/<code>pdfplumber</code> 完全不需要视觉；真正拖垮纯文本模型的是“画图 / 排 PPT”——看不见图只能盲调坐标几十步。</p>
+    <div class="lesson-meta">
+      <span class="badge badge-done">有效产出 ~3×</span>
+      <span class="badge badge-accent">推理均步数 65 → 28</span>
+    </div>
+  </article>
+
+  <article class="lesson-card">
+    <div class="lesson-head">
+      <span class="lesson-num">02</span>
+      <h4>沙箱必须「断外网、仅放行宿主机推理端口」</h4>
+    </div>
+    <p>某条地图任务（<code>02a2c5d7</code>）共跑了 192 步 / 53.5 分钟，其中 <strong>100 步（63% 时间）</strong>在联网盲猜 GitHub 仓库与撞 WAF 找底图。直接加 <code>--network none</code> 会把宿主机 vLLM 一并断开；实测 rootless Docker 加 <code>--dns 127.0.0.1 --dns-search .</code> + 预装办公库，外网域名毫秒级失败而宿主机 IP 正常 <code>200 OK</code>。</p>
+    <div class="lesson-meta">
+      <span class="badge badge-done">--offline 默认开启</span>
+      <span class="badge badge-warn">杜绝 100 步无效联网</span>
+    </div>
+  </article>
+
+  <article class="lesson-card">
+    <div class="lesson-head">
+      <span class="lesson-num">03</span>
+      <h4>必须从 <code>opencode.db</code> 取轨迹，切勿只读 <code>logs/*.jsonl</code></h4>
+    </div>
+    <p>实测对比同一条轨迹发现：<code>opencode run --format json</code> 输出的 <code>solver.jsonl</code> <strong>完全丢弃了 <code>reasoning</code></strong>；完整的 <code>reasoning_content</code>、结构化 <code>tool_calls</code> 与后台 <code>synthetic</code> 消息保存在 <code>opencode.db</code> 的 <code>session_message</code> 表中。导出时优先读 DB，把“轨迹筛选”与“转 Parquet”严格拆成两步。</p>
+    <div class="lesson-meta">
+      <span class="badge badge-done">无损保留思维链</span>
+      <span class="badge badge-accent">results + trajectories.jsonl</span>
+    </div>
+  </article>
+
+  <article class="lesson-card">
+    <div class="lesson-head">
+      <span class="lesson-num">04</span>
+      <h4>不要在配置里写死模型名与上下文长度，启动前自动探测</h4>
+    </div>
+    <p>在 <code>teacher.toml</code> 按模型名写死配置时，一旦换用新端口或 SFT 权重名就会静默退回 64K 且丢失 <code>reasoningField</code>；同时多进程 <code>SO_REUSEPORT</code> 误占同一端口会引发随机 404。改为启动前自动 <code>GET {base_url}/models</code> 读取真实 <code>id</code> 与 <code>max_model_len</code>，换模型零改配置、错端口 0.1 秒即报错。</p>
+    <div class="lesson-meta">
+      <span class="badge badge-done">换权重零配置</span>
+      <span class="badge badge-warn">防静默降级 64K</span>
+    </div>
+  </article>
+
+  <article class="lesson-card">
+    <div class="lesson-head">
+      <span class="lesson-num">05</span>
+      <h4>多卡合成务必动态负载均衡，保住 90% Prefix Cache</h4>
+    </div>
+    <p>静态取模 <code>endpoints[idx % n]</code> 在长短任务混跑时会迅速失衡（实测 8000 端口挤了 9 个任务导致 Prefix Cache 从 ~90% 暴跌至 <strong>19.6%</strong>，而 8003 几乎空转）。改为 <code>EndpointPool</code> 动态最少负载路由 + TP=1 单卡控在 4–5 并发后，4 张卡精确维持 <code>5 / 5 / 5 / 5</code> 均匀吞吐。</p>
+    <div class="lesson-meta">
+      <span class="badge badge-done">4 卡 5/5/5/5 均衡</span>
+      <span class="badge badge-accent">避免 KV 互挤</span>
+    </div>
+  </article>
+
+  <article class="lesson-card">
+    <div class="lesson-head">
+      <span class="lesson-num">06</span>
+      <h4>筛选 SFT 轨迹别死卡 1.0，但坚决剔除 <code>incomplete</code></h4>
+    </div>
+    <p>许多 <code>0.85–0.96</code> 轨迹核心计算全对，仅因邮件同义词（如死卡 <code>"front"</code>）或未要求子项失分；反观部分 <code>incomplete</code> 轨迹即便文件做到了 0.96 分，却是模型输出 <code>"Let me verify..."</code> 半句话收尾没写 <code>.done</code>，绝对不能喂给学生。配合任务自适应权重（取消硬 7:3），筛选取 <code>completed &amp; reward ≥ 0.80 &amp; turns ≤ 60</code>。</p>
+    <div class="lesson-meta">
+      <span class="badge badge-done">保高质 · 防学坏收尾</span>
+      <span class="badge badge-accent">权重按任务自适应</span>
+    </div>
+  </article>
+
+  <article class="lesson-card is-wide">
+    <div class="lesson-head">
+      <span class="lesson-num">07</span>
+      <h4>LLM Double-Check 的「防串台」红线：不喂参考答案正文 + Python 引文硬校验</h4>
+    </div>
+    <p>早期试跑 <code>Qwen3.5-4B</code> 做复核时，同时输入了参考答案与候选文本，结果评委把参考答案里的数字 <code>1,014</code> 串台当成了候选写的。修正方案非常干净：<strong>① 只复核文本/措辞类失败断言</strong>（硬表格/数值失败严格认 Python）；<strong>② 不喂参考答案正文</strong>，只给失败断言 + 候选原文；<strong>③ 强制输出 verbatim <code>candidate_quote</code> 并由 Python 校验该引文确实存在于候选原文中</strong>，否则自动驳回。实测 6 并发耗时 1.9 秒/条，0 误救真错题（<code>013f0530</code> 稳拦 0.2778），精准救回纯措辞误杀（<code>1c8f54a1</code>：0.4167 → 0.9167）。</p>
+    <div class="lesson-meta">
+      <span class="badge badge-done">1.9s / 条</span>
+      <span class="badge badge-done">0 串台幻觉</span>
+      <span class="badge badge-accent">仅放行文本类假阴性</span>
+    </div>
+  </article>
+</div>
+
+<h3 id="repro-two-tracks" data-anchor="repro-two-tracks">两条办公数据路线分工与后续章节预告<a class="heading-link" href="#repro-two-tracks" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>把当前跑通的办公文件产线放回整个 Agent 数据版图里对照（如 K2-Horizon §5.9 vs §5.11 与 Agent World Model），可以看到真实办公刚好由<strong>「文件沙盒型」</strong>与<strong>「工具状态机型」</strong>两条互补路线拼成：</p>
+<div class="scroll"><table>
+<thead><tr><th>维度</th><th>路线 A · 文件沙盒办公（当前已落地）</th><th>路线 B · 工具状态机办公（二期扩展）</th></tr></thead>
+<tbody>
+<tr><td>参考范式</td><td>K2-Horizon §5.9 / <code>office-task-pipeline</code></td><td>K2-Horizon §5.11 / Agent World Model (AWM)</td></tr>
+<tr><td>环境构造</td><td>真实办公文档包（PDF/XLSX/ODS/DOCX）挂载进隔离 Linux Docker。</td><td>从办公子域出发，LLM 自动建 SQLite Schema → 拓扑填种子数据 → 封装 Python Tool / MCP API。</td></tr>
+<tr><td>Agent 交互方式</td><td>少量通用工具（<code>shell/read/write/edit</code>），靠写 Python 脚本读表、算账、生成文件。</td><td>面对十余个业务函数（报销、工单、排班、邮件），靠 Function Calling 编排并遵守业务 Policy。</td></tr>
+<tr><td>验证信号</td><td>交付文件 11 算子确定性检查 + 跨文件对账 + 文本失败断言复核。</td><td>SQLite 执行前后 State Diff（增删改记录核对）+ 边界报错与权限断言。</td></tr>
+<tr><td>扩量成本与对标</td><td>单任务 ~1–1.5 小时（重深度文件理解）；对标 <strong>OfficeQA</strong>、GDPval、SkillsBench。</td><td>单环境可批量派生 15–30 题，易扩至 5K–10K+；对标 <strong>AutomationBench</strong>、MCPMark、τ²-Bench。</td></tr>
+</tbody>
+</table></div>
+
+<h4 id="repro-next" data-anchor="repro-next">后续阶段（SFT 与 RL 待补完）<a class="heading-link" href="#repro-next" aria-label="小节链接" title="小节链接">¶</a></h4>
+<div class="placeholder-panel">
+  <div class="placeholder-box">
+    <span class="badge badge-next">Stage 02 · Coming Next</span>
+    <h4>多轮 SFT：轨迹转换与 <code>Qwen3.5-4B</code> 冷启动</h4>
+    <p>待本批非视觉教师轨迹采集与筛选收口后，补充记录 <code>prepare_sft_data.py</code> 的多轮 token/mask 对齐细节、32K/64K 长度分布、Uni-Agent + veRL 训练超参，以及 4B 在“开思考多轮稳定性 / 表格对账得分 / 工具步数”三项指标上的 SFT 前后对照。</p>
+  </div>
+  <div class="placeholder-box">
+    <span class="badge badge-next">Stage 03 · Coming Next</span>
+    <h4>在线 RL：同环境 Harbor + 确定性奖励 GRPO</h4>
+    <p>待 SFT 检查点稳定后，直接把这套 <code>harbor_task/</code> 池与 <code>office_verifier.py</code> 接入 Uni-Agent Gateway 与 veRL 异步 GRPO，补充记录组内 reward 区分度、partial rollout 吞吐、以及融合路线 B（SQLite/Tool）后的跨域泛化结果。</p>
+  </div>
+</div>
+</section>
+
 <section class="chapter" id="project">
 <h2 data-anchor="project">六卡实验复现<a class="heading-link" href="#project" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p>项目目标是从<strong>同一个 Qwen3.5-4B checkpoint</strong> 出发，学会软件工程/终端、办公知识工作和模拟业务流程，再验证是否迁移到没见过的任务族或 harness。当前计划用 Qwen3.8-27B BF16 做第一轮 teacher，复杂 SWE 可再比较较大的 teacher。下表列的是项目的实验设计，训练资源和规模是起点。</p>
@@ -656,6 +1229,6 @@ python3 -B pipeline.py generate \
   <p class="search-status" role="status" id="search-status">搜索标题、正文、案例和代码。</p>
   <ul class="search-results" aria-label="搜索结果" id="search-results"></ul>
 </dialog>
-<script src="./script.js?v=2"></script>
+<script src="./script.js?v=3"></script>
 </body>
 </html>
