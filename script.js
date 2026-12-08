@@ -129,6 +129,9 @@
     if (id === "main") {
       document.querySelector("main").focus({preventScroll: true});
     } else if (target && target !== page && target.closest("section.chapter") === page) {
+      if (target.tagName === "DETAILS") target.open = true;
+      const fold = target.closest("details");
+      if (fold) fold.open = true;
       target.scrollIntoView({block: "start"});
       if (focus) {
         target.setAttribute("tabindex", "-1");
