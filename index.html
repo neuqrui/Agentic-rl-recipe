@@ -33,6 +33,7 @@
 <a class="chapter-link" href="#mimo">MiMo-V2.6</a>
 <a class="chapter-link" href="#k3">Kimi K3</a>
 <a class="chapter-link" href="#iquest">IQuest-Q1</a>
+<a class="chapter-link" href="#minimax-m4">MiniMax-M4</a>
 <a class="chapter-link" href="#compare">后训练路线对照</a>
 </div>
 <div class="nav-group"><h2>评测</h2>
@@ -71,6 +72,7 @@
 <li><a href="https://arxiv.org/html/2610.11959v1">MiMo-V2.6</a> · Xiaomi LLM-Core · §4–6</li>
 <li><a href="https://arxiv.org/html/2607.24653v2">Kimi K3</a> · Moonshot AI · 后训练对照</li>
 <li><a href="https://arxiv.org/html/2610.30949v1">IQuest-Q1</a> / <a href="https://arxiv.org/abs/2603.16733">IQuest-Coder-V1</a> · IQuest Lab · 代码智能体</li>
+<li><a href="https://arxiv.org/html/2612.11484v1">MiniMax-M4</a> · MiniMax · §2、§6（MSynth、28 域 RL、MOPD、Forge / AFlow）</li>
 </ul></div>
 <div><h3 id="sources-open-source" data-anchor="sources-open-source">开源项目与文档<a class="heading-link" href="#sources-open-source" aria-label="小节链接" title="小节链接">¶</a></h3><ul>
 <li><a href="https://github.com/verl-project/uni-agent">Uni-Agent</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/installation.html#install-uni-agent">安装与文档入口</a> · <a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">veRL V1 异步训练</a></li>
@@ -249,15 +251,64 @@
 
 </section>
 
+<section class="chapter" id="minimax-m4">
+
+<h2 data-anchor="minimax-m4">MiniMax-M4<a class="heading-link" href="#minimax-m4" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead">MiniMax-M4 是 MiniMax 发布的开源权重原生多模态 MoE 模型，总参数 2.74T、每 token 激活 66B，支持 1M context。报告围绕算力与显存约束展开模型—系统—硬件协同设计，以 <strong>MSA2 + MFlashKV</strong> 突破长程轨迹的 HBM KV 瓶颈，后训练采用 <strong>Scale-Out-Then-Scale-In</strong> 路线：并行训练 28 个领域 RL 专家，再通过 <strong>Multi-Teacher On-Policy Distillation（MOPD）</strong> 合并为统一模型。</p>
+
+<h3 id="m4-arch" data-anchor="m4-arch">架构设计与训练阶段<a class="heading-link" href="#m4-arch" aria-label="小节链接" title="小节链接">¶</a></h3>
+<div class="scroll"><table class="num"><thead><tr><th>阶段 / 模块</th><th>规模与配置</th><th>设计要点</th></tr></thead><tbody>
+<tr><td>基础架构</td><td>2.74T 总参数 / 66B 激活，原生多模态 MoE，1M context。</td><td>全层采用 <strong>MSA2</strong>（共享 KV 的 MQA，<code>H_q=128</code>、<code>H_kv=1</code>、<code>d_h=256</code>，无旋转 value 与 4× 压缩前瞻索引），单 token KV 体积较 MSA 降 4×；配合 <strong>MFlashKV</strong> 将运行期 KV cache 卸载至 SSD。</td></tr>
+<tr><td>Pre-training 与 Mid-training</td><td>Pre-training 从 24K 起原生启用稀疏注意力；Mid-training 占预训练算力的 <strong>20%</strong>。</td><td>Mid-training 分三阶段：前两阶段将上下文扩至 192K → 1M 并引入经去重、去污染与轮次级精修的 agent 轨迹；第三阶段以轨迹为主做 SFT 冷启动。</td></tr>
+<tr><td>领域专家 RL</td><td><strong>28 个</strong>领域专家并行训练，RL 总算力占预训练的 <strong>21%</strong>。</td><td>采用 <strong>CISPO</strong> 算法、FP4 低精度 RL 训练与 Muon + AdamW 优化器（调整 AdamW <code>ε</code> 抑制未采样词表的 softmax 残差漂移）。</td></tr>
+<tr><td>专家合并（MOPD）</td><td>在线蒸馏 28 个冻结专家至单一统一策略。</td><td>仅在学生采样的动作 token 上由对应专家通过批量 prefill 评分，避免专家侧独立 rollout 与全词表 logit 传输。</td></tr>
+</tbody></table></div>
+<p class="refs"><a href="https://arxiv.org/html/2612.11484v1#S1">§1 与 Fig. 2：算力配比与总览</a> · <a href="https://arxiv.org/html/2612.11484v1#S2">§2：MSA2 与架构细节</a> · <a href="https://arxiv.org/html/2612.11484v1#S5">§5：三阶段 Mid-training</a></p>
+
+<h3 id="m4-msynth" data-anchor="m4-msynth">MSynth 与 Mill：标准化 Harbor 任务合成<a class="heading-link" href="#m4-msynth" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>为持续供给可验证的长程任务，报告构建了端到端合成系统 <strong>MSynth</strong>，跨 Coding、Cowork、Computer Use 与 Cybersecurity 统一封装为 Harbor 格式的 <code>(Query, World, Verifier)</code> 三元组。上游由两条路径组成：<strong>Standard Pipeline</strong> 从真实场景持续挖掘并构建可执行沙盒；三条 <strong>Targeted Pipelines</strong> 分别面向薄弱能力类别、脱敏线上失败模式与内部授权工作区快照定向补题，形成数据—模型反馈闭环。</p>
+<p>所有候选任务在进入 RL 训练池前均须经过统一精修闭环 <strong>Mill</strong>：由上下文隔离的 <code>Author → Solver → Reviewer</code> 迭代运转，在保持题面（<code>instruction.md</code>）与基础镜像（<code>environment/</code>）不变的前提下持续修订 verifier，系统性压低两类噪声——假阴性（歧义题面、脆弱断言或环境抖动误杀正确解）与假阳性（弱测试或 reward hacking 放过错误解）。</p>
+<figure class="chart">
+<a href="https://arxiv.org/html/2612.11484v1#S6.F14"><img loading="lazy" src="https://arxiv.org/html/2612.11484v1/msynth-overview.png" alt="MiniMax-M4 论文 Fig. 14，MSynth 多领域 Harbor 任务合成与 Mill 精修闭环架构"></a>
+<figcaption>MiniMax-M4 原文 Fig. 14。MSynth 将四个 agent 域统一为 Harbor 三元组，通过 Standard + 三条 Targeted 路径出题，并经由上下文隔离的 Mill 闭环压低 FN/FP。</figcaption>
+</figure>
+<p class="refs"><a href="https://arxiv.org/html/2612.11484v1#S6.SS1">§6.1 与 Fig. 14–15：MSynth 与 Mill 流程</a></p>
+
+<h3 id="m4-rl-mopd" data-anchor="m4-rl-mopd">28 域专家 RL、Effort 控制与 MOPD<a class="heading-link" href="#m4-rl-mopd" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>报告未将高度异构的任务直接塞入单一策略混训，而是拆分出 28 个领域专家并行训练，涵盖软件工程、终端与通用代理、桌面操作、视觉设计、科学、网络安全、金融与芯片/法律等专业领域：</p>
+<div class="scroll"><table class="num"><thead><tr><th>领域</th><th>专家数</th><th>代表任务族</th></tr></thead><tbody>
+<tr><td>Coding</td><td>9</td><td>Issue 修复、仓库生成、代码迁移、ML 与 GPU/CUDA kernel 优化、底层性能工程与行为对齐</td></tr>
+<tr><td>Terminal Use &amp; Agent</td><td>6</td><td>复杂 Shell/Linux 运维、企业工作流自动化、专业知识交付、Deep Research 与商业仿真</td></tr>
+<tr><td>Computer Use</td><td>4</td><td>GUI grounding、Linux/macOS/Windows 虚拟桌面通用与专业软件操作</td></tr>
+<tr><td>Design &amp; Artifacts / Science / Finance</td><td>各 2（共 6）</td><td>3D 与 code-to-video / SVG / Web；数学与跨学科科学；投研、估值、税务合规与风控建模</td></tr>
+<tr><td>Cybersecurity / 其他专业域</td><td>1 + 2（共 3）</td><td>代码审计、漏洞修复、逆向与密码分析；法律咨询与模拟/数字电路工程</td></tr>
+</tbody></table></div>
+<p><strong>CISPO 与联合效率惩罚。</strong> 领域 RL 采用 <strong>CISPO</strong>（Clipped Importance Sampling Policy Optimization），按全组总 token 数等权归一化，对重要性权重施加单侧上界裁剪并 <code>stop_gradient</code>，防止高偏差 token 主导更新。为在同一模型中暴露 <code>low / medium / high / xhigh / max</code> 五档 reasoning effort，报告在按 effort 指数衰减的推理 token 惩罚之外，额外加入<strong>轮次（turn）惩罚</strong>：作者指出仅压推理长度会诱使模型缩短单步思考却靠反复工具调用与返工补救，联合惩罚 <code>(ℓ/L_norm + γ·n/N_norm)</code> 可同步约束思考 token 与交互轮次。跨 harness 训练则混合多个外部命令行/桌面 harness 轨迹以降低单一交互协议依赖。</p>
+<p><strong>MOPD 合并。</strong> 合并阶段让学生在线采样轨迹，按域路由至对应冻结专家，在相同交互上下文上计算专家—学生对数概率差 <code>Δ_t = log π_E(y_t|x,y_&lt;t) − log π_roll(y_t|x,y_&lt;t)</code>，经非对称裁剪后直接作为 token 级 advantage 代入 CISPO 目标，无需组内归一化，并配合分阶段上下文扩展（staged horizon expansion）与动态路由配比完成整合。</p>
+<p class="refs"><a href="https://arxiv.org/html/2612.11484v1#S6.SS2">§6.2：28 域专家、CISPO 与 Effort 控制</a> · <a href="https://arxiv.org/html/2612.11484v1#S6.SS3">§6.3：MOPD 合并与稳定性</a></p>
+
+<h3 id="m4-forge" data-anchor="m4-forge">Forge 与 AFlow：训推协同与零侵入 Gateway<a class="heading-link" href="#m4-forge" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><strong>Forge 共卡动态调度。</strong> Rollout 与 Trainer 共卡部署在同一加速池上，推理侧采用 <strong>Encode–Prefill–Decode（EPD）分离</strong>并支持 Prefill 与 Decode 节点的在线原位热切换。每轮权重更新使旧 KV 失效后，全池先切入 Prefill 吸收 reprefill 峰值，再依据预测负载动态调整 P/D 比例，并将预测的长尾轨迹提前路由至低延迟小批量解码层 <strong>Fast MegaEngine</strong>。一旦凑齐训练 batch，主节点池切换为 Trainer，剩余长尾在 Fast MegaEngine 上以<strong>半异步（semi-async）</strong>方式与训练和权重广播重叠完成；MOPD 期间，独立 Expert Nodes 与 rollout 并行完成已完结轨迹的专家打分。</p>
+<p><strong>Tree-MSA 前缀共享树训练。</strong> 长程轨迹因 context compaction、历史改写或 sub-agent 调用会产生大量共享长前缀的分支调用。<strong>Tree-MSA</strong> 沿 MSA2 KV-block 边界将同轨迹多次调用合并为前缀树，前向与反向仅计算一次公共前缀并在树注意力掩码下保持与独立序列训练严格等价的梯度，配合主路径优先（main-path-first）定容 packing 抑制跨行前缀重复。</p>
+<p><strong>AFlow 零侵入执行层。</strong> 与本笔记 <a href="#uni">Uni-Agent 与 Gateway</a> 的解耦思路一致，AFlow 通过兼容 OpenAI / Anthropic 协议的 <strong>Inference Gateway</strong> 挂载任意黑盒 harness，零修改即可绑定训练 token、behavior logprob 与轨迹元数据；Gateway 还会将同一 rollout 发出的异构请求自动分类为<strong>主对话轮次、context compaction 与辅助调用</strong>，以在策略梯度更新中选择性打 mask，并由数据面统一裁决终止与截断。</p>
+<p class="refs"><a href="https://arxiv.org/html/2612.11484v1#S6.SS4">§6.4 与 Fig. 20–25：Forge 调度、Tree-MSA 与 AFlow</a></p>
+
+<h3 id="m4-eval" data-anchor="m4-eval">评测结果与口径<a class="heading-link" href="#m4-eval" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>主表在 <strong>Max reasoning effort</strong>、默认采样 <code>temperature=1.0</code>、<code>top_p=0.95</code> 口径下报告。代表成绩：<strong>Agentic Coding</strong> 方向 Terminal Bench 4.1 <code>56.6</code>、FrontierCode-AA 2.0 <code>33.0</code>、SWE-Marathon v1.2 <code>44.0</code>、Frontier SWE-v2 <code>38.8</code>、Vibe Code Bench v1.1.1 <code>76.4</code>；<strong>General Agent 与垂直领域</strong> 方向 OSWorld v2.1 <code>80.0</code>、Vals Index v2.2 <code>61.7</code>、Agent Arena <code>1,194.0</code>、Finance Agent v2 <code>66.7</code>、Frontier Finance <code>64.1</code>、Analog Design Bench <code>88.7</code>。五档 effort（<code>low → max</code>）在 Code++、OSWorld v2.1 与 Frontier Finance 上均呈单调增益，分别以 <code>1.5×</code>、<code>1.9×</code>、<code>5.7×</code> 的输出 token 换取 <code>+18.3</code>、<code>+10.6</code> 与 <code>+7.4</code> 分提升。</p>
+<p class="refs"><a href="https://arxiv.org/html/2612.11484v1#S6.SS5">§6.5 与 Fig. 28：标准基准与 Effort 扩展曲线</a></p>
+
+</section>
+
 <section class="chapter" id="compare">
 
 <h2 data-anchor="compare">后训练路线对照<a class="heading-link" href="#compare" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">四份报告都通过多轮轨迹学习 agent 行为。各自的训练顺序取决于 RL 要覆盖哪些领域，以及不同领域的能力如何合并进同一个 checkpoint。</p>
+<p class="lead">五份报告都通过多轮轨迹学习 agent 行为。各自的训练顺序取决于 RL 要覆盖哪些领域，以及不同领域的能力如何合并进同一个 checkpoint。</p>
 <div class="scroll"><table><thead><tr><th>报告</th><th>主要学习与融合顺序</th><th>Reward 与训练单位</th><th>报告中的实验</th></tr></thead><tbody>
 <tr><td>K2-Horizon</td><td>五域专家 RL → ISO-RAM 参数合并 → 旗舰 SFT。</td><td>终局 verifier。轨迹等权的序列 mean。逐 token 截断 IS。</td><td>Knowledge Work 专家 pass@1/32。Terminal 2.1 跨 mid-training、合并与 SFT 的行为分析。</td></tr>
 <tr><td>MiMo-V2.6</td><td>短 SFT → 多域大 batch MixRL → MOPD²。</td><td>同组 verifier 与质量 grader。GRS 改 reward，GAR 分配序列 advantage。prompt mean。</td><td>四个训练 mini-harness 与三个 held-out harness 曲线。可训练 router 和冻结 router 对照。</td></tr>
 <tr><td>Kimi K3</td><td>SFT → 3 域 × 3 effort 的 RL 专家 → MOPD。</td><td>按任务类型验收。部分开放任务以同组比较打分。每题预算和 effort 标签。</td><td>不同 reasoning effort 的任务和成本评估，长程 partial rollout。</td></tr>
 <tr><td>IQuest-Q1</td><td>两阶段 SFT → 多 harness 领域 RL → 四教师 MOPD 与参数残差合并。</td><td>组内固定 harness/evaluator。verifier 与可测的 progress。蒸馏覆盖模型实际生成的动作。</td><td>工具 schema 错误的轨迹回查。不同版本 Terminal 的分数差距。</td></tr>
+<tr><td>MiniMax-M4</td><td>三阶段 mid-training（含轨迹 SFT）→ 28 域专家并行 RL（CISPO / FP4）→ 28 教师 MOPD。</td><td>MSynth Harbor 三元组与 Mill 精修 verifier；五档 effort 联合 token + 轮次惩罚；MOPD 裁剪对数概率差。</td><td>Forge 共卡 EPD 热切、Tree-MSA 前缀树训练、AFlow 零侵入 Gateway 与五档 effort 扩展曲线。</td></tr>
 </tbody></table></div>
 <p>组内共用 harness 或随机配置有助于把 reward 方差解释为策略行为差异。使用多 harness 时，可跨组随机、固定组内环境协议，再在独立 harness 上留出测试。跨报告比较时，初始化模型、任务集、采样预算、harness 和 verifier 都会影响结果。所列实验主要用于理解各报告自己的设计。</p>
 
@@ -1707,7 +1758,7 @@ python3 -B pipeline.py generate \
 <p class="refs"><a href="https://github.com/ifm-ai/file-manipulation-pipeline">IFM 参考实现</a></p>
 
 <h3 id="project-interview" data-anchor="project-interview">复习问题<a class="heading-link" href="#project-interview" aria-label="小节链接" title="小节链接">¶</a></h3>
-<details><summary>1. 用一分钟比较四份报告的 Agent 后训练</summary><p>MiMo 把多域同时放进大规模 GRPO，GRS/GAR 强化组内信号，之后用 MOPD² 扩能力。K2-Horizon 各域先训专家，ISO-RAM 在权重上融合，最后 SFT 做能力和 harness 对齐。Kimi K3 在领域之外还沿 effort 轴训练九个专家，通过 token 级 MOPD 合为一个模型。IQuest-Q1 先两段 SFT，再做多 harness 领域 RL，四教师蒸馏叠加参数残差合并。</p></details>
+<details><summary>1. 用一分钟比较五份报告的 Agent 后训练</summary><p>MiMo 把多域同时放进大规模 GRPO，GRS/GAR 强化组内信号，之后用 MOPD² 扩能力。K2-Horizon 各域先训专家，ISO-RAM 在权重上融合，最后 SFT 做能力和 harness 对齐。Kimi K3 在领域之外还沿 effort 轴训练九个专家，通过 token 级 MOPD 合为一个模型。IQuest-Q1 先两段 SFT，再做多 harness 领域 RL，四教师蒸馏叠加参数残差合并。MiniMax-M4 用 MSynth + Mill 规模化产出 Harbor 任务，以 CISPO + FP4 并行训出 28 个领域专家（带五档 effort 的 token + 轮次联合惩罚），再通过 MOPD 合并，系统侧靠 Forge 动态 P/D 热切、Tree-MSA 与 AFlow Gateway 支撑。</p></details>
 <details><summary>2. 验证器只有 0/1，它够不够</summary><p>足以在明确可验的目标上做 outcome RL。每组全对或全错时，中心化 reward 没有区分。可加入实现质量、阶段性可验证进度或动态采样，但要测 reward 是否仍分得开真解、表面解和有效的另一种实现。MiMo 的 GRS 改 reward，GAR 调 mixed-outcome 组内通过者的优势。另外记录裁判一致性与独立测试。</p></details>
 <details><summary>3. 为什么恢复 rollout 要保留行为 logprob</summary><p>一条交互跨版本 v 和 v+1，行为概率取决于当时的权重、输入 token 和采样分布。累积环境状态保持，模型后缀续采。把新模型的概率覆盖前半段会错误估计 IS。训练侧可以另重算 π_old 或当前策略概率，让不同变量各司其职。</p></details>
 <details><summary>4. 为什么一个 Chat Completions proxy 就能帮对接 RL</summary><p>对 CLI，它暴露原协议。对引擎，它把有效前缀和新增上下文换成 token 调用，相应保留生成 IDs、概率、版本与角色 mask。Gateway 把这个训练表示传给 veRL，而 harness 继续负责工具循环。若 API 只提供最终文本，采样现场的 logprob 与原始 token 条件无法靠事后拼文本保证重建。</p></details>
