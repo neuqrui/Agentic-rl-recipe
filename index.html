@@ -615,36 +615,36 @@ fi</code></pre>
 
 <div class="kpi-grid">
   <div class="kpi-card">
-    <div class="kpi-label">算力与基础模型</div>
-    <div class="kpi-value">4×H200 · 27B → 4B</div>
-    <div class="kpi-sub">本地 <code>Qwen3.8-27B</code> 负责合成、采样与评判，目标模型为 <code>Qwen3.5-4B / 9B</code></div>
+    <div class="kpi-label">算力预算</div>
+    <div class="kpi-value">4×H200</div>
+    <div class="kpi-sub">全流程预估约 350–400 GPU hours；教师与评判采用 <code>Qwen3.8-27B</code>，目标模型 <code>Qwen3.5-4B / 9B</code></div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">环境与任务规模</div>
-    <div class="kpi-value">398 道 RL 任务</div>
-    <div class="kpi-sub">2,695 源包 → 469 Office + 833 MCP → 经审计筛选为 191 MCP + 207 Office</div>
+    <div class="kpi-label">数据与任务规模</div>
+    <div class="kpi-value">4,072 文档 → 2,695 组包</div>
+    <div class="kpi-sub">合成 1,302 道 Harbor 任务；SFT 472 条轨迹，RL 398 道任务（191 MCP + 207 Office）</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">多轮 SFT（v3）</div>
+    <div class="kpi-label">多轮 SFT</div>
     <div class="kpi-value">472 轨迹 · 85M tok</div>
     <div class="kpi-sub">4B <code>OfficeQA-Pro</code> 24.06% → 30.08%，<code>AutomationBench</code> 0.50% → 4.67%</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">单域异步 Hybrid RL</div>
-    <div class="kpi-value">OQA 33.08%</div>
-    <div class="kpi-sub">4B Step 50 超过 <code>9B SFT v2</code> (30.83%)；留出集 <code>eval_mcp_23</code> 达 0.774 (Step 70)</div>
+    <div class="kpi-label">异步 Harness RL</div>
+    <div class="kpi-value">verl V1 + Uni-Agent</div>
+    <div class="kpi-sub"><code>full async</code> · <code>partial rollout</code> · <code>colocate</code> · <code>harness</code> · <code>gateway</code></div>
   </div>
 </div>
 
 <h3 id="overview-arch" data-anchor="overview-arch">端到端流程与硬件配置<a class="heading-link" href="#overview-arch" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>整套流程以 <strong>Harbor 任务包</strong>为环境契约、以 <strong>OpenCode</strong> 为执行 harness、以 <strong>Uni-Agent Gateway + veRL V1</strong> 为训练底座。数据合成、离线轨迹采样、多轮 SFT 与在线异步 RL 共用同一套容器镜像与验证器协议，减少跨阶段的工具格式适配开销。</p>
+<p>整套流程以 <a href="https://github.com/harbor-framework/harbor">Harbor</a> 任务包为环境契约、以 <a href="https://github.com/anomalyco/opencode">OpenCode</a> 为执行 harness、以 <a href="https://github.com/verl-project/uni-agent">Uni-Agent</a> Gateway 与 <a href="https://github.com/volcengine/verl">verl</a> V1 为训练底座。数据合成、离线轨迹采样、多轮 SFT 与在线异步 RL 共用同一套 Docker 镜像与 verifier。</p>
 
 <figure class="diagram-card">
   <div class="diagram-head">
-    <span class="diagram-title">图 P1 · 4×H200 长程 Agent 后训练全流程架构</span>
+    <span class="diagram-title">图 P1 · Agent 后训练 pipeline</span>
     <span class="badge badge-done">端到端闭环</span>
   </div>
-  <svg viewBox="0 0 880 312" role="img" aria-label="4张H200长程Agent后训练全流程架构图">
+  <svg viewBox="0 0 880 294" role="img" aria-label="Agent 后训练 pipeline 流程图">
   <defs>
     <marker id="arr-ov" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--link)"/>
@@ -657,18 +657,18 @@ fi</code></pre>
   <!-- Top Resource Ribbon -->
   <rect x="10" y="10" width="860" height="34" rx="8" fill="var(--accent-soft)" stroke="var(--accent-border)" stroke-width="1.1"/>
   <text x="24" y="31" font-family="var(--mono)" font-size="10.8" font-weight="700" fill="var(--link)">PIPELINE CONFIGURATION</text>
-  <text x="206" y="31" font-family="var(--text)" font-size="11" fill="var(--ink)">训练资源：4×H200 · 教师与 Rubric 评判：本地 Qwen3.8-27B · 目标模型：Qwen3.5-4B / 9B</text>
+  <text x="206" y="31" font-family="var(--text)" font-size="11" fill="var(--ink)">训练资源：4×H200 · 教师与 Rubric 评判：Qwen3.8-27B · 目标模型：Qwen3.5-4B / 9B</text>
 
   <!-- Stage 1 -->
   <rect x="10" y="58" width="194" height="156" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.3"/>
   <rect x="20" y="68" width="66" height="18" rx="9" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
   <text x="53" y="80.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">STAGE 01</text>
   <text x="20" y="106" font-family="var(--text)" font-size="13" font-weight="700" fill="var(--heading)">数据与环境构建</text>
-  <text x="20" y="126" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 公开文档爬取 → 2,695 源包</text>
-  <text x="20" y="144" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• Office 469 题 (文件沙盒)</text>
-  <text x="20" y="162" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• MCP 25 环境 / 833 题</text>
-  <text x="20" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ok-fg)" font-weight="600">• 审计修复与 Rubric 补全</text>
-  <text x="20" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--muted)">输出：398 道 Harbor RL 任务</text>
+  <text x="20" y="126" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 4,072 份文档 → 2,695 组包</text>
+  <text x="20" y="144" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• Office 469 题 (文件沙盒)</text>
+  <text x="20" y="162" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• MCP 25 环境 / 833 题</text>
+  <text x="20" y="180" font-family="var(--text)" font-size="10.5" fill="var(--ok-fg)" font-weight="600">• 多 Agent 合成与审计</text>
+  <text x="20" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--muted)">输出：1,302 道 Harbor 任务</text>
 
   <line x1="204" y1="136" x2="226" y2="136" stroke="var(--link)" stroke-width="1.7" marker-end="url(#arr-ov)"/>
 
@@ -677,10 +677,10 @@ fi</code></pre>
   <rect x="240" y="68" width="66" height="18" rx="9" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
   <text x="273" y="80.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">STAGE 02</text>
   <text x="240" y="106" font-family="var(--text)" font-size="13" font-weight="700" fill="var(--heading)">轨迹采样与多轮 SFT</text>
-  <text x="240" y="126" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 27B OpenCode 离线采样</text>
-  <text x="240" y="144" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 筛选 completed 且 ≥0.75/0.8</text>
-  <text x="240" y="162" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• v1(114)→v2(207)→v3(472)</text>
-  <text x="240" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ok-fg)" font-weight="600">• Uni-Agent 96K 多轮训练</text>
+  <text x="240" y="126" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• 27B OpenCode 离线采样</text>
+  <text x="240" y="144" font-family="var(--text)" font-size="10.0" fill="var(--ink)">• 筛选 completed, reward ≥ 0.75</text>
+  <text x="240" y="162" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• 472 条 SFT 轨迹</text>
+  <text x="240" y="180" font-family="var(--text)" font-size="10.5" fill="var(--ok-fg)" font-weight="600">• Uni-Agent 96K 多轮训练</text>
   <text x="240" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--muted)">2×H200 · 0.085B tokens</text>
 
   <line x1="424" y1="136" x2="446" y2="136" stroke="var(--link)" stroke-width="1.7" marker-end="url(#arr-ov)"/>
@@ -690,11 +690,11 @@ fi</code></pre>
   <rect x="460" y="68" width="66" height="18" rx="9" fill="var(--paper)" stroke="var(--accent-border)"/>
   <text x="493" y="80.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">STAGE 03</text>
   <text x="460" y="106" font-family="var(--text)" font-size="13" font-weight="700" fill="var(--heading)">异步 Harness RL</text>
-  <text x="460" y="126" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• veRL V1 colocate_async</text>
-  <text x="460" y="144" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• Gateway TITO 概率对齐</text>
-  <text x="460" y="162" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• Hybrid Verify(0.8)+Rubric(0.2)</text>
-  <text x="460" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ok-fg)" font-weight="600">• 40K / 4K 长度预算约束</text>
-  <text x="460" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--link)">4×H200 FSDP2 + vLLM · 74 steps</text>
+  <text x="460" y="126" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• verl V1 colocate_async</text>
+  <text x="460" y="144" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• Gateway TITO 概率对齐</text>
+  <text x="460" y="162" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• Rule (0.8) + Rubric (0.2)</text>
+  <text x="460" y="180" font-family="var(--text)" font-size="10.5" fill="var(--ok-fg)" font-weight="600">• 96K / 8192 长度预算</text>
+  <text x="460" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--link)">4×H200 FSDP2 + vLLM</text>
 
   <line x1="656" y1="136" x2="678" y2="136" stroke="var(--ok-fg)" stroke-width="1.7" marker-end="url(#arr-ov-ok)"/>
 
@@ -703,35 +703,32 @@ fi</code></pre>
   <rect x="692" y="68" width="66" height="18" rx="9" fill="var(--paper)" stroke="var(--ok-border)"/>
   <text x="725" y="80.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--ok-fg)">STAGE 04</text>
   <text x="692" y="106" font-family="var(--text)" font-size="13" font-weight="700" fill="var(--ok-fg)">基准评测</text>
-  <text x="692" y="126" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• OfficeQA-Pro (133 题)</text>
-  <text x="692" y="144" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• AutomationBench (600 题)</text>
-  <text x="692" y="162" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• eval_mcp_23_repaired</text>
-  <text x="692" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• eval_mcp_30</text>
-  <text x="692" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--ok-fg)" font-weight="700">4B OQA: 24.1→30.1→33.1%</text>
+  <text x="692" y="128" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• OfficeQA-Pro (133 题)</text>
+  <text x="692" y="148" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• AutomationBench (600 题)</text>
+  <text x="692" y="168" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• Terminal-Bench</text>
+  <text x="692" y="188" font-family="var(--text)" font-size="10.5" fill="var(--ink)">• SWE-bench Verified</text>
 
   <!-- Bottom Extensibility Bar -->
-  <rect x="10" y="230" width="860" height="70" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="5 3"/>
-  <text x="24" y="252" font-family="var(--text)" font-size="11.5" font-weight="700" fill="var(--heading)">统一环境与训练接口（替换环境插件与验证器即可迁移至 Code / Work / Cyber 等领域）</text>
-  <text x="24" y="272" font-family="var(--mono)" font-size="9.4" fill="var(--link)">Harbor Task (task.toml + verify.py + rubric.json)  ⇄  OpenCode Harness  ⇄  Uni-Agent Gateway (TITO)  ⇄  veRL V1 Async GRPO</text>
-  <text x="24" y="290" font-family="var(--text)" font-size="10.2" fill="var(--muted)">当前已完成单域办公 / MCP 任务闭环，后续直接扩展至 398 道混合任务（191 MCP + 207 Office）DAPO RL。</text>
+  <rect x="10" y="230" width="860" height="54" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <text x="24" y="252" font-family="var(--text)" font-size="11.5" font-weight="700" fill="var(--heading)">统一环境与训练接口（替换环境与 verifier 即可迁移至 Code / Work / Cyber 等领域）</text>
+  <text x="24" y="272" font-family="var(--mono)" font-size="9.4" fill="var(--link)">Harbor Task (task.toml + verify.py + rubric.json)  ⇄  OpenCode Harness  ⇄  Uni-Agent Gateway (TITO)  ⇄  verl V1 Async GRPO</text>
 </svg>
-  <figcaption>图 P1：四个阶段的数据流转与组件衔接。核心训练在 4 张 H200 上完成，另以单张 H200 部署本地 <code>Qwen3.8-27B</code>（BF16）承担教师采样与轻量 Rubric 评判；纯 4 卡环境下亦可按阶段分时复用。</figcaption>
 </figure>
 
 <p>各阶段在 4–5 张 H200 上的实际配置与规模汇总如下：</p>
 <div class="scroll"><table class="num">
-<thead><tr><th>阶段</th><th>GPU 配置</th><th>核心软件栈</th><th>输入与输出规模</th><th>主要系统约束</th></tr></thead>
+<thead><tr><th>阶段</th><th>GPU 配置</th><th>核心软件栈</th><th>输入与输出规模</th><th>显存峰值 / 系统约束</th></tr></thead>
 <tbody>
-<tr><td>1. 原始材料爬取与筛选</td><td>CPU + 1–4×H200</td><td><code>seed-pilot</code> · <code>seed-screen</code> · 27B</td><td>公开网站文档 → 2,695 个已审源包（4,072 份去重附件）</td><td>保留出版物附件关联，按格式与领域均衡抽样</td></tr>
-<tr><td>2. 双路线合成与审计</td><td>4×H200 (TP=1×4)</td><td><code>office-synth:1</code> · <code>office-mcp-synth:1</code></td><td>469 Office + 25 MCP 环境 / 833 题 → 审计产出 398 道 RL 任务</td><td><code>EndpointPool</code> 动态负载均衡、容器断外网与初始态零分校验</td></tr>
-<tr><td>3. 多轮 SFT</td><td>2×H200</td><td>Uni-Agent · veRL FSDP2 (<code>MAX_LEN=96K</code>)</td><td>v1(114) → v2(207) → v3(472 轨迹 / 0.085B tokens)</td><td>4B 峰值显存 75.0 GB，9B 峰值 124.9 GB；推理配 <code>qwen3_safe</code> parser</td></tr>
-<tr><td>4. 在线异步 Hybrid RL</td><td>4×H200 (+1 卡 27B Judge)</td><td>Uni-Agent Gateway (TITO) · veRL V1 <code>colocate_async</code></td><td>191 道审计 MCP 任务，<code>4×8=32</code> rollouts/step，训练至 Step 74</td><td>单 checkpoint 约 60 GB，需配置 <code>max_actor_ckpt_to_keep</code> 控制磁盘占用</td></tr>
-<tr><td>5. 基准评测</td><td>1–4×H200 并行</td><td>ToolSpace · OpenCode · vLLM</td><td>OfficeQA-Pro (133)、AutomationBench (600)、MCP 留出集 (23 / 30)</td><td>统一 <code>qwen3_safe</code>、<code>temperature=0.7</code>、<code>32K</code> 输出上限与全分母统计</td></tr>
+<tr><td>1. 原始材料爬取与筛选</td><td>CPU + 1–4×H200</td><td><code>seed-pilot</code> · <code>seed-screen</code> · 27B</td><td>公开网站 4,072 份文档 → 2,695 个已审组包</td><td>保留出版物附件关联，按格式与领域均衡抽样</td></tr>
+<tr><td>2. 双路线合成与审计</td><td>4×H200 (TP=1×4)</td><td>Docker 沙盒（<code>office-synth:1</code> / <code>office-mcp-synth:1</code>）</td><td>469 Office + 25 MCP 环境 / 833 题（共 1,302 道 Harbor 任务）</td><td><code>EndpointPool</code> 动态负载均衡、容器断外网与初始态零分校验</td></tr>
+<tr><td>3. 多轮 SFT</td><td>2×H200</td><td>Uni-Agent · verl FSDP2 (<code>MAX_LEN=96K</code>)</td><td>472 条 SFT 轨迹 / 0.085B tokens</td><td>4B 峰值显存 75.0 GB，9B 峰值显存 124.9 GB</td></tr>
+<tr><td>4. 异步 Harness RL</td><td>4×H200 (+1 卡 27B Judge)</td><td>Uni-Agent Gateway (TITO) · verl V1 <code>colocate_async</code></td><td>398 道任务（191 MCP + 207 Office），<code>8×8=64</code> rollouts/step</td><td>4B 峰值显存 36–120 GB（随上下文长度变化）</td></tr>
+<tr><td>5. 基准评测</td><td>4×H200 并行</td><td>Docker · OpenCode · vLLM</td><td>OfficeQA-Pro、AutomationBench、Terminal-Bench、SWE-bench Verified</td><td>按模型规模与并发灵活配置，4B 单卡推理峰值显存 &lt; 40 GB</td></tr>
 </tbody>
 </table></div>
 
-<h3 id="overview-transfer" data-anchor="overview-transfer">跨领域迁移接口<a class="heading-link" href="#overview-transfer" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>本章实践以办公文档（Office）与业务工具交互（MCP）作为验证领域，但训练与评测框架本身与领域解耦。迁移至仓库级代码修复（Code）、安全响应（Cyber）或运维排障（Ops）时，<strong>只需替换两处领域组件</strong>：一是在 <code>env_registry/</code> 注册新环境插件（实现 <code>inspect_schema</code>、<code>validate_and_digest</code>、<code>build_mcp_server_spec</code>）或提供对应任务 Docker 镜像；二是为每道任务提供满足「初始状态得分 <code>0.0</code>、参考解得分 <code>1.0</code>」的 <code>tests/verify.py</code>（及可选 <code>tests/rubric.json</code>）。上游的 OpenCode harness、轨迹导出、<code>prepare_sft_data.py</code>、Uni-Agent Gateway TITO 代理以及 veRL V1 异步训练管线均可直接复用。</p>
+<h3 id="overview-transfer" data-anchor="overview-transfer">新增领域<a class="heading-link" href="#overview-transfer" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>本章实践以办公文档（Work）与业务工具交互为例，但训练框架本身与具体领域解耦。若需新增代码修复（Code）或网络安全（Cyber）等领域，仅需完成两步：第一，合成对应领域的交互环境并转换为标准 <a href="https://github.com/harbor-framework/harbor">Harbor</a> 任务格式；第二，编写一个对接训练框架的 Python 接口文件（如 <code>mcp_grpo.py</code>），负责启动任务 Docker 容器、驱动 <a href="https://github.com/anomalyco/opencode">OpenCode</a> 执行并收集 verifier 返回的 reward。其余的 <a href="https://github.com/verl-project/uni-agent">Uni-Agent</a> Gateway 与 <a href="https://github.com/volcengine/verl">verl</a> 异步训练管线均可直接复用。</p>
 </section>
 
 <section class="chapter" id="practice-synthesis">
@@ -1071,7 +1068,7 @@ fi</code></pre>
 
 <section class="chapter" id="practice-sft">
 <h2 data-anchor="practice-sft">第三节：SFT<a class="heading-link" href="#practice-sft" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">SFT 阶段采用本地 <code>Qwen3.8-27B</code> 配合 <strong>OpenCode harness</strong> 对合成的 Office 与 MCP 任务进行离线采样，筛选状态为 <code>completed</code> 且验证得分达到阈值（v1 采用 <code>reward &gt;= 0.75</code>，v2/v3 收紧至 <code>&gt;= 0.80</code>）的轨迹，经 <code>prepare_sft_data.py</code> 转换为 veRL 多轮 Parquet 格式，在 Uni-Agent 中对 <code>Qwen3.5-4B</code> 与 <code>Qwen3.5-9B</code> 进行多轮思考与工具调用微调。</p>
+<p class="lead">SFT 阶段采用本地 <code>Qwen3.8-27B</code> 配合 <strong>OpenCode harness</strong> 对合成的 Office 与 MCP 任务进行离线采样，筛选状态为 <code>completed</code> 且验证得分达到阈值（v1 采用 <code>reward &gt;= 0.75</code>，v2/v3 收紧至 <code>&gt;= 0.80</code>）的轨迹，经 <code>prepare_sft_data.py</code> 转换为 verl 多轮 Parquet 格式，在 Uni-Agent 中对 <code>Qwen3.5-4B</code> 与 <code>Qwen3.5-9B</code> 进行多轮思考与工具调用微调。</p>
 
 <h3 id="sft-data" data-anchor="sft-data">3.1 轨迹筛选与数据分布<a class="heading-link" href="#sft-data" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>轨迹筛选与格式转换保持解耦：<code>infer.py</code> 采样并从 <code>opencode.db</code> 导出自包含 <code>trajectories.jsonl</code>，随后按完成状态与得分阈值过滤，再由 <code>prepare_sft_data.py</code> 生成训练 Parquet。数据历经三版迭代，从纯 Office 扩展至 Office + MCP 混合集，并将教师采样配置固定为 <code>reasoning_effort=medium</code> 以控制无效推理长度：</p>
@@ -1237,7 +1234,7 @@ fi</code></pre>
 
 <section class="chapter" id="practice-rl">
 <h2 data-anchor="practice-rl">第四节：RL<a class="heading-link" href="#practice-rl" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">本节介绍<strong>单领域 RL（办公 / MCP 业务任务）</strong>的训练配置、稳定性技巧与评测结果。实验以 <code>Qwen3.5-4B SFT v3</code>（<code>global_step_177</code>）为初始策略，在 <strong>4×H200</strong> 上基于 <strong>Uni-Agent Gateway + veRL V1 <code>colocate_async</code> + OpenCode Harness</strong> 对 191 道审计 MCP 任务运行在线 Hybrid GRPO（SwanLab Run <a href="https://swanlab.cn/@67r/uni-agent-mcp-grpo/runs/tj1foggo"><code>tj1foggo</code></a>，74 steps），另以单卡本地 <code>Qwen3.8-27B</code> 执行轻量 Rubric 评判。</p>
+<p class="lead">本节介绍<strong>单领域 RL（办公 / MCP 业务任务）</strong>的训练配置、稳定性技巧与评测结果。实验以 <code>Qwen3.5-4B SFT v3</code>（<code>global_step_177</code>）为初始策略，在 <strong>4×H200</strong> 上基于 <strong>Uni-Agent Gateway + verl V1 <code>colocate_async</code> + OpenCode Harness</strong> 对 191 道审计 MCP 任务运行在线 Hybrid GRPO（SwanLab Run <a href="https://swanlab.cn/@67r/uni-agent-mcp-grpo/runs/tj1foggo"><code>tj1foggo</code></a>，74 steps），另以单卡本地 <code>Qwen3.8-27B</code> 执行轻量 Rubric 评判。</p>
 
 <h3 id="rl-setup" data-anchor="rl-setup">4.1 训练配置与关键技巧<a class="heading-link" href="#rl-setup" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>多轮 Agent RL 的主要稳定性风险集中在采样吞吐瓶颈、训推概率偏移、策略熵塌陷与响应长度发散。经多轮对照实验，4 卡配置收敛至以下五项核心设置：</p>
@@ -1246,7 +1243,7 @@ fi</code></pre>
 <thead><tr><th>模块</th><th>关键配置（<code>launch_mcp191_hybrid_grpo.sh</code> / <code>train_grpo.sh</code>）</th><th>设计目的</th></tr></thead>
 <tbody>
 <tr><td>异步共卡调度</td><td><code>trainer.use_v1=True</code> · <code>trainer_mode=colocate_async</code> · <code>num_warmup_batches=1</code> · <code>transfer_queue.enable=True</code> · FSDP2 <code>param/optimizer_offload=True</code> · vLLM <code>gpu_mem_util=0.32</code> · NCCL 权重同步</td><td>4×H200 共卡运行训练与推理，重叠环境 I/O 等待与批量生成，维持 16 并发容器采样。</td></tr>
-<tr><td>TITO 与 Staleness 控制</td><td>Uni-Agent Gateway 代理 OpenCode，保留采样 token IDs 与 <code>calculate_log_probs=True</code>；veRL V1 <code>max_off_policy_threshold=8</code></td><td>实测 <code>rollout_corr/kl = 0.00029–0.00064</code>、<code>pearson = 0.9994</code>（消除训推模板偏移）；自动驱逐 3 组 staleness=9–10 的过时样本。</td></tr>
+<tr><td>TITO 与 Staleness 控制</td><td>Uni-Agent Gateway 代理 OpenCode，保留采样 token IDs 与 <code>calculate_log_probs=True</code>；verl V1 <code>max_off_policy_threshold=8</code></td><td>实测 <code>rollout_corr/kl = 0.00029–0.00064</code>、<code>pearson = 0.9994</code>（消除训推模板偏移）；自动驱逐 3 组 staleness=9–10 的过时样本。</td></tr>
 <tr><td>Hybrid 混合奖励</td><td><code>0.8 × tests/verify.py</code> 确定性状态断言 + <code>0.2 × rubric_judge.py</code>（本地 27B 评判最小状态 Diff）</td><td>在保持程序断言硬约束的前提下引入连续细粒度信号，弥补纯二元奖励的稀疏性。</td></tr>
 <tr><td>Length-Budget Curriculum</td><td><code>MAX_PROMPT=8192</code> · <code>MAX_RESPONSE=32768</code>（总 40K）· <code>TURN_TOKENS=4096</code></td><td>隐式长度正则：将 Step 1 起始均分由 0.69 压低至 0.15 以拉开组内方差，抑制响应长度发散。</td></tr>
 <tr><td>优化器与损失聚合</td><td><code>adv_estimator=grpo</code> · <code>train_prompts=4 × rollouts=8</code>（32 轨迹/步）· <code>LR=1e-6</code> · <code>use_kl_loss=False</code> · <code>loss_agg_mode=seq-mean-token-mean</code></td><td>避免 <code>lr=1e-5</code> 熵塌陷与 <code>lr=3e-6</code> 长度发散；轨迹内先平均再组内平均，消除长短轨迹梯度权重偏置。</td></tr>
