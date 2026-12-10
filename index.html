@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agentic RL 学习笔记</title>
-<meta name="description" content="长程 Agent RL 的训练方法、Agentic Coding 与 General Agent 评测集、开源训练系统，以及 4×H200 零外部 API 的 Agentic post training 全流程实践。">
+<meta name="description" content="长程 Agent RL 的训练方法、Agentic Coding 与 General Agent 评测集、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="./styles.css?v=4">
 </head>
@@ -59,9 +59,9 @@
       <nav class="toc-links" aria-label="本页目录" data-toc></nav>
     </details>
 <div class="doc-intro" id="top">
-<p class="tagline">Agentic RL 技术报告 · 更新于 2026 年 12 月 8 日</p>
+<p class="tagline">Agentic RL 技术报告 · 更新于 2026 年 12 月 10 日</p>
 <h1>Agentic RL 学习笔记</h1>
-<p class="lead">本文系统梳理长程 Agent RL 的前沿训练方法、Agentic Coding 与 General Agent 评测集、开源异步训练框架，并完整记录一套基于 <strong>4×H200、零外部 API</strong> 跑通的 <strong>Agentic post training 实践</strong>（数据环境构建 → 多轮 SFT → 单域异步 Hybrid RL → 冻结基准评测）。</p>
+<p class="lead">本文系统梳理长程 Agent RL 的前沿训练方法、Agentic Coding 与 General Agent 评测集、开源异步训练系统，并记录一套基于 <strong>4×H200</strong> 跑通的 <strong>Agentic post training 实践</strong>（数据环境构建 → 多轮 SFT → 单域异步 Hybrid RL → 基准评测）。</p>
 </div>
 <section class="chapter" id="sources">
 <h2 data-anchor="sources">来源与阅读顺序<a class="heading-link" href="#sources" aria-label="小节链接" title="小节链接">¶</a></h2>
@@ -611,40 +611,40 @@ fi</code></pre>
 
 <section class="chapter" id="practice-overview">
 <h2 data-anchor="practice-overview">第一节：概述<a class="heading-link" href="#practice-overview" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">我们使用 <strong>4 张 H200</strong> 复现了目前主流长程 Agent 后训练的全流程：<code>agent 数据环境构建 → SFT → multi-domain mix Harness RL → 评测</code>。阅读完本章后，读者会对数据构造与长程 Agent 后训练建立系统、可落地的工程认知，并可按相同接口自行实现不同领域（Code、Work、Cyber 等）的后训练；此外，我们整个 recipe 尽可能不使用外部 API，依赖少量 GPU 资源即可跑通，适合有 4–8 卡的研究生复现～😊。</p>
+<p class="lead">我们使用 <strong>4 张 H200</strong> 复现了目前主流长程 Agent 后训练的全流程：<code>agent 数据环境构建 → SFT → multi-domain mix Harness RL → 评测</code>。阅读完本章会对数据构造与长程 Agent 后训练建立初步认识，并可按相同接口自行实现不同领域（Code、Work、Cyber 等）的后训练；此外，我们整个 recipe 尽可能不使用外部 API，仅依赖少量 GPU 资源即可完成，适合有 4–8 卡的研究生复现～😊。</p>
 
 <div class="kpi-grid">
   <div class="kpi-card">
-    <div class="kpi-label">算力与外部 API 成本</div>
-    <div class="kpi-value">4×H200 · ¥0</div>
-    <div class="kpi-sub">全部 LLM 环节由本地 <code>Qwen3.8-27B</code> 承担，训练学生为 <code>Qwen3.5-4B / 9B</code></div>
+    <div class="kpi-label">算力与基础模型</div>
+    <div class="kpi-value">4×H200 · 27B → 4B</div>
+    <div class="kpi-sub">本地 <code>Qwen3.8-27B</code> 负责合成、采样与评判，目标模型为 <code>Qwen3.5-4B / 9B</code></div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">合成与审计环境规模</div>
-    <div class="kpi-value">398 洁净 RL 题</div>
-    <div class="kpi-sub">2,695 源包 → 469 Office + 833 MCP → Audit-400 修复为 191 MCP + 207 Office</div>
+    <div class="kpi-label">环境与任务规模</div>
+    <div class="kpi-value">398 道 RL 任务</div>
+    <div class="kpi-sub">2,695 源包 → 469 Office + 833 MCP → 经审计筛选为 191 MCP + 207 Office</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">多轮 SFT 冷启动 (v3)</div>
+    <div class="kpi-label">多轮 SFT（v3）</div>
     <div class="kpi-value">472 轨迹 · 85M tok</div>
     <div class="kpi-sub">4B <code>OfficeQA-Pro</code> 24.06% → 30.08%，<code>AutomationBench</code> 0.50% → 4.67%</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-label">单域异步 Hybrid RL</div>
     <div class="kpi-value">OQA 33.08%</div>
-    <div class="kpi-sub">4B Step 50 超越 <code>9B SFT v2</code> (30.83%)；新题 <code>eval_mcp_23</code> 达 0.774 (Step 70)</div>
+    <div class="kpi-sub">4B Step 50 超过 <code>9B SFT v2</code> (30.83%)；留出集 <code>eval_mcp_23</code> 达 0.774 (Step 70)</div>
   </div>
 </div>
 
-<h3 id="overview-arch" data-anchor="overview-arch">端到端闭环与硬件分工<a class="heading-link" href="#overview-arch" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>整套流程以 <strong>Harbor 任务包</strong>为环境契约、以 <strong>OpenCode</strong> 为统一执行 harness、以 <strong>Uni-Agent Gateway + veRL V1</strong> 为训练底座。数据合成、离线轨迹采集、多轮 SFT 与在线异步 RL 全部共用同一套容器镜像与验证器协议，避免不同阶段重复适配工具格式。</p>
+<h3 id="overview-arch" data-anchor="overview-arch">端到端流程与硬件配置<a class="heading-link" href="#overview-arch" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>整套流程以 <strong>Harbor 任务包</strong>为环境契约、以 <strong>OpenCode</strong> 为执行 harness、以 <strong>Uni-Agent Gateway + veRL V1</strong> 为训练底座。数据合成、离线轨迹采样、多轮 SFT 与在线异步 RL 共用同一套容器镜像与验证器协议，减少跨阶段的工具格式适配开销。</p>
 
 <figure class="diagram-card">
   <div class="diagram-head">
-    <span class="diagram-title">图 P1 · 4×H200 零外部 API 长程 Agent 后训练全流程架构</span>
-    <span class="badge badge-done">全链路跑通</span>
+    <span class="diagram-title">图 P1 · 4×H200 长程 Agent 后训练全流程架构</span>
+    <span class="badge badge-done">端到端闭环</span>
   </div>
-  <svg viewBox="0 0 880 312" role="img" aria-label="4张H200零外部API长程Agent后训练全链路架构图">
+  <svg viewBox="0 0 880 312" role="img" aria-label="4张H200长程Agent后训练全流程架构图">
   <defs>
     <marker id="arr-ov" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--link)"/>
@@ -656,19 +656,19 @@ fi</code></pre>
 
   <!-- Top Resource Ribbon -->
   <rect x="10" y="10" width="860" height="34" rx="8" fill="var(--accent-soft)" stroke="var(--accent-border)" stroke-width="1.1"/>
-  <text x="24" y="31" font-family="var(--mono)" font-size="10.8" font-weight="700" fill="var(--link)">HARDWARE &amp; ZERO-API RECIPE</text>
-  <text x="230" y="31" font-family="var(--text)" font-size="11" fill="var(--ink)">核心训练：4×H200 · 教师与 Rubric 裁判：本地 Qwen3.8-27B · 学生：Qwen3.5-4B / 9B · 外部 API：¥0</text>
+  <text x="24" y="31" font-family="var(--mono)" font-size="10.8" font-weight="700" fill="var(--link)">PIPELINE CONFIGURATION</text>
+  <text x="206" y="31" font-family="var(--text)" font-size="11" fill="var(--ink)">训练资源：4×H200 · 教师与 Rubric 评判：本地 Qwen3.8-27B · 目标模型：Qwen3.5-4B / 9B</text>
 
   <!-- Stage 1 -->
   <rect x="10" y="58" width="194" height="156" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.3"/>
   <rect x="20" y="68" width="66" height="18" rx="9" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
   <text x="53" y="80.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">STAGE 01</text>
   <text x="20" y="106" font-family="var(--text)" font-size="13" font-weight="700" fill="var(--heading)">数据与环境构建</text>
-  <text x="20" y="126" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 5 通道爬取 → 2,695 源包</text>
+  <text x="20" y="126" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 公开文档爬取 → 2,695 源包</text>
   <text x="20" y="144" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• Office 469 题 (文件沙盒)</text>
-  <text x="20" y="162" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• MCP 25 世界 / 833 题</text>
-  <text x="20" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ok-fg)" font-weight="600">• Audit-400 审修 + Rubric</text>
-  <text x="20" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--muted)">产出：398 洁净 Harbor RL 题</text>
+  <text x="20" y="162" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• MCP 25 环境 / 833 题</text>
+  <text x="20" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ok-fg)" font-weight="600">• 审计修复与 Rubric 补全</text>
+  <text x="20" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--muted)">输出：398 道 Harbor RL 任务</text>
 
   <line x1="204" y1="136" x2="226" y2="136" stroke="var(--link)" stroke-width="1.7" marker-end="url(#arr-ov)"/>
 
@@ -676,11 +676,11 @@ fi</code></pre>
   <rect x="230" y="58" width="194" height="156" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.3"/>
   <rect x="240" y="68" width="66" height="18" rx="9" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
   <text x="273" y="80.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">STAGE 02</text>
-  <text x="240" y="106" font-family="var(--text)" font-size="13" font-weight="700" fill="var(--heading)">离线采样与多轮 SFT</text>
-  <text x="240" y="126" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 27B OpenCode 离线求解</text>
-  <text x="240" y="144" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 筛 completed + ≥0.75/0.8</text>
+  <text x="240" y="106" font-family="var(--text)" font-size="13" font-weight="700" fill="var(--heading)">轨迹采样与多轮 SFT</text>
+  <text x="240" y="126" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 27B OpenCode 离线采样</text>
+  <text x="240" y="144" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• 筛选 completed 且 ≥0.75/0.8</text>
   <text x="240" y="162" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• v1(114)→v2(207)→v3(472)</text>
-  <text x="240" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ok-fg)" font-weight="600">• Uni-Agent 96K 多轮冷启动</text>
+  <text x="240" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ok-fg)" font-weight="600">• Uni-Agent 96K 多轮训练</text>
   <text x="240" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--muted)">2×H200 · 0.085B tokens</text>
 
   <line x1="424" y1="136" x2="446" y2="136" stroke="var(--link)" stroke-width="1.7" marker-end="url(#arr-ov)"/>
@@ -691,9 +691,9 @@ fi</code></pre>
   <text x="493" y="80.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--link)">STAGE 03</text>
   <text x="460" y="106" font-family="var(--text)" font-size="13" font-weight="700" fill="var(--heading)">异步 Harness RL</text>
   <text x="460" y="126" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• veRL V1 colocate_async</text>
-  <text x="460" y="144" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• Gateway TITO 零训推漂移</text>
+  <text x="460" y="144" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• Gateway TITO 概率对齐</text>
   <text x="460" y="162" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• Hybrid Verify(0.8)+Rubric(0.2)</text>
-  <text x="460" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ok-fg)" font-weight="600">• 40K/4K Length Curriculum</text>
+  <text x="460" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ok-fg)" font-weight="600">• 40K / 4K 长度预算约束</text>
   <text x="460" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--link)">4×H200 FSDP2 + vLLM · 74 steps</text>
 
   <line x1="656" y1="136" x2="678" y2="136" stroke="var(--ok-fg)" stroke-width="1.7" marker-end="url(#arr-ov-ok)"/>
@@ -702,58 +702,58 @@ fi</code></pre>
   <rect x="682" y="58" width="188" height="156" rx="9" fill="var(--ok-bg)" stroke="var(--ok-border)" stroke-width="1.4"/>
   <rect x="692" y="68" width="66" height="18" rx="9" fill="var(--paper)" stroke="var(--ok-border)"/>
   <text x="725" y="80.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="var(--ok-fg)">STAGE 04</text>
-  <text x="692" y="106" font-family="var(--text)" font-size="13" font-weight="700" fill="var(--ok-fg)">冻结基准评测</text>
+  <text x="692" y="106" font-family="var(--text)" font-size="13" font-weight="700" fill="var(--ok-fg)">基准评测</text>
   <text x="692" y="126" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• OfficeQA-Pro (133 题)</text>
   <text x="692" y="144" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• AutomationBench (600 题)</text>
   <text x="692" y="162" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• eval_mcp_23_repaired</text>
-  <text x="692" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• eval_mcp_30 / SkillsBench</text>
+  <text x="692" y="180" font-family="var(--text)" font-size="10.6" fill="var(--ink)">• eval_mcp_30</text>
   <text x="692" y="201" font-family="var(--mono)" font-size="9.5" fill="var(--ok-fg)" font-weight="700">4B OQA: 24.1→30.1→33.1%</text>
 
   <!-- Bottom Extensibility Bar -->
   <rect x="10" y="230" width="860" height="70" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="5 3"/>
-  <text x="24" y="252" font-family="var(--text)" font-size="11.5" font-weight="700" fill="var(--heading)">统一接口与跨域扩展能力（替换环境插件与 Verifier 即可迁移至 Code / Work / Cyber 等任意领域）</text>
+  <text x="24" y="252" font-family="var(--text)" font-size="11.5" font-weight="700" fill="var(--heading)">统一环境与训练接口（替换环境插件与验证器即可迁移至 Code / Work / Cyber 等领域）</text>
   <text x="24" y="272" font-family="var(--mono)" font-size="9.4" fill="var(--link)">Harbor Task (task.toml + verify.py + rubric.json)  ⇄  OpenCode Harness  ⇄  Uni-Agent Gateway (TITO)  ⇄  veRL V1 Async GRPO</text>
-  <text x="24" y="290" font-family="var(--text)" font-size="10.2" fill="var(--muted)">当前已完成单域办公 / MCP 闭环验证，下一阶段直接接入 398 题（191 MCP + 207 Office）混合 DAPO RL 与多域扩展。</text>
+  <text x="24" y="290" font-family="var(--text)" font-size="10.2" fill="var(--muted)">当前已完成单域办公 / MCP 任务闭环，后续直接扩展至 398 道混合任务（191 MCP + 207 Office）DAPO RL。</text>
 </svg>
-  <figcaption>图 P1：端到端 4 阶段硬件布局与数据流转。核心训练仅需 4 张 H200，另配 1 张空闲 H200 运行本地 <code>Qwen3.8-27B</code>（BF16，单卡可承载）作为教师与轻量 Rubric Judge；在纯 4 卡环境下亦可分时复用。</figcaption>
+  <figcaption>图 P1：四个阶段的数据流转与组件衔接。核心训练在 4 张 H200 上完成，另以单张 H200 部署本地 <code>Qwen3.8-27B</code>（BF16）承担教师采样与轻量 Rubric 评判；纯 4 卡环境下亦可按阶段分时复用。</figcaption>
 </figure>
 
-<p>各阶段在 4–5 卡 H200 上的实测资源开销与吞吐汇总如下：</p>
+<p>各阶段在 4–5 张 H200 上的实际配置与规模汇总如下：</p>
 <div class="scroll"><table class="num">
-<thead><tr><th>阶段</th><th>GPU 占用</th><th>核心软件栈</th><th>输入 / 输出规模</th><th>关键工程约束</th></tr></thead>
+<thead><tr><th>阶段</th><th>GPU 配置</th><th>核心软件栈</th><th>输入与输出规模</th><th>主要系统约束</th></tr></thead>
 <tbody>
-<tr><td>1. 资产爬取与筛选</td><td>CPU + 1–4×H200</td><td><code>seed-pilot</code> + <code>seed-screen</code> + 27B</td><td>5 通道公开源 → 2,695 已审组包（4,072 去重附件）</td><td>保留 publication bundle 关系，分层均衡采样</td></tr>
-<tr><td>2. 双路线合成与审计</td><td>4×H200 (TP=1×4)</td><td><code>office-synth:1</code> · <code>office-mcp-synth:1</code></td><td>469 Office + 25 MCP 世界 / 833 题 → Audit-400 得 398 RL 题</td><td><code>EndpointPool</code> 动态均衡 + <code>--offline</code> 断外网 + 初态零分门禁</td></tr>
-<tr><td>3. 多轮 SFT 冷启动</td><td>2×H200</td><td>Uni-Agent + veRL FSDP2 (<code>MAX_LEN=96K</code>)</td><td>v1(114) → v2(207) → v3(472 轨迹 / 0.085B tokens)</td><td>4B 峰值显存 75 GB，9B 峰值 124.9 GB；须配 <code>qwen3_safe</code> parser</td></tr>
-<tr><td>4. 在线异步 Hybrid RL</td><td>4×H200 (+1 卡 27B Judge)</td><td>Uni-Agent Gateway (TITO) + veRL V1 <code>colocate_async</code></td><td>191 MCP 审计题，<code>4×8=32</code> rollouts/step，跑至 Step 74</td><td>每 checkpoint 约 60 GB，须设 <code>max_actor_ckpt_to_keep</code> 防爆盘</td></tr>
-<tr><td>5. 冻结基准评测</td><td>1–4×H200 并行</td><td>ToolSpace + OpenCode + vLLM</td><td>OfficeQA-Pro (133)、AutomationBench (600)、MCP 留出集 (23 / 30)</td><td>统一 <code>qwen3_safe</code>、<code>t=0.7</code>、<code>32K</code> 输出上限与全分母口径</td></tr>
+<tr><td>1. 原始材料爬取与筛选</td><td>CPU + 1–4×H200</td><td><code>seed-pilot</code> · <code>seed-screen</code> · 27B</td><td>公开网站文档 → 2,695 个已审源包（4,072 份去重附件）</td><td>保留出版物附件关联，按格式与领域均衡抽样</td></tr>
+<tr><td>2. 双路线合成与审计</td><td>4×H200 (TP=1×4)</td><td><code>office-synth:1</code> · <code>office-mcp-synth:1</code></td><td>469 Office + 25 MCP 环境 / 833 题 → 审计产出 398 道 RL 任务</td><td><code>EndpointPool</code> 动态负载均衡、容器断外网与初始态零分校验</td></tr>
+<tr><td>3. 多轮 SFT</td><td>2×H200</td><td>Uni-Agent · veRL FSDP2 (<code>MAX_LEN=96K</code>)</td><td>v1(114) → v2(207) → v3(472 轨迹 / 0.085B tokens)</td><td>4B 峰值显存 75.0 GB，9B 峰值 124.9 GB；推理配 <code>qwen3_safe</code> parser</td></tr>
+<tr><td>4. 在线异步 Hybrid RL</td><td>4×H200 (+1 卡 27B Judge)</td><td>Uni-Agent Gateway (TITO) · veRL V1 <code>colocate_async</code></td><td>191 道审计 MCP 任务，<code>4×8=32</code> rollouts/step，训练至 Step 74</td><td>单 checkpoint 约 60 GB，需配置 <code>max_actor_ckpt_to_keep</code> 控制磁盘占用</td></tr>
+<tr><td>5. 基准评测</td><td>1–4×H200 并行</td><td>ToolSpace · OpenCode · vLLM</td><td>OfficeQA-Pro (133)、AutomationBench (600)、MCP 留出集 (23 / 30)</td><td>统一 <code>qwen3_safe</code>、<code>temperature=0.7</code>、<code>32K</code> 输出上限与全分母统计</td></tr>
 </tbody>
 </table></div>
 
-<h3 id="overview-transfer" data-anchor="overview-transfer">向 Code / Work / Cyber 等领域的迁移接口<a class="heading-link" href="#overview-transfer" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>虽然本章实践以办公文档（Office）与业务工具状态机（MCP）作为首发领域，但整条训练与评测链路与具体领域完全解耦。迁移至仓库级代码修复（Code）、渗透与安全响应（Cyber）或运维排障（Ops）时，<strong>仅需替换两处领域模块</strong>：第一，在 <code>env_registry/</code> 注册新环境插件（实现 <code>inspect_schema</code>、<code>validate_and_digest</code>、<code>build_mcp_server_spec</code>）或提供对应任务 Docker 镜像；第二，为每道题提供满足「初始态严格返回 <code>0.0</code>、参考解返回 <code>1.0</code>」的 <code>tests/verify.py</code>（及可选 <code>tests/rubric.json</code>）。上游的 OpenCode harness、<code>opencode.db</code> 轨迹导出、<code>prepare_sft_data.py</code>、Uni-Agent Gateway TITO 代理以及 veRL V1 异步 GRPO/DAPO 训练引擎均无需改动即可直接复用。</p>
+<h3 id="overview-transfer" data-anchor="overview-transfer">跨领域迁移接口<a class="heading-link" href="#overview-transfer" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>本章实践以办公文档（Office）与业务工具交互（MCP）作为验证领域，但训练与评测框架本身与领域解耦。迁移至仓库级代码修复（Code）、安全响应（Cyber）或运维排障（Ops）时，<strong>只需替换两处领域组件</strong>：一是在 <code>env_registry/</code> 注册新环境插件（实现 <code>inspect_schema</code>、<code>validate_and_digest</code>、<code>build_mcp_server_spec</code>）或提供对应任务 Docker 镜像；二是为每道任务提供满足「初始状态得分 <code>0.0</code>、参考解得分 <code>1.0</code>」的 <code>tests/verify.py</code>（及可选 <code>tests/rubric.json</code>）。上游的 OpenCode harness、轨迹导出、<code>prepare_sft_data.py</code>、Uni-Agent Gateway TITO 代理以及 veRL V1 异步训练管线均可直接复用。</p>
 </section>
 
 <section class="chapter" id="practice-synthesis">
 <h2 data-anchor="practice-synthesis">第二节：数据合成<a class="heading-link" href="#practice-synthesis" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">本节聚焦办公与业务自动化场景的数据合成。文件沙盒路线参考 <a href="https://arxiv.org/html/2611.21003v1#S5.SS9">K2-Horizon §5.9</a> 及开源实现 <a href="https://github.com/ifm-ai/file-manipulation-pipeline">ifm-ai/file-manipulation-pipeline</a>，适配为纯离线本地流水线；工具状态机路线构建了可扩展的多源 MCP 环境池；两者最终汇入独立的 <strong>Audit Agent</strong> 完成防漏分修复与混合 Rubric 补全。<strong>受限于无外部 API 预算，全部 LLM 环节（筛选、设计、出题、求解、审计）均使用本地部署的 <code>Qwen3.8-27B</code></strong>——因此单题复杂度与语言细腻度存在 27B 模型上限，但经过严格的程序门禁与审计修复后，已能稳定驱动 4B/9B 后训练取得显著跨域收益。</p>
+<p class="lead">本节重点构建办公与业务自动化场景的可验证任务数据。文件处理路线参考 <a href="https://arxiv.org/html/2611.21003v1#S5.SS9">K2-Horizon §5.9</a> 及开源实现 <a href="https://github.com/ifm-ai/file-manipulation-pipeline">ifm-ai/file-manipulation-pipeline</a>，适配为本地离线合成流程；工具交互路线在此基础上扩展了多源 MCP 环境池；两条路线最终汇入独立的<strong>审计 Agent（Audit Agent）</strong>完成验证脚本修复与 Rubric 补全。受限于本地算力与预算，全部 LLM 环节（筛选、设计、出题、求解、审计）均采用本地部署的 <code>Qwen3.8-27B</code>——合成任务的复杂度与语言精细度受限于 27B 模型能力上限，但在引入程序门禁与审计流程后，仍可为 4B/9B 后训练提供有效监督信号。</p>
 
 <h3 id="synth-assets" data-anchor="synth-assets">2.1 原始 Asset 爬取与多 Domain 分布<a class="heading-link" href="#synth-assets" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>高质量办公任务的前提是拥有带真实业务语义与跨表关联的原始文档，而非随机生成的玩具表格。我们在 <code>data-synthesis/seed-pilot/collect.py</code> 中实现了 5 通道公开文档采集器，并在 <code>data-synthesis/seed-screen/screen.py</code> 中完成分层筛选与组包：</p>
+<p>办公任务的真实性依赖具备业务语义与跨表关联的原始文档。我们在 <code>data-synthesis/seed-pilot/collect.py</code> 中从多个公开网站爬取原始文档，并在 <code>data-synthesis/seed-screen/screen.py</code> 中完成质量筛选与组包：</p>
 <ol>
-  <li><strong>5 通道定向采集与 Publication Bundle 保留（<code>seed-pilot/collect.py</code>）</strong>：覆盖 <code>official</code>（GOV.UK 九大政府部门统计/指南页与 US EIA STEO 能源月报归档）、<code>datagov</code>（8 类主题查询：交通、能源、采购、就业、教育、设施、水务等）、<code>sec</code>、<code>oer</code> 与 <code>commoncrawl</code>。采集器白名单校验来源域名，支持 <code>pdf / xlsx / ods / csv / docx / odt / json / xml / zip</code> 等格式，并以 <code>bundle_id</code>、<code>role</code>（主报告 vs 附表）和 <code>source_page</code> 显式保留同一出版物内多个附件的天然关联。</li>
-  <li><strong>分层均衡筛选与组包审查（<code>seed-screen/screen.py</code>）</strong>：用本地 <code>Qwen3.8-27B</code> + OpenCode 对原始附件建立结构化画像并打质量分（<code>MIN_QUALITY_SCORE = 50</code>），通过 <code>weighted_order()</code> 按文件后缀（权重 12）、领域（权重 5）与发布机构（权重 2）做贪心均衡排序，防止单一站点或单一表格垄断。最终产出 <strong>2,695 个已审源材料组包</strong>（共引用 5,629 份附件，去重后 4,072 份，已公开托管于 <a href="https://huggingface.co/datasets/neuqrui/agent-data-synthesis-seeds">neuqrui/agent-data-synthesis-seeds</a>），其中 <strong>70.4%（1,897 组）包含 2–4 份关联附件</strong>，天然适合构造跨文件核对与多表联动任务。</li>
+  <li><strong>公开网站文档爬取与附件归组（<code>seed-pilot/collect.py</code>）</strong>：数据源覆盖英国政府统计与指南页面（GOV.UK 九类部门主题）、美国能源信息署（US EIA STEO 月报归档）、Data.gov（交通、能源、采购、就业、教育、水务等主题检索）、SEC 公开文件、开放教育资源（OER）与 Common Crawl。爬取时对主机白名单与文件格式（<code>pdf / xlsx / ods / csv / docx / odt / json / xml / zip</code>）进行校验，并通过 <code>bundle_id</code>、<code>role</code>（主报告或附表）与 <code>source_page</code> 保留同一出版物内多份附件的原始关联。</li>
+  <li><strong>质量筛选与均衡组包（<code>seed-screen/screen.py</code>）</strong>：调用本地 <code>Qwen3.8-27B</code> 与 OpenCode 对原始文件建立内容画像并评分（阈值 <code>MIN_QUALITY_SCORE = 50</code>），随后使用 <code>weighted_order()</code> 按文件格式（权重 12）、领域（权重 5）与发布机构（权重 2）做均衡排序，避免单一来源占比过高。最终保留 <strong>2,695 个已审源材料组包</strong>（共引用 5,629 份附件，去重后 4,072 份，数据集已公开于 <a href="https://huggingface.co/datasets/neuqrui/agent-data-synthesis-seeds">neuqrui/agent-data-synthesis-seeds</a>），其中 <strong>70.4%（1,897 组）包含 2–4 份关联附件</strong>，支持构造多文件核对与跨表计算任务。</li>
 </ol>
 
 <figure class="diagram-card">
   <div class="diagram-head">
-    <span class="diagram-title">图 P2 · 2,695 个原始办公材料源包的多 Domain、格式与附件数实测分布</span>
+    <span class="diagram-title">图 P2 · 2,695 个原始办公材料源包的领域、格式与附件数量分布</span>
     <span class="badge badge-accent">source_packages.jsonl</span>
   </div>
-  <svg viewBox="0 0 880 430" role="img" aria-label="2695个原始办公材料源包的多Domain分布与文件格式分布实测图">
+  <svg viewBox="0 0 880 430" role="img" aria-label="2695个原始办公材料源包的多Domain分布与文件格式分布统计图">
 <rect x="8" y="8" width="486" height="414" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
-<text x="24" y="32" font-family="var(--text)" font-size="12.2" font-weight="700" fill="var(--heading)">A. 原始源包多 Domain 分布（总计 2,695 个已审组包）</text>
-<text x="24" y="49" font-family="var(--text)" font-size="10" fill="var(--muted)">来自 datasets/seed-screen/source_packages.jsonl 实测统计</text>
+<text x="24" y="32" font-family="var(--text)" font-size="12.2" font-weight="700" fill="var(--heading)">A. 原始源包领域分布（总计 2,695 个源包）</text>
+<text x="24" y="49" font-family="var(--text)" font-size="10" fill="var(--muted)">统计来源：datasets/seed-screen/source_packages.jsonl</text>
 <text x="158" y="77.5" text-anchor="end" font-family="var(--mono)" font-size="9.6" fill="var(--ink)">business</text>
 <rect x="166" y="67.5" width="228.0" height="14" rx="3" fill="var(--link)" fill-opacity="0.88"/>
 <text x="400.0" y="77.5" font-family="var(--mono)" font-size="9.3" font-weight="600" fill="var(--heading)">358 (13.3%)</text>
@@ -801,7 +801,7 @@ fi</code></pre>
 <text x="317.8" y="396.7" font-family="var(--mono)" font-size="9.3" font-weight="600" fill="var(--heading)">229 (8.5%)</text>
 <rect x="506" y="8" width="366" height="252" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
 <text x="522" y="32" font-family="var(--text)" font-size="12.2" font-weight="700" fill="var(--heading)">B. 附件文件格式分布（5,629 次引用）</text>
-<text x="522" y="49" font-family="var(--text)" font-size="10" fill="var(--muted)">PDF + 表格 (ODS/XLSX/CSV) 合计占 89.7%</text>
+<text x="522" y="49" font-family="var(--text)" font-size="10" fill="var(--muted)">PDF 与结构化表格 (ODS/XLSX/CSV) 合计占 89.7%</text>
 <text x="584" y="77.5" text-anchor="end" font-family="var(--mono)" font-size="9.6" font-weight="600" fill="var(--ink)">.pdf</text>
 <rect x="592" y="67.5" width="178.0" height="14" rx="3" fill="var(--link)" fill-opacity="0.86"/>
 <text x="776.0" y="77.5" font-family="var(--mono)" font-size="9.2" font-weight="600" fill="var(--heading)">2,541 (45.1%)</text>
@@ -827,7 +827,7 @@ fi</code></pre>
 <rect x="592" y="227.1" width="5.8" height="14" rx="3" fill="var(--warn-fg)" fill-opacity="0.86"/>
 <text x="603.8" y="237.1" font-family="var(--mono)" font-size="9.2" font-weight="600" fill="var(--heading)">83 (1.5%)</text>
 <rect x="506" y="272" width="366" height="150" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
-<text x="522" y="295" font-family="var(--text)" font-size="11.8" font-weight="700" fill="var(--heading)">C. 单组包附件数（多文档跨表联动占比 70.4%）</text>
+<text x="522" y="295" font-family="var(--text)" font-size="11.8" font-weight="700" fill="var(--heading)">C. 单组包附件数量（多附件占比 70.4%）</text>
 <rect x="540" y="342.9" width="44" height="49.1" rx="4" fill="var(--muted)" fill-opacity="0.7"/>
 <text x="562" y="337.9" text-anchor="middle" font-family="var(--mono)" font-size="9.6" font-weight="700" fill="var(--heading)">798</text>
 <text x="562" y="406" text-anchor="middle" font-family="var(--text)" font-size="9.8" fill="var(--ink)">1 份附件</text>
@@ -845,18 +845,18 @@ fi</code></pre>
 <text x="820" y="406" text-anchor="middle" font-family="var(--text)" font-size="9.8" fill="var(--ink)">4 份附件</text>
 <text x="820" y="418" text-anchor="middle" font-family="var(--mono)" font-size="8.8" fill="var(--muted)">11.5%</text>
 </svg>
-  <figcaption>图 P2：基于 <code>datasets/seed-screen/source_packages.jsonl</code> 全量统计。Panel A 展示 27 个子域中的前 14 大领域（<code>business</code> 358、<code>environment</code> 296、<code>finance</code> 291、<code>energy</code> 248、<code>assessment</code> 206、<code>health-operations</code> 182 等分布均匀）；Panel B 显示 PDF（45.1%）与结构化表格 ODS/XLSX/CSV（44.6%）合计占 89.7%；Panel C 表明 70.4% 的组包拥有多份主辅附件。</figcaption>
+  <figcaption>图 P2：基于 <code>datasets/seed-screen/source_packages.jsonl</code> 全量统计。Panel A 为 27 个子域中的前 14 类主要领域（<code>business</code> 358、<code>environment</code> 296、<code>finance</code> 291、<code>energy</code> 248、<code>assessment</code> 206、<code>health-operations</code> 182 等）；Panel B 中 PDF（45.1%）与结构化表格 ODS/XLSX/CSV（44.6%）合计占 89.7%；Panel C 中包含 2–4 份关联附件的组包占 70.4%。</figcaption>
 </figure>
 
-<h3 id="synth-routes" data-anchor="synth-routes">2.2 双路线合成架构与 Audit Agent（Office vs MCP）<a class="heading-link" href="#synth-routes" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>真实办公场景由<strong>「深度文件处理」</strong>与<strong>「跨系统业务工具编排」</strong>两类互补能力组成。我们在 <code>agent-data-synthesis</code> 中基于同一份 <code>source_packages.jsonl</code> 并行建设了 <strong>Office</strong> 与 <strong>MCP</strong> 两条合成路线，并统一接入 <code>Audit Agent</code> 与标准 Harbor 输出接口：</p>
+<h3 id="synth-routes" data-anchor="synth-routes">2.2 双路线合成与审计 Agent（Office 与 MCP）<a class="heading-link" href="#synth-routes" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>我们将办公任务拆分为<strong>文件处理（Office）</strong>与<strong>工具交互（MCP）</strong>两条合成路线，二者读取同一份 <code>source_packages.jsonl</code>，最终统一导出为标准 Harbor 任务目录并接入共享审计 Agent：</p>
 
 <figure class="diagram-card">
   <div class="diagram-head">
-    <span class="diagram-title">图 P3 · Office 文件沙盒与 MCP 多源工具状态机双路线合成及 Audit-400 闭环</span>
+    <span class="diagram-title">图 P3 · Office 文件任务与 MCP 工具任务双路线合成及 Audit-400 流程</span>
     <span class="badge badge-done">双路线 + 审计</span>
   </div>
-  <svg viewBox="0 0 880 356" role="img" aria-label="Office文件沙盒与MCP多源工具状态机双路线合成加Audit Agent流程图">
+  <svg viewBox="0 0 880 356" role="img" aria-label="Office文件任务与MCP工具任务双路线合成及审计Agent流程图">
   <defs>
     <marker id="arr-ds" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--link)"/>
@@ -884,61 +884,61 @@ fi</code></pre>
   <!-- Route A: Office -->
   <rect x="164" y="12" width="500" height="148" rx="10" fill="var(--paper)" stroke="var(--accent-border)" stroke-width="1.3"/>
   <rect x="176" y="20" width="336" height="20" rx="10" fill="var(--accent-soft)"/>
-  <text x="188" y="33.5" font-family="var(--mono)" font-size="10.2" font-weight="700" fill="var(--link)">ROUTE A · Office 文件沙盒（Harness 自带 shell/file 工具）</text>
+  <text x="188" y="33.5" font-family="var(--mono)" font-size="10.2" font-weight="700" fill="var(--link)">ROUTE A · Office 文件任务（Harness 基础 shell/file 工具）</text>
 
   <rect x="176" y="48" width="102" height="98" rx="7" fill="var(--surface)" stroke="var(--line)"/>
   <text x="227" y="68" text-anchor="middle" font-family="var(--text)" font-size="11" font-weight="700" fill="var(--heading)">1. Classify</text>
-  <text x="227" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">屏蔽 8 视觉模板</text>
-  <text x="227" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">不适配退 no_fit</text>
+  <text x="227" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">过滤 8 视觉模板</text>
+  <text x="227" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">不匹配记 no_fit</text>
   <text x="227" y="132" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--link)">均 6.0 min</text>
 
   <line x1="278" y1="97" x2="292" y2="97" stroke="var(--link)" stroke-width="1.4" marker-end="url(#arr-ds)"/>
 
   <rect x="296" y="48" width="104" height="98" rx="7" fill="var(--surface)" stroke="var(--line)"/>
   <text x="348" y="68" text-anchor="middle" font-family="var(--text)" font-size="11" font-weight="700" fill="var(--heading)">2. Designer</text>
-  <text x="348" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">沿用 K2 §5.9 采样</text>
+  <text x="348" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">沿用 K2 §5.9 设计</text>
   <text x="348" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">离线非视觉约束</text>
   <text x="348" y="132" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--link)">均 13.8 min</text>
 
   <line x1="400" y1="97" x2="414" y2="97" stroke="var(--link)" stroke-width="1.4" marker-end="url(#arr-ds)"/>
 
   <rect x="418" y="48" width="114" height="98" rx="7" fill="var(--accent-soft)" stroke="var(--link)" stroke-width="1.2"/>
-  <text x="475" y="68" text-anchor="middle" font-family="var(--text)" font-size="11" font-weight="700" fill="var(--heading)">3. Writer + 黄金解</text>
+  <text x="475" y="68" text-anchor="middle" font-family="var(--text)" font-size="11" font-weight="700" fill="var(--heading)">3. Writer + 参考解</text>
   <text x="475" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">assertions.json</text>
-  <text x="475" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ok-fg)">自建 completed_work</text>
-  <text x="475" y="116" text-anchor="middle" font-family="var(--mono)" font-size="8.8" fill="var(--muted)">空目录=0 · 黄金=1</text>
+  <text x="475" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ok-fg)">构建 completed_work</text>
+  <text x="475" y="116" text-anchor="middle" font-family="var(--mono)" font-size="8.6" fill="var(--muted)">初态 0.0 / 参考解 1.0</text>
   <text x="475" y="134" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--link)">均 53.4 min</text>
 
   <line x1="532" y1="97" x2="546" y2="97" stroke="var(--link)" stroke-width="1.4" marker-end="url(#arr-ds)"/>
 
   <rect x="550" y="48" width="104" height="98" rx="7" fill="var(--surface)" stroke="var(--ok-border)"/>
   <text x="602" y="68" text-anchor="middle" font-family="var(--text)" font-size="11" font-weight="700" fill="var(--ok-fg)">4. Checker</text>
-  <text x="602" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.3" fill="var(--ink)">静态 + 独立审校</text>
-  <text x="602" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.3" fill="var(--muted)">34% 打回重修</text>
+  <text x="602" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.3" fill="var(--ink)">静态 + 独立复核</text>
+  <text x="602" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.3" fill="var(--muted)">34% 驳回修订</text>
   <text x="602" y="118" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ok-fg)">产出 469 题</text>
   <text x="602" y="134" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--link)">均 37.6 min</text>
 
   <!-- Route B: MCP -->
   <rect x="164" y="176" width="500" height="168" rx="10" fill="var(--paper)" stroke="var(--ok-border)" stroke-width="1.3"/>
   <rect x="176" y="184" width="382" height="20" rx="10" fill="var(--ok-bg)"/>
-  <text x="188" y="197.5" font-family="var(--mono)" font-size="10.2" font-weight="700" fill="var(--ok-fg)">ROUTE B · MCP 多源工具状态机（env_registry 5 源插件池）</text>
+  <text x="188" y="197.5" font-family="var(--mono)" font-size="10.2" font-weight="700" fill="var(--ok-fg)">ROUTE B · MCP 工具任务（env_registry 多源环境插件池）</text>
 
   <rect x="176" y="212" width="144" height="118" rx="7" fill="var(--surface)" stroke="var(--line)"/>
   <text x="248" y="231" text-anchor="middle" font-family="var(--text)" font-size="11.2" font-weight="700" fill="var(--heading)">1. World-Builder</text>
-  <text x="248" y="249" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">组合 3~4 互补插件：</text>
+  <text x="248" y="249" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">组合 3~4 互补环境：</text>
   <text x="248" y="264" text-anchor="middle" font-family="var(--mono)" font-size="9" fill="var(--muted)">SaaS(47App) · SQLite</text>
   <text x="248" y="278" text-anchor="middle" font-family="var(--mono)" font-size="9" fill="var(--muted)">Wiki-KB · Tau2 引擎</text>
-  <text x="248" y="296" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ok-fg)">强校验 + N+10 场景种子</text>
-  <text x="248" y="317" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ok-fg)">25 行业世界 · 0.82h</text>
+  <text x="248" y="296" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ok-fg)">Schema 校验 + 场景种子</text>
+  <text x="248" y="317" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ok-fg)">25 业务环境 · 0.82h</text>
 
   <line x1="320" y1="271" x2="338" y2="271" stroke="var(--ok-fg)" stroke-width="1.4" marker-end="url(#arr-ds-ok)"/>
 
   <rect x="342" y="212" width="150" height="118" rx="7" fill="var(--surface)" stroke="var(--line)"/>
   <text x="417" y="231" text-anchor="middle" font-family="var(--text)" font-size="11.2" font-weight="700" fill="var(--heading)">2. Task-Author</text>
-  <text x="417" y="249" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">无放回抽种子跨 2~4 App</text>
-  <text x="417" y="265" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">去保姆化委托 + 隐藏政策</text>
+  <text x="417" y="249" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">无放回抽样跨 2~4 App</text>
+  <text x="417" y="265" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">隐式业务委托 + 隐藏规则</text>
   <text x="417" y="281" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">生成状态 Diff verify.py</text>
-  <text x="417" y="297" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ok-fg)">gate-check 初态必 FAIL</text>
+  <text x="417" y="297" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ok-fg)">gate-check 初态校验</text>
   <text x="417" y="317" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ok-fg)">833 题 · 3.73h</text>
 
   <line x1="492" y1="271" x2="510" y2="271" stroke="var(--ok-fg)" stroke-width="1.4" marker-end="url(#arr-ds-ok)"/>
@@ -946,7 +946,7 @@ fi</code></pre>
   <rect x="514" y="212" width="140" height="118" rx="7" fill="var(--surface)" stroke="var(--line)"/>
   <text x="584" y="231" text-anchor="middle" font-family="var(--text)" font-size="11.2" font-weight="700" fill="var(--heading)">3. Solver 采样</text>
   <text x="584" y="249" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">挂载 /var/run/mcp_state</text>
-  <text x="584" y="265" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">防作弊隔离 + 完整 Schema</text>
+  <text x="584" y="265" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">状态隔离 + 完整 Schema</text>
   <text x="584" y="281" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">导出 SFT 轨迹 (≥0.8)</text>
   <text x="584" y="297" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--link)">556 有效 / 283 ≥0.8</text>
   <text x="584" y="317" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ok-fg)">829 采样 · 5.44h</text>
@@ -960,67 +960,67 @@ fi</code></pre>
   <text x="785" y="90" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--warn-fg)">共享审计 Agent</text>
   <text x="785" y="108" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--ink)">Audit-400 (27B)</text>
   <line x1="716" y1="119" x2="854" y2="119" stroke="var(--warn-border)"/>
-  <text x="716" y="139" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 查初态漏分 / 绕过</text>
-  <text x="716" y="157" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 修 346 题 verify 脚本</text>
-  <text x="716" y="175" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 补 361 题 rubric v2</text>
-  <text x="716" y="193" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 剔除坏题与漏分题</text>
+  <text x="716" y="139" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 检查初态漏分与绕过</text>
+  <text x="716" y="157" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 修订 346 题验证脚本</text>
+  <text x="716" y="175" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 补全 361 题 rubric v2</text>
+  <text x="716" y="193" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 剔除异常样本</text>
   <line x1="716" y1="208" x2="854" y2="208" stroke="var(--warn-border)"/>
   <text x="785" y="229" text-anchor="middle" font-family="var(--mono)" font-size="10.2" font-weight="700" fill="var(--ok-fg)">192/193 MCP 初态=0.0</text>
-  <text x="785" y="248" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--heading)">终选 398 道 RL 题</text>
+  <text x="785" y="248" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--heading)">保留 398 道 RL 任务</text>
   <text x="785" y="265" text-anchor="middle" font-family="var(--text)" font-size="9.8" fill="var(--muted)">191 MCP + 207 Office</text>
   <text x="785" y="283" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--warn-fg)">均 3.2–3.6 min / 题</text>
 </svg>
-  <figcaption>图 P3：左端共用 2,695 个真实源材料组包；上路（Office）仅依赖 harness 自带 shell/file 工具完成 4 阶段文件任务合成；下路（MCP）基于 <code>env_registry/</code> 5 源插件池由 3 个独立 Agent 建世界、出题并隔离采样；右端由共享 <code>Audit-400</code> 统一排查漏分、修复 <code>verify.py</code> 并补齐 <code>rubric.json v2</code>。</figcaption>
+  <figcaption>图 P3：左端共享 2,695 个源材料组包；上路（Office）仅依赖 harness 自带基础文件与终端工具完成四阶段文件任务合成；下路（MCP）基于 <code>env_registry/</code> 插件池通过 3 个独立 Agent 构建环境、生成任务并完成隔离采样；右端经共享 <code>Audit-400</code> 统一修复验证脚本并补全结构化 <code>rubric.json v2</code>。</figcaption>
 </figure>
 
 <div class="scroll"><table class="wide-first">
-<thead><tr><th>维度</th><th>路线 A · Office 文件沙盒（<code>office-task-pipeline</code>）</th><th>路线 B · MCP 工具状态机（<code>mcp-world-pipeline</code>）</th></tr></thead>
+<thead><tr><th>维度</th><th>路线 A · Office 文件任务（<code>office-task-pipeline</code>）</th><th>路线 B · MCP 工具任务（<code>mcp-world-pipeline</code>）</th></tr></thead>
 <tbody>
-<tr><td>参考来源与工具层</td><td>沿用 K2-Horizon §5.9；agent 仅使用 OpenCode 自带 <code>shell / read / write / edit</code> 写 Python 脚本读表、算账、生成交付文件。</td><td>自建可扩展 <code>env_registry/</code> 5 源插件池：<code>automationbench_saas</code>（47 App / 549 工具，native + api_fetch）、<code>sqlite_erp</code>、<code>wiki_kb</code>、<code>tau2_retail</code>（16 工具）、<code>tau2_airline</code>（14 工具）。</td></tr>
-<tr><td>合成流水线</td><td>四阶段串行：<code>classify</code>（硬屏蔽 8 个视觉/PPT 模板，不适配秒退 <code>no_fit</code>）→ <code>stage1</code> Designer（强制离线非视觉约束）→ <code>stage2</code> Writer（生成 <code>prompt.md</code> + <code>assertions.json</code> 并<strong>亲手做出黄金解 <code>completed_work/</code></strong> 验证空目录=0、黄金=1）→ <code>checker</code> 独立审查（约 34% 打回定向修复）。</td><td>全 3-Agent 闭环：<strong>Agent-1 World-Builder</strong> 自主组合 3–4 个互补插件（25 个跨行业模拟世界，含外键对齐数据、隐藏阈值/作废政策与干扰记录）并一次规划 <code>N+10</code> 不重叠场景种子 → <strong>Agent-2 Task-Author</strong> 无放回抽种子、写去保姆化跨 2–4 App 题面与确定性状态 Diff <code>verify.py</code>，自跑 <code>gate-check</code> 确认初态必 FAIL → <strong>Agent-3 Reference Solver</strong> 在 <code>/var/run/mcp_state</code> 隔离态下多步求解。</td></tr>
-<tr><td>验证器设计</td><td><strong>1 份通用引擎 <code>office_verifier.py</code>（11 种确定性算子）+ 每题独立 <code>assertions.json</code></strong>；实行负向不送分原则，并对文本措辞类失败断言叠加轻量 LLM Double-Check。</td><td>每题独立 <code>tests/verify.py</code> 直接比对各插件执行前后状态 Diff（SQLite 行记录、SaaS 邮件/工单/日历、Wiki 文档与交付文件）并做反作弊路径审计。</td></tr>
-<tr><td>产出规模与对标</td><td>实测跑完 2,695 源包，产出 <strong>469 题</strong>非视觉任务（另 397 <code>no_fit</code>）；449 题完成 27B 采样（336 有效，215 ≥ 0.75，178 ≥ 0.80）。对标 OfficeQA / SkillsBench / GDPval。</td><td>构建 <strong>25 个跨行业世界</strong>（覆盖 SaaS 25 / Wiki 25 / SQLite ERP 15，高频 App 为 Gmail 25、Slack 21、Jira 8、Sheets 8），产出 <strong>833 题</strong>，829 题完成采样（556 有效，283 ≥ 0.80）。对标 AutomationBench / τ²-Bench。</td></tr>
+<tr><td>参考范式与工具集</td><td>沿用 K2-Horizon §5.9 阶段设计；agent 仅使用 OpenCode 自带 <code>shell / read / write / edit</code> 编写 Python 脚本解析文档、执行计算并生成交付文件。</td><td>基于 <code>env_registry/</code> 统一插件接口集成 5 类模拟环境：<code>automationbench_saas</code>（47 App / 549 工具，支持 <code>native</code> 与 <code>api_fetch</code> 模式）、<code>sqlite_erp</code>、<code>wiki_kb</code>、<code>tau2_retail</code>（16 工具）与 <code>tau2_airline</code>（14 工具）。</td></tr>
+<tr><td>合成流程</td><td>四阶段串行执行：<code>classify</code>（过滤 8 个强视觉/PPT 模板，不匹配样本记为 <code>no_fit</code> 跳过）→ <code>stage1</code> Designer（施加离线与非视觉交付约束）→ <code>stage2</code> Writer（生成 <code>prompt.md</code> 与 <code>assertions.json</code>，并<strong>构建参考解 <code>completed_work/</code></strong> 验证初始状态得分为 <code>0.0</code>、参考解得分为 <code>1.0</code>）→ <code>checker</code> 独立复核（约 34% 样本因一致性问题驳回至 <code>stage2</code> 修订）。</td><td>三阶段 3-Agent 闭环：<strong>Agent-1 World-Builder</strong> 组合 3–4 个互补插件构建 25 个跨行业模拟环境（含跨表外键、政策阈值与干扰记录），并一次性规划 <code>N+10</code> 个互不重叠的场景种子 → <strong>Agent-2 Task-Author</strong> 无放回抽取种子，撰写隐式跨 App 业务指令（不提供分步清单）与状态 Diff <code>verify.py</code>，运行 <code>gate-check</code> 确认初始状态未通过 → <strong>Agent-3 Reference Solver</strong> 在 <code>/var/run/mcp_state</code> 状态隔离下多步求解。</td></tr>
+<tr><td>验证方式</td><td>共用单一确定性引擎 <code>office_verifier.py</code>（11 种结构与数值算子）配合每题独立 <code>assertions.json</code>；负向断言不单独计分，文本措辞类失败断言叠加轻量 LLM 二次复核。</td><td>每题独立 <code>tests/verify.py</code> 校验各插件执行前后的状态变化（SQLite 记录、SaaS 消息/工单/日历、Wiki 文档与交付文件）并记录反作弊路径审计。</td></tr>
+<tr><td>产出规模与对标</td><td>覆盖 2,695 源包，生成 <strong>469 道</strong>非视觉任务（另 397 组判为 <code>no_fit</code>）；449 题完成 27B 采样（336 题有效，215 题 ≥ 0.75，178 题 ≥ 0.80）。对标 OfficeQA、SkillsBench、GDPval。</td><td>构建 <strong>25 个跨行业模拟环境</strong>（含 SaaS 25、Wiki 25、SQLite ERP 15；高频应用为 Gmail 25、Slack 21、Jira 8、Sheets 8），生成 <strong>833 道</strong>任务，829 题完成采样（556 题有效，283 题 ≥ 0.80）。对标 AutomationBench、τ²-Bench。</td></tr>
 </tbody>
 </table></div>
 
-<p><strong>共享审计 Agent（Audit-400）</strong>：初版合成任务进入在线 RL 后，若存在初始态白拿分、断言口径与题面错位或纯二元稀疏奖励，会迅速引发 reward hacking。为此我们编写了 <code>run_audit_400.py</code>，用 5 张 H200 并行驱动 27B 独立审计 Agent 对待训 400 道 RL 题（193 MCP + 207 Office）逐题体检：读取题面、初始环境、参考文件与验证脚本，执行初始空环境实测，修复 <code>verify.py</code> 漏洞，并输出带权重校验的 <code>tests/rubric.json v2</code>（默认断言权重 0.8 + rubric 权重 0.2）。实测 <strong>361 / 400 题生成 v2 rubric、346 题修复了验证脚本、0 语法错误与 0 权重和错误</strong>；全量 193 道 MCP 题在初始空环境实测中 <strong>192 / 193 严格返回 <code>0.0</code></strong>，剔除 1 道参考表缺失指标的不可修复坏题与 1 道初始态漏分 0.2 的未完成题，最终冻结为 <strong>398 道洁净 RL 题（191 MCP + 207 Office）</strong>。</p>
+<p><strong>共享审计 Agent（Audit-400）</strong>：初版合成任务若存在初始状态非零得分、断言与题面口径偏差或评分绕过路径，进入 RL 后会直接导致策略退化。为此我们通过 <code>run_audit_400.py</code> 在 5 张 H200 上并行运行独立的 27B 审计 Agent，对待训的 400 道 RL 任务（193 MCP + 207 Office）逐题核查：检查题面、初始环境、参考文件与验证逻辑，执行初始空环境实测，修订 <code>verify.py</code> 缺陷，并生成带权重校验的 <code>tests/rubric.json v2</code>（默认程序断言权重 0.8 + rubric 权重 0.2）。审计结果为：<strong>361 / 400 题生成 v2 rubric、346 题修订验证脚本、0 语法错误、0 权重和错误</strong>；193 道 MCP 题在初始空环境实测中 <strong>192 / 193 严格返回 <code>0.0</code></strong>，剔除 1 道参考表缺失目标指标的异常题与 1 道初始态得分 0.2 的未完成题，最终形成 <strong>398 道 RL 任务集（191 MCP + 207 Office）</strong>。</p>
 
-<h4 id="synth-timing" data-anchor="synth-timing">真实合成记录耗时统计表<a class="heading-link" href="#synth-timing" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p>下表全部取自 <code>Yichen-h200-100</code> 节点的真实运行日志、产出时间戳与审计记录（模型均为本地 <code>Qwen3.8-27B</code>，开思考 <code>reasoning_effort=medium</code>）：</p>
+<h4 id="synth-timing" data-anchor="synth-timing">真实合成记录耗时统计<a class="heading-link" href="#synth-timing" aria-label="小节链接" title="小节链接">¶</a></h4>
+<p>下表统计取自服务端真实运行日志、文件落盘时间戳与审计记录（LLM 统一为本地 <code>Qwen3.8-27B</code>，<code>reasoning_effort=medium</code>）：</p>
 <div class="scroll"><table class="num">
-<thead><tr><th>路线 / 阶段</th><th>实测单题 / 单对象均值</th><th>批次规模与真实总耗时（Wall-Clock）</th><th>GPU 与并发配置</th><th>主要耗时来源</th></tr></thead>
+<thead><tr><th>路线 / 阶段</th><th>实测单题 / 单环境均值</th><th>批次规模与实际耗时（Wall-Clock）</th><th>GPU 与并发配置</th><th>主要耗时构成</th></tr></thead>
 <tbody>
-<tr><td>Office · <code>classify</code></td><td>6.0 min / 题（13.4 步，12.2K tok）</td><td rowspan="4">469 道非视觉生成任务<br>批次总跨度 <strong>61.14 h</strong></td><td rowspan="4">4×H200 (TP=1×4)<br>20 容器动态并发</td><td>读取多份附件并筛选 57 模板、剔除 8 视觉模板</td></tr>
-<tr><td>Office · <code>stage1</code> Designer</td><td>13.8 min / 题（20.6 步，28.3K tok）</td><td>抽样任务变量并固化离线非视觉交付规格</td></tr>
-<tr><td>Office · <code>stage2</code> Writer</td><td>53.4 min / 题（42.3 步，103.7K tok）</td><td>写题面与断言 + <strong>亲手做出黄金解 <code>completed_work/</code> 跑通自检</strong></td></tr>
-<tr><td>Office · <code>checker</code> 审查</td><td>37.6 min / 题（均 1.40 轮）</td><td>静态检查 + 独立审校，约 34% 打回 <code>stage2</code> 定向重修</td></tr>
-<tr><td>Office · 27B 离线采样</td><td>~15–20 min / 题（均 35.9 步）</td><td>449 题批量推理（336 有效完成）</td><td>2×H200 (TP=2) · 8 并发</td><td>长文档解析 + Python 制表核对 + 自动验证</td></tr>
-<tr><td>MCP · Agent-1 建世界</td><td>~2.0 min / 世界（有效并发吞吐）</td><td>25 个跨行业模拟世界 · <strong>0.82 h</strong></td><td>4×H200 · 并发建库</td><td>跨插件外键对齐 + 强 Schema 校验 + <code>N+10</code> 场景规划</td></tr>
-<tr><td>MCP · Agent-2 出题</td><td>~16.2 s / 题（有效并发吞吐）</td><td>830 / 833 题 · <strong>3.73 h</strong></td><td>4×H200 · 并发出题</td><td>无放回抽种子 + 跨 App 题面 + <code>verify.py</code> + <code>gate-check</code></td></tr>
-<tr><td>MCP · Agent-3 采样</td><td>~23.6 s / 题（有效并发，均 17.5 步）</td><td>829 题批量采样 · <strong>5.44 h</strong></td><td>4×H200 · 并发容器</td><td>多源 MCP 工具调用 + 状态隔离 + 自动验收</td></tr>
-<tr><td>共享 Audit-400（MCP）</td><td><strong>3.18 min / 题</strong>（中位 66.2 s，n=282）</td><td rowspan="2">400 题全量审计（含 Pass 2 重试）<br>总耗时约 <strong>3.5 h</strong></td><td rowspan="2">5×H200 · 20 容器并发</td><td>初态实测 + 修复 <code>verify.py</code> + 补结构化 <code>rubric.json v2</code></td></tr>
-<tr><td>共享 Audit-400（Office）</td><td><strong>3.55 min / 题</strong>（中位 244.4 s，n=307）</td><td>核对参考文件真值 + 6.38 项平均 Rubric 生成</td></tr>
+<tr><td>Office · <code>classify</code></td><td>6.0 min / 题（13.4 步，12.2K tok）</td><td rowspan="4">469 道非视觉生成任务<br>批次总跨度 <strong>61.14 h</strong></td><td rowspan="4">4×H200 (TP=1×4)<br>20 容器动态并发</td><td>读取多份附件、匹配 57 类模板并过滤视觉模板</td></tr>
+<tr><td>Office · <code>stage1</code> Designer</td><td>13.8 min / 题（20.6 步，28.3K tok）</td><td>抽样任务参数并生成离线非视觉交付规格</td></tr>
+<tr><td>Office · <code>stage2</code> Writer</td><td>53.4 min / 题（42.3 步，103.7K tok）</td><td>编写题面与断言，并构建参考解 <code>completed_work/</code> 通过自检</td></tr>
+<tr><td>Office · <code>checker</code> 审查</td><td>37.6 min / 题（均 1.40 轮）</td><td>静态校验与独立复核，约 34% 样本驳回 <code>stage2</code> 修订</td></tr>
+<tr><td>Office · 27B 离线采样</td><td>~15–20 min / 题（均 35.9 步）</td><td>449 题批量采样（336 题有效完成）</td><td>2×H200 (TP=2) · 8 并发</td><td>长文档解析、Python 表格核算与自动验证</td></tr>
+<tr><td>MCP · Agent-1 构建环境</td><td>~2.0 min / 环境（并发有效吞吐）</td><td>25 个跨行业模拟环境 · <strong>0.82 h</strong></td><td>4×H200 · 并发构建</td><td>多插件外键对齐、Schema 校验与 <code>N+10</code> 场景规划</td></tr>
+<tr><td>MCP · Agent-2 任务生成</td><td>~16.2 s / 题（并发有效吞吐）</td><td>830 / 833 题 · <strong>3.73 h</strong></td><td>4×H200 · 并发出题</td><td>无放回抽样种子、跨 App 题面、<code>verify.py</code> 与 <code>gate-check</code></td></tr>
+<tr><td>MCP · Agent-3 轨迹采样</td><td>~23.6 s / 题（均 17.5 步）</td><td>829 题批量采样 · <strong>5.44 h</strong></td><td>4×H200 · 并发容器</td><td>多源 MCP 工具调用、状态隔离与确定性验收</td></tr>
+<tr><td>共享 Audit-400（MCP）</td><td><strong>3.18 min / 题</strong>（中位 66.2 s，n=282）</td><td rowspan="2">400 题全量审计（含 Pass 2 重试）<br>总耗时约 <strong>3.5 h</strong></td><td rowspan="2">5×H200 · 20 容器并发</td><td>初始态验证、修订 <code>verify.py</code> 与生成 <code>rubric.json v2</code></td></tr>
+<tr><td>共享 Audit-400（Office）</td><td><strong>3.55 min / 题</strong>（中位 244.4 s，n=307）</td><td>核对参考文件数值口径与生成 Rubric（均 6.38 项/题）</td></tr>
 </tbody>
 </table></div>
-<p><strong>核心效率反差</strong>：单道 Office 深度文件任务四阶段累计生成超 17 万 output tokens，串行约 1.5 小时（即便 20 并发扩到 469 题也需 ~61 小时）；而 MCP 路线在 0.82 小时内建出 25 个可复用业务世界后，3.73 小时即派生出 830 题，吞吐高出近 <strong>15 倍</strong>，天然适合作为中小算力团队快速扩量 RL 环境的主力引擎。</p>
+<p><strong>吞吐对比</strong>：Office 单题四阶段累计生成超过 17 万 output tokens，串行约 1.5 小时，20 并发合成 469 题总跨度 61.14 小时；MCP 路线在 0.82 小时构建 25 个可复用环境后，3.73 小时即派生出 830 道任务，单位时间任务产出约为 Office 路线的 <strong>15 倍</strong>，更适合在有限算力下快速扩展 RL 环境池。</p>
 
-<h3 id="synth-issues" data-anchor="synth-issues">2.3 合成质量问题、难度筛选与排坑记录<a class="heading-link" href="#synth-issues" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>合成数据直接决定 SFT 与 RL 的上限。在实际跑通数千次容器运行后，我们遇到并解决了五类最致命的数据与环境 Bug：<strong>初始空环境漏分</strong>、<strong>跨路线难度极化（全零组）</strong>、<strong>Excel 表头错读导致过半假阴性</strong>、<strong>视觉模板泛滥与容器联网黑洞</strong>以及<strong>LLM 复核串台 / 轨迹丢思维链 / 多卡 KV 失衡</strong>。每类问题的完整实测数据与修复案例收纳在下方折叠块中：</p>
+<h3 id="synth-issues" data-anchor="synth-issues">2.3 合成质量问题、难度筛选与缺陷修复<a class="heading-link" href="#synth-issues" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>在数千次容器合成与验证中，我们集中处理了五类影响训练有效性的质量问题：<strong>初始状态非零得分（no-op reward leakage）</strong>、<strong>任务难度极化（全零方差组）</strong>、<strong>Excel 表头定位假阴性</strong>、<strong>视觉模板占比过高与容器联网超时</strong>，以及<strong>二次复核信息泄露 / 轨迹思维链丢失 / 多卡负载不均</strong>。具体分析与修复数据见下方折叠块：</p>
 
 <details class="case-fold" id="case-synth-noop">
-  <summary><span class="case-tag">Bug 01</span><span>空得分 / 初始态漏分（No-op Reward Leakage）：27/30 早期 MCP 题空跑白拿 0.14–0.50</span><span class="case-meta">Audit-400 核心修复</span></summary>
+  <summary><span class="case-tag">Issue 01</span><span>初始状态非零得分（No-op Reward Leakage）：早期 MCP 留出集 27/30 题初态得分 0.14–0.50</span><span class="case-meta">Audit-400 修复</span></summary>
   <div class="case-body">
-    <p><strong>现象</strong>：早期未审计的 <code>eval_mcp_30</code>（指向初版 <code>mcp-world-1k-v1/tasks/</code>）在初始空环境直接运行 <code>verify.py</code> 时，竟有 <strong>27 / 30 题返回 <code>0.14–0.50</code> 的非零分</strong>。原因有二：其一，<code>verify.py</code> 中的负向断言（如「不得删除历史工单」「不得给错误收件人发邮件」）在模型什么都不做时天然通过并计入分子；其二，部分正向断言未校验「相对初态的新增记录」，被世界里预埋的历史记录直接满足。</p>
-    <p><strong>修复与验收</strong>：在 <code>office_verifier.py</code> 与 MCP <code>verify.py</code> 中统一执行<strong>「负向不送分 + 正向必须增量匹配」</strong>，并由 <code>Audit-400</code> 逐题强校验初始空环境得分。审计后 <strong>192 / 193 道 MCP 训练题初始态严格返回 <code>0.0</code></strong>；彻底剔除 1 道参考表缺失指标的坏题（<code>w17_harbor_legal__waste_fiscal_drift_greenwaste_notification</code>）与 1 道仍漏分 0.2 的题（<code>w19_metro_transit__wheelchair_lift_complaint_escalation</code>），并另行构建了 23 题零重叠、初始态全 0.0 的 <code>eval_mcp_23_repaired</code> 严格评测集。</p>
+    <p><strong>问题定位</strong>：对早期未审计的 <code>eval_mcp_30</code>（<code>mcp-world-1k-v1/tasks/</code>）在初始空环境下直接运行 <code>verify.py</code>，发现 <strong>27 / 30 题返回 <code>0.14–0.50</code> 的非零分</strong>。原因包括两类：一是负向断言（如「未删除历史工单」「未向错误收件人发送邮件」）在零操作时直接满足并计入得分分子；二是部分正向断言未校验相对初始状态的新增变化，被环境预置的历史记录直接触发。</p>
+    <p><strong>修复与验证</strong>：在 <code>office_verifier.py</code> 与 MCP <code>verify.py</code> 中统一实施「负向断言不单独给分 + 正向断言校验增量变化」，并由 <code>Audit-400</code> 逐题执行空环境回归测试。修复后 <strong>192 / 193 道 MCP 训练题初始状态严格返回 <code>0.0</code></strong>；剔除 1 道参考表缺失指标的不可解样本（<code>w17_harbor_legal__waste_fiscal_drift_greenwaste_notification</code>）与 1 道初始态仍得 0.2 的样本（<code>w19_metro_transit__wheelchair_lift_complaint_escalation</code>），并另行构建了 23 题零重叠、初始态全 0.0 的 <code>eval_mcp_23_repaired</code> 评测集。</p>
   </div>
 </details>
 
 <details class="case-fold" id="case-synth-difficulty">
-  <summary><span class="case-tag">Bug 02</span><span>难度筛选（4B Reward Sweep）：Office 全零组占 47% vs MCP 72% 组有有效梯度</span><span class="case-meta">472 题 × 4 Rollout 实测</span></summary>
+  <summary><span class="case-tag">Issue 02</span><span>难度分布筛选（4B Reward Sweep）：Office 全零组占 47.0% vs MCP 71.6% 存在组内方差</span><span class="case-meta">472 题 × 4 Rollout</span></summary>
   <div class="case-body">
-    <p>在线 GRPO 最怕「全 0 组」与「全 1 组」（组内标准差 <code>std = 0</code> 导致优势归零、白烧采样算力）。我们在启动 RL 前用 <code>Qwen3.5-4B SFT v3</code> 对全量 472 题跑了 4-rollout 难度扫频（<code>20261204-122531-sftv3-4b-reward-sweep</code>），实测截然不同的难度分布：</p>
+    <p>在 GRPO 中，全 0 组与全 1 组的组内标准差为 0，无法产生有效策略梯度。我们在 RL 前使用 <code>Qwen3.5-4B SFT v3</code> 对全部 472 道任务执行 4-rollout 难度摸底（<code>20261204-122531-sftv3-4b-reward-sweep</code>），统计如下：</p>
     <div class="scroll"><table class="num">
-      <thead><tr><th>数据子集</th><th>完整 4/4 评分题数</th><th>4B 均值 Reward</th><th>有方差组（有效梯度）</th><th>全零组 (All-0)</th><th>全满组 (All-1)</th></tr></thead>
+      <thead><tr><th>任务子集</th><th>完成 4/4 评分题数</th><th>4B 平均 Reward</th><th>存在方差组（有效梯度）</th><th>全零组 (All-0)</th><th>全满组 (All-1)</th></tr></thead>
       <tbody>
         <tr><td>Office（207 题池）</td><td>83</td><td><strong>0.1325</strong></td><td>44 (53.0%)</td><td><strong>39 (47.0%)</strong></td><td>0 (0.0%)</td></tr>
         <tr><td>MCP（265 题池）</td><td>88</td><td><strong>0.5796</strong></td><td><strong>63 (71.6%)</strong></td><td>5 (5.7%)</td><td>10 (11.4%)</td></tr>
@@ -1028,42 +1028,42 @@ fi</code></pre>
         <tr><td>↳ 其中 <code>mcp_original</code></td><td>19</td><td>0.7017</td><td>15 (78.9%)</td><td>1 (5.3%)</td><td>3 (15.8%)</td></tr>
       </tbody>
     </table></div>
-    <p><strong>决策价值</strong>：Office 文件任务对 4B 难度极高（近半数题目 4 次全挂，长尾耗时大）；MCP 任务则恰好落在 4B 的「甜点难度带」（均值 0.55、约 70% 题目组内有清晰方差）。这一实测直接决定了我们的 RL 课程策略：<strong>先用 191 道审计洁净 MCP 题跑通单域 RL 并验证跨域涨点，再以强化后的策略切入 398 题（MCP + Office）混合 DAPO（开启 <code>filter_groups</code> 过滤零方差组）</strong>。</p>
+    <p><strong>结论</strong>：Office 文件任务对 4B 模型难度偏高（近半数样本 4 次采样均为 0 分）；MCP 任务平均得分 0.55、约 70% 题目组内存在清晰方差。据此我们确定先在 191 道审计 MCP 任务上验证单域 RL，再向包含 Office 的 398 道混合任务池扩展并开启 DAPO 零方差组过滤（<code>filter_groups</code>）。</p>
   </div>
 </details>
 
 <details class="case-fold" id="case-synth-header">
-  <summary><span class="case-tag">Bug 03</span><span>Excel 表头误读导致过半低分冤假错案：修复后 78 题均分 +0.0512，低分腰斩</span><span class="case-meta">office_verifier.py 引擎红利</span></summary>
+  <summary><span class="case-tag">Issue 03</span><span>Excel 表头解析假阴性：修复 <code>_select_header_row()</code> 后 78 题均分 +0.0512，低分样本减少一半</span><span class="case-meta">office_verifier.py</span></summary>
   <div class="case-body">
-    <p><strong>根因</strong>：教师模型制作专业 Excel 报表时习惯在 Row 1–3 放表题与元信息、Row 4 才是真实列名，旧版 <code>read_table()</code> 硬取第 1 个非空行当表头，导致整张 Sheet 断言全败（首批 14 条 <code>&lt;0.5</code> 低分中超半数属误杀）。</p>
-    <p><strong>修复</strong>：在共用引擎 <code>office_verifier.py</code> 中新增 <code>_select_header_row()</code>（按断言已知列名在前 25 行精确定位表头，兜底跳过单格标题行），<strong>零模型重跑直接一键重算 78 条已完成非视觉轨迹</strong>：</p>
+    <p><strong>问题定位</strong>：教师模型生成的 Excel 工作表常在 Row 1–3 放置标题与元信息，实际列名位于 Row 4。旧版 <code>read_table()</code> 固定取首个非空行作为表头，导致整表断言误判失败（首批 14 条 <code>&lt;0.5</code> 低分中超过一半属于解析假阴性）。</p>
+    <p><strong>修复效果</strong>：由于所有 Office 任务共用同一份 <code>office_verifier.py</code>，补入 <code>_select_header_row()</code>（在前 25 行内按断言已知列名匹配表头，并跳过单格标题行）后，无需重跑模型即可重算已完成 78 条轨迹得分：</p>
     <div class="scroll"><table class="num">
       <thead><tr><th>指标（78 条已完成非视觉任务）</th><th>修复前</th><th>修复后</th><th>变化</th></tr></thead>
       <tbody>
         <tr><td>平均 <code>partial_credit</code></td><td>0.6978</td><td><strong>0.7490</strong></td><td><span class="metric-delta">+0.0512</span></td></tr>
         <tr><td><code>== 1.0</code> 满分任务数</td><td>3 条</td><td><strong>4 条</strong></td><td><span class="metric-delta">+1</span>（<code>11087c66</code>: 0.214 → 1.000）</td></tr>
-        <tr><td><code>≥ 0.8</code> 高分任务数</td><td>29 条</td><td><strong>33 条</strong></td><td><span class="metric-delta">+4</span>（<code>12415b31</code> 等翻盘）</td></tr>
-        <tr><td><code>&lt; 0.5</code> 低分任务数</td><td>14 条</td><td><strong>6 条</strong></td><td><span class="metric-delta">−8（腰斩过半）</span></td></tr>
+        <tr><td><code>≥ 0.8</code> 高分任务数</td><td>29 条</td><td><strong>33 条</strong></td><td><span class="metric-delta">+4</span>（含 <code>12415b31</code> 恢复正常得分）</td></tr>
+        <tr><td><code>&lt; 0.5</code> 低分任务数</td><td>14 条</td><td><strong>6 条</strong></td><td><span class="metric-delta">−8（下降 57%）</span></td></tr>
       </tbody>
     </table></div>
   </div>
 </details>
 
 <details class="case-fold" id="case-synth-vision">
-  <summary><span class="case-tag">Bug 04</span><span>视觉模板泛滥（65.4%）与容器联网黑洞（单题 100 步无效请求）</span><span class="case-meta">源头硬屏蔽 + --offline 隔离</span></summary>
+  <summary><span class="case-tag">Issue 04</span><span>视觉模板占比过高（65.4%）与沙箱外网请求超时（单题 100 步无效请求）</span><span class="case-meta">模板过滤 + --offline 隔离</span></summary>
   <div class="case-body">
-    <p><strong>1. 源头砍掉视觉模板</strong>：早期 489 条合成任务中 <strong>65.4%（320 条）</strong>要求画 PPT/图表/地图，其中 <strong>88.8%（284 条）</strong>来自单个模板 <code>b1_performance_analysis_presentation.md</code>。纯文本模型读取文本 PDF 用 <code>pymupdf</code>/<code>pdfplumber</code> 毫无压力，唯独盲调画图坐标会陷入几十步死循环。在 <code>classify</code> 阶段硬屏蔽 8 个视觉/媒体模板后，有效产出率提升 ~3×，教师平均交互步数从 65 步降至 28 步。</p>
-    <p><strong>2. 沙箱断外网仅放行宿主机 vLLM</strong>：早期地图任务 <code>02a2c5d7</code> 跑了 192 步 / 53.5 分钟，其中 <strong>100 步（63% 耗时）</strong>在盲猜 GitHub 仓库与撞 WAF 找底图。直接加 <code>--network none</code> 会断开宿主机 vLLM；最终在 rootless Docker 中采用 <code>--dns 127.0.0.1 --dns-search .</code> + 容器预装办公库，使外网域名毫秒级失败、宿主机推理 IP 保持 <code>200 OK</code>。</p>
+    <p><strong>1. 视觉模板过滤</strong>：早期 489 条合成任务中 <strong>65.4%（320 条）</strong>涉及 PPT 排版、图表绘制或地图渲染，其中 <strong>88.8%（284 条）</strong>集中于单模板 <code>b1_performance_analysis_presentation.md</code>。纯文本模型可通过 <code>pymupdf</code>/<code>pdfplumber</code> 读取文本 PDF，但无法检验图形排版效果。在 <code>classify</code> 阶段屏蔽 8 个视觉类模板后，有效产出率提升约 3×，教师平均交互步数由 65 步降至 28 步。</p>
+    <p><strong>2. 沙箱网络隔离</strong>：早期地图任务 <code>02a2c5d7</code> 共执行 192 步 / 53.5 分钟，其中 <strong>100 步（63% 耗时）</strong>消耗在无效外网检索。由于 <code>--network none</code> 会同时切断宿主机 vLLM 访问，最终在 rootless Docker 中采用 <code>--dns 127.0.0.1 --dns-search .</code> 并预装办公依赖，使外网域名立即失败而宿主机推理接口保持可达。</p>
   </div>
 </details>
 
 <details class="case-fold" id="case-synth-infra">
-  <summary><span class="case-tag">Bug 05</span><span>LLM 复核防串台、opencode.db 思维链无损导出与多卡 EndpointPool 均衡</span><span class="case-meta">3 条关键工程防线</span></summary>
+  <summary><span class="case-tag">Issue 05</span><span>LLM 二次复核信息泄露、<code>opencode.db</code> 思维链导出与多卡 <code>EndpointPool</code> 负载均衡</span><span class="case-meta">数据管线可靠性</span></summary>
   <div class="case-body">
     <ul>
-      <li><strong>LLM Double-Check 防串台红线</strong>：仅对文本/措辞类失败断言（<code>doc_contains_all</code> 等）触发复核，硬表格/数值失败严格认 Python；<strong>严禁喂入参考答案正文</strong>（防止评委将参考数字串台当成候选所写）；强制评委输出 verbatim <code>candidate_quote</code> 并由 Python 硬校验该引文确实出现在候选交付文件中（实测 1.9 s/条，0 误救真错题 <code>013f0530</code>，精准救回措辞误杀 <code>1c8f54a1</code>: 0.417 → 0.917）。</li>
-      <li><strong>优先读 <code>opencode.db</code> 保思维链</strong>：<code>opencode run --format json</code> 生成的 <code>solver.jsonl</code> 会完全丢弃 <code>reasoning</code>；完整 <code>reasoning_content</code>、结构化 <code>tool_calls</code> 与后台 <code>synthetic</code> 消息存于 <code>opencode.db</code> 的 <code>session_message</code> 表中，导出脚本优先读 DB 落盘自包含 <code>trajectories.jsonl</code>。</li>
-      <li><strong><code>EndpointPool</code> 动态最少负载路由</strong>：静态取模 <code>endpoints[idx % n]</code> 在长短任务混跑时曾导致 8000 端口积压 9 个任务、Prefix Cache 从 ~90% 暴跌至 <strong>19.6%</strong>；改为动态最少负载路由 + TP=1 单卡控在 4–5 并发后，4 卡精确维持 <code>5/5/5/5</code> 均衡吞吐。</li>
+      <li><strong>防止二次复核参考信息泄露</strong>：轻量 LLM 复核仅作用于文本措辞类失败断言（<code>doc_contains_all</code> 等），数值与表结构失败严格采信程序验证结果；复核提示词<strong>不传入参考答案正文</strong>，并要求输出逐字引文 <code>candidate_quote</code> 由 Python 校验其存在于候选文件中（平均 1.9 s/条，对错误样本 <code>013f0530</code> 保持 0.278，对纯措辞假阴性 <code>1c8f54a1</code> 修正为 0.917）。</li>
+      <li><strong>从 <code>opencode.db</code> 导出完整轨迹</strong>：<code>opencode run --format json</code> 输出的 <code>solver.jsonl</code> 会丢失 <code>reasoning</code> 字段；完整 <code>reasoning_content</code>、<code>tool_calls</code> 与后台 <code>synthetic</code> 消息存于 <code>opencode.db</code> 的 <code>session_message</code> 表，导出脚本优先读取数据库以保证 SFT 轨迹无损。</li>
+      <li><strong>动态负载均衡（<code>EndpointPool</code>）</strong>：静态取模分配端点在长短任务混跑时曾导致单端口积压 9 个任务、Prefix Cache 命中率由 ~90% 降至 <strong>19.6%</strong>；改为动态最少负载调度并将 TP=1 单卡控制在 4–5 并发后，4 卡维持 <code>5/5/5/5</code> 均衡吞吐。</li>
     </ul>
   </div>
 </details>
@@ -1071,30 +1071,30 @@ fi</code></pre>
 
 <section class="chapter" id="practice-sft">
 <h2 data-anchor="practice-sft">第三节：SFT<a class="heading-link" href="#practice-sft" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">SFT 阶段以本地 <code>Qwen3.8-27B</code> 为教师，在 <strong>OpenCode harness</strong> 下对合成的 Office 与 MCP 任务进行离线采样，筛选 <code>completed</code> 且验证得分达到阈值（初期 <code>reward &gt;= 0.75</code>，后续收紧至 <code>&gt;= 0.80</code>）的高质量长程轨迹，经 <code>prepare_sft_data.py</code> 无损转换为 veRL 多轮 Parquet 格式，在 Uni-Agent 上对 <code>Qwen3.5-4B</code> 与 <code>Qwen3.5-9B</code> 执行多轮思考 + 工具调用冷启动训练。</p>
+<p class="lead">SFT 阶段采用本地 <code>Qwen3.8-27B</code> 配合 <strong>OpenCode harness</strong> 对合成的 Office 与 MCP 任务进行离线采样，筛选状态为 <code>completed</code> 且验证得分达到阈值（v1 采用 <code>reward &gt;= 0.75</code>，v2/v3 收紧至 <code>&gt;= 0.80</code>）的轨迹，经 <code>prepare_sft_data.py</code> 转换为 veRL 多轮 Parquet 格式，在 Uni-Agent 中对 <code>Qwen3.5-4B</code> 与 <code>Qwen3.5-9B</code> 进行多轮思考与工具调用微调。</p>
 
-<h3 id="sft-data" data-anchor="sft-data">3.1 轨迹采集、筛选演进与数据分布<a class="heading-link" href="#sft-data" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>我们将「按质量筛选」与「转 Parquet 格式」严格解耦：先用 <code>infer.py</code> 批量采样并从 <code>opencode.db</code> 导出自包含 <code>trajectories.jsonl</code>，再用确定性规则筛出完整收尾且高分的轨迹，最后送入 <code>prepare_sft_data.py</code> 生成训练文件。训练数据历经三轮迭代，逐步从纯 Office 扩展至 Office + MCP 混合池，并把教师 <code>reasoning_effort</code> 固定为 <code>medium</code> 以抑制无效冗长思维链：</p>
+<h3 id="sft-data" data-anchor="sft-data">3.1 轨迹筛选与数据分布<a class="heading-link" href="#sft-data" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>轨迹筛选与格式转换保持解耦：<code>infer.py</code> 采样并从 <code>opencode.db</code> 导出自包含 <code>trajectories.jsonl</code>，随后按完成状态与得分阈值过滤，再由 <code>prepare_sft_data.py</code> 生成训练 Parquet。数据历经三版迭代，从纯 Office 扩展至 Office + MCP 混合集，并将教师采样配置固定为 <code>reasoning_effort=medium</code> 以控制无效推理长度：</p>
 
 <div class="scroll"><table class="num wide-first">
-<thead><tr><th>SFT 数据版本</th><th>筛选口径与领域配比</th><th>轨迹条数</th><th>Assistant 轮次（均 / 中位 / 最大）</th><th>单条平均字符数</th><th>3 Epochs 总 Tokens</th><th>对应训练步数（BS=8）</th></tr></thead>
+<thead><tr><th>SFT 数据版本</th><th>筛选口径与领域构成</th><th>轨迹数</th><th>Assistant 轮次（均 / 中位 / 最大）</th><th>单条平均字符数</th><th>3 Epochs 总 Tokens</th><th>训练步数（BS=8）</th></tr></thead>
 <tbody>
-<tr><td><code>v1_ge075</code></td><td>纯 Office · <code>reward ≥ 0.75</code> · 早期默认 thinking</td><td><strong>114</strong></td><td>39.6 / 35.5 / 139</td><td>318,354</td><td>0.0283 B</td><td>42 steps</td></tr>
+<tr><td><code>v1_ge075</code></td><td>纯 Office · <code>reward ≥ 0.75</code> · 默认 thinking</td><td><strong>114</strong></td><td>39.6 / 35.5 / 139</td><td>318,354</td><td>0.0283 B</td><td>42 steps</td></tr>
 <tr><td><code>v2_med_ge080</code></td><td>纯 Office · <code>reward ≥ 0.80</code> · <code>reasoning_effort=medium</code></td><td><strong>207</strong></td><td>34.8 / 31.0 / 119</td><td>218,758</td><td>0.0416 B</td><td>75 steps</td></tr>
 <tr><td><code>v3_med_ge080</code></td><td><strong>Office (207) + MCP (265)</strong> · <code>reward ≥ 0.80</code> · <code>medium</code></td><td><strong>472</strong></td><td>22.3 / 16.0 / 119</td><td>156,196</td><td>0.0846 B</td><td>177 steps</td></tr>
 </tbody>
 </table></div>
 
-<p>所有 SFT 实验在 <strong>2×H200</strong> 上采用统一超参（<code>MAX_LENGTH=98304</code>、<code>TRUNCATION=right</code>、<code>TRAIN_BATCH_SIZE=8</code>、<code>LR=1e-5</code>、<code>TOTAL_EPOCHS=3</code>、<code>use_fused_kernels=true</code>，4B 峰值显存 75.0 GB，9B 峰值显存 124.9 GB）。下图给出 27B 教师在 Office（336 有效题）与 MCP（556 有效题）上的真实采样 reward 分布，以及 TensorBoard 记录的各版本 SFT <code>train/loss</code> 收敛曲线：</p>
+<p>所有 SFT 实验均在 <strong>2×H200</strong> 上运行，统一训练超参为 <code>MAX_LENGTH=98304</code>、<code>TRUNCATION=right</code>、<code>TRAIN_BATCH_SIZE=8</code>、<code>LR=1e-5</code>、<code>TOTAL_EPOCHS=3</code>、<code>use_fused_kernels=true</code>（4B 峰值显存 75.0 GB，9B 峰值显存 124.9 GB）。下图汇总 27B 教师在 Office（336 有效题）与 MCP（556 有效题）上的得分分布，以及 TensorBoard 记录的 SFT <code>train/loss</code> 曲线：</p>
 
 <figure class="diagram-card">
   <div class="diagram-head">
-    <span class="diagram-title">图 P4 · 27B 教师采样 Reward 分布与 Uni-Agent 多轮 SFT 实测 Loss 曲线</span>
-    <span class="badge badge-accent">实测采样 + TensorBoard</span>
+    <span class="diagram-title">图 P4 · 教师模型采样 Reward 分布与多轮 SFT 训练 Loss 曲线</span>
+    <span class="badge badge-accent">采样分布 + TensorBoard</span>
   </div>
-  <svg viewBox="0 0 880 344" role="img" aria-label="Qwen3.8-27B教师采样Reward分布与Uni-Agent多轮SFT训练Loss实测曲线">
+  <svg viewBox="0 0 880 344" role="img" aria-label="Qwen3.8-27B教师采样Reward分布与Uni-Agent多轮SFT训练Loss曲线">
 <rect x="8" y="8" width="424" height="328" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
-<text x="24" y="32" font-family="var(--text)" font-size="12" font-weight="700" fill="var(--heading)">A. 27B 教师采样 Reward 分布（有效完成轨迹占比）</text>
+<text x="24" y="32" font-family="var(--text)" font-size="12" font-weight="700" fill="var(--heading)">A. 教师模型采样 Reward 分布（已完成轨迹占比）</text>
 <rect x="24" y="43" width="11" height="11" rx="2.5" fill="var(--link)"/>
 <text x="40" y="52.5" font-family="var(--text)" font-size="10" fill="var(--ink)">Office (n=336, 均 0.77)</text>
 <rect x="192" y="43" width="11" height="11" rx="2.5" fill="var(--ok-fg)"/>
@@ -1141,10 +1141,10 @@ fi</code></pre>
 <rect x="380.6" y="132.3" width="14.2" height="141.7" rx="2" fill="var(--link)" fill-opacity="0.88"/>
 <rect x="396.8" y="128.7" width="14.2" height="145.3" rx="2" fill="var(--ok-fg)" fill-opacity="0.88"/>
 <text x="395.8" y="288" text-anchor="middle" font-family="var(--mono)" font-size="9" fill="var(--muted)">0.9</text>
-<text x="232.0" y="304" text-anchor="middle" font-family="var(--text)" font-size="9.8" fill="var(--muted)">确定性验证得分区间（右侧高亮为 SFT 入选区）</text>
+<text x="232.0" y="304" text-anchor="middle" font-family="var(--text)" font-size="9.8" fill="var(--muted)">确定性验证得分区间（右侧阴影为 SFT 筛选区间）</text>
 <text x="220" y="322" text-anchor="middle" font-family="var(--mono)" font-size="8.9" fill="var(--muted)">Office ≥0.80: 178/336 (53.0%) · MCP ≥0.80: 283/556 (50.9%)</text>
 <rect x="446" y="8" width="426" height="328" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
-<text x="462" y="32" font-family="var(--text)" font-size="12" font-weight="700" fill="var(--heading)">B. 多轮 SFT 训练 Loss 曲线（实测 TensorBoard）</text>
+<text x="462" y="32" font-family="var(--text)" font-size="12" font-weight="700" fill="var(--heading)">B. 多轮 SFT 训练 Loss 曲线（TensorBoard 记录）</text>
 <line x1="496" y1="274.0" x2="854" y2="274.0" stroke="var(--line)" stroke-dasharray="3 3"/>
 <text x="490" y="277.5" text-anchor="end" font-family="var(--mono)" font-size="9.4" fill="var(--muted)">0.20</text>
 <line x1="496" y1="233.6" x2="854" y2="233.6" stroke="var(--line)" stroke-dasharray="3 3"/>
@@ -1185,11 +1185,11 @@ fi</code></pre>
 <text x="675.0" y="304" text-anchor="middle" font-family="var(--text)" font-size="9.8" fill="var(--muted)">训练进度（归一化 3 Epochs · LR=1e-5 · MAX_LEN=96K）</text>
 <text x="660" y="322" text-anchor="middle" font-family="var(--mono)" font-size="8.9" fill="var(--muted)">终值 Loss: 4B v1=0.351 · v2=0.294 · v3=0.268 · 9B v3=0.239</text>
 </svg>
-  <figcaption>图 P4：Panel A 统计 <code>Qwen3.8-27B</code> 在 Office（均值 0.766，<code>≥0.75</code> 占 64.0%，<code>≥0.80</code> 占 53.0%）与 MCP（均值 0.701，满分 168 条，<code>≥0.80</code> 占 50.9%）上的得分分布；Panel B 绘制 TensorBoard 实测 3 epochs <code>train/loss</code>（4B v1 0.659→0.351，4B v2 0.602→0.294，4B v3 0.633→0.268，9B v3 0.593→0.239），引入 MCP 轨迹后数据多样性翻倍且收敛平滑。</figcaption>
+  <figcaption>图 P4：Panel A 为 <code>Qwen3.8-27B</code> 在 Office（均分 0.766，<code>≥0.75</code> 占 64.0%，<code>≥0.80</code> 占 53.0%）与 MCP（均分 0.701，满分 168 条，<code>≥0.80</code> 占 50.9%）上的得分分布；Panel B 为 TensorBoard 3 epochs <code>train/loss</code> 曲线（4B v1 0.659→0.351，4B v2 0.602→0.294，4B v3 0.633→0.268，9B v3 0.593→0.239）。</figcaption>
 </figure>
 
-<h3 id="sft-results" data-anchor="sft-results">3.2 SFT 评测结果汇总<a class="heading-link" href="#sft-results" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以下所有冻结评测统一采用 <code>qwen3_safe</code> reasoning parser + <code>qwen3_coder</code> tool parser、<code>temperature=0.7</code>、<code>max_tokens=32768</code>，按全题集分母统计（<code>OfficeQA-Pro</code> 133 题、<code>AutomationBench</code> 600 题、内部留出集 <code>eval_mcp_30</code> 与严格修复无漏分集 <code>eval_mcp_23_repaired</code>）：</p>
+<h3 id="sft-results" data-anchor="sft-results">3.2 SFT 评测结果<a class="heading-link" href="#sft-results" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><strong>评测口径</strong>：除首行标注原版 <code>qwen3</code> parser 外，其余结果统一使用 <code>qwen3_safe</code> reasoning parser 与 <code>qwen3_coder</code> tool-call parser、<code>temperature=0.7</code>、<code>max_tokens=32768</code>，所有基准均按完整题集分母统计（<code>OfficeQA-Pro</code> /133、<code>AutomationBench</code> /600、内部留出集 <code>eval_mcp_30</code> /30 与严格修复集 <code>eval_mcp_23_repaired</code> /23）：</p>
 
 <div class="scroll"><table class="num">
 <thead><tr><th>模型</th><th><code>OfficeQA-Pro</code> (133 题)</th><th><code>AutomationBench</code> (600 题)</th><th><code>eval_mcp_30</code> (30 题全分母)</th><th><code>eval_mcp_23_repaired</code> (23 严格新题)</th></tr></thead>
@@ -1202,71 +1202,71 @@ fi</code></pre>
 <tr><td><code>Qwen3.5-9B Base</code>（<code>qwen3_safe</code>）</td><td>24.06% (32/133)</td><td>1.33% (8/600)</td><td>0.5117 (30/30)</td><td>—</td></tr>
 <tr><td><code>Qwen3.5-9B SFT v2</code>（207 Office）</td><td><strong>30.83%</strong> (41/133) <span class="metric-delta">+6.77%</span></td><td>3.50% (21/600)</td><td>0.3614 (27/30)</td><td>—</td></tr>
 <tr><td><code>Qwen3.5-9B SFT v3</code>（472 Office+MCP）</td><td>15.04% (20/133)</td><td><strong>10.17%</strong> (61/600) <span class="metric-delta">+8.84%</span></td><td>—</td><td>—</td></tr>
-<tr><td><code>Qwen3.8-27B Teacher</code>（参考上限）</td><td>54.14% (72/133)</td><td>35.50% (213/600)</td><td>—</td><td>—</td></tr>
+<tr><td><code>Qwen3.8-27B Teacher</code>（教师参照）</td><td>54.14% (72/133)</td><td>35.50% (213/600)</td><td>—</td><td>—</td></tr>
 </tbody>
 </table></div>
 
-<p><strong>关键实验判断</strong>：纯 Office 单域小数据（v1 / v2）对 4B 收益有限，甚至会在跨 SaaS 场景出现工具调用退化（<code>eval_mcp_30</code> 完成率由 30/30 跌至 14/30）；<strong>混入 265 条多源 MCP 轨迹形成 <code>SFT v3</code> 后，<code>Qwen3.5-4B</code> 在 <code>OfficeQA-Pro</code>（+6.02%）、<code>AutomationBench</code>（9.3× 提升至 4.67%）与 <code>eval_mcp_30</code>（+0.161）三线同步大幅跃升</strong>，验证了「文件沙盒 + 工具状态机」双路线联合冷启动的互补价值，也为下一节在线 RL 提供了扎实的初始策略。</p>
+<p><strong>实验观察</strong>：仅使用纯 Office 轨迹（v1 / v2）时，4B 在 <code>OfficeQA-Pro</code> 上提升有限，且在工具交互评测 <code>eval_mcp_30</code> 上出现完成率下降（30/30 → 14/30）；<strong>合并 265 条多源 MCP 轨迹构成 <code>SFT v3</code> 后，<code>Qwen3.5-4B</code> 在 <code>OfficeQA-Pro</code>（+6.02%）、<code>AutomationBench</code>（0.50% → 4.67%）与 <code>eval_mcp_30</code>（+0.161）三项指标同步提升</strong>，说明文件处理与工具状态机两类轨迹在多轮规划能力上具有互补性。</p>
 
-<h3 id="sft-issues" data-anchor="sft-issues">3.3 SFT 阶段遇到的核心问题与诊断<a class="heading-link" href="#sft-issues" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>SFT 推进过程中我们定位了三个直接影响小模型多轮可用性的深层问题，具体案例与修复细节见折叠块：</p>
+<h3 id="sft-issues" data-anchor="sft-issues">3.3 常见问题与排查记录<a class="heading-link" href="#sft-issues" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>SFT 与基线评测阶段定位了三类影响多轮执行稳定性的具体问题，详细分析见折叠块：</p>
 
 <details class="case-fold" id="case-sft-parser">
-  <summary><span class="case-tag">Case S1</span><span>开思考漏写 <code>&lt;/think&gt;</code> 导致多轮协议全崩：<code>qwen3_safe_reasoning_parser.py</code> 救回 +16.5% OQA</span><span class="case-meta">vLLM 流式解析修复</span></summary>
+  <summary><span class="case-tag">Case S1</span><span>开启思考模式遗漏 <code>&lt;/think&gt;</code> 导致工具解析中断：<code>qwen3_safe_reasoning_parser.py</code> 修复</span><span class="case-meta">vLLM 流式解析</span></summary>
   <div class="case-body">
-    <p><strong>现象</strong>：使用 vLLM 内置 <code>--reasoning-parser qwen3 --tool-call-parser qwen3_coder</code> 评测时，<code>Qwen3.5-4B / 9B Base</code> 在多轮交互第 6–15 轮频繁漏掉闭合标签 <code>&lt;/think&gt;</code> 就直接输出 <code>&lt;tool_call&gt;</code>。内置 parser 把整段工具调用吞进 <code>reasoning_content</code>，向 OpenCode 返回 <code>tool_calls=[]</code> 导致提前判停——4B/9B 在 <code>AutomationBench</code> 上双双 <strong>0.00%</strong>，在 <code>OfficeQA-Pro</code> 上分别只有 <strong>7.52% / 2.26%</strong>，在 4 题 Pilot 上 4/4 归零。</p>
-    <p><strong>修复</strong>：编写 <code>qwen3_safe_reasoning_parser.py</code>（继承 <code>Qwen3ReasoningParser</code>）：当 <code>&lt;/think&gt;</code> 正常出现时行为与原版 100% 一致；若在未闭合思考态中检测到 <code>&lt;tool_call&gt;</code>，将其视为隐式思考边界切入 <code>content</code> 交由 <code>qwen3_coder</code> 解析（同时兼容流式与非流式）。仅此一项修复，<code>4B Base</code> 的 <code>OfficeQA-Pro</code> 立刻从 7.52% 恢复至 <strong>24.06%</strong>，<code>9B Base</code> 从 2.26% 恢复至 <strong>24.06%</strong>，为后续所有 SFT/RL 评测建立了真实可信的基线。</p>
+    <p><strong>现象</strong>：使用 vLLM 默认 <code>--reasoning-parser qwen3 --tool-call-parser qwen3_coder</code> 时，<code>Qwen3.5-4B / 9B Base</code> 在第 6–15 轮频繁遗漏闭合标签 <code>&lt;/think&gt;</code> 即输出 <code>&lt;tool_call&gt;</code>。默认 parser 将工具调用归入 <code>reasoning_content</code>，向 OpenCode 返回空 <code>tool_calls</code> 导致会话提前终止，使 4B/9B 在 <code>AutomationBench</code> 上均为 <strong>0.00%</strong>，在 <code>OfficeQA-Pro</code> 上分别为 <strong>7.52% / 2.26%</strong>。</p>
+    <p><strong>修复</strong>：实现 <code>qwen3_safe_reasoning_parser.py</code>（继承 <code>Qwen3ReasoningParser</code>）：存在 <code>&lt;/think&gt;</code> 时保持原逻辑不变；未闭合思考态中出现 <code>&lt;tool_call&gt;</code> 时将其识别为隐式思考边界并交由 <code>qwen3_coder</code> 解析（同时兼容流式与非流式接口）。修复后 <code>4B Base</code> 与 <code>9B Base</code> 在 <code>OfficeQA-Pro</code> 上均恢复至 <strong>24.06%</strong>。</p>
   </div>
 </details>
 
 <details class="case-fold" id="case-sft-9b">
-  <summary><span class="case-tag">Case S2</span><span>9B SFT v3 跨分布分化：AutomationBench 飙升至 10.17%，OfficeQA-Pro 却从 30.83% 回落至 15.04%</span><span class="case-meta">模型容量与配比敏感性</span></summary>
+  <summary><span class="case-tag">Case S2</span><span>9B SFT v3 跨分布权衡：AutomationBench 升至 10.17%，OfficeQA-Pro 由 30.83% 降至 15.04%</span><span class="case-meta">模型规模与配比敏感性</span></summary>
   <div class="case-body">
-    <p>对比 4B 与 9B 在同一份 <code>v3_med_ge080</code>（207 Office + 265 MCP，3 epochs）上的表现可以发现显著的规模分化：4B 两条基准同步大涨；而 9B 虽然 <code>AutomationBench</code> 从 3.50% 暴涨至 <strong>10.17%（61/600）</strong>，<code>OfficeQA-Pro</code> 却从 v2 的 30.83% 跌至 15.04%（尽管提交率高达 107/133）。排查显示 9B 在 3 epochs 上 loss 已压低至 <code>0.239</code>，对短轮次 MCP API 调用模式发生轻度过拟合，挤压了长文档数值检索的保守校验习惯。因此后续在线 RL 选定双线均衡的 <strong><code>4B SFT v3</code></strong> 作为主起点。</p>
+    <p>在相同的 <code>v3_med_ge080</code>（207 Office + 265 MCP，3 epochs）配置下，4B 在两类基准上同步提升；而 9B 虽然 <code>AutomationBench</code> 从 3.50% 升至 <strong>10.17%（61/600）</strong>，<code>OfficeQA-Pro</code> 却由 v2 的 30.83% 回落至 15.04%（尽管提交率达 107/133）。排查表明 9B 在 3 epochs 后训练 loss 降至 <code>0.239</code>，对短轮次 MCP 调用模式出现过拟合，削弱了多文档长程检索的核验习惯。因此后续在线 RL 选用表现更均衡的 <strong><code>4B SFT v3</code></strong> 作为初始策略。</p>
   </div>
 </details>
 
 <details class="case-fold" id="case-sft-pilot">
-  <summary><span class="case-tag">Case S3</span><span>4 题 Pilot 蒸馏空间验证与坚决剔除 <code>incomplete</code> 半截轨迹</span><span class="case-meta">27B 0.874 vs 4B 0.481 (3.2× 步数)</span></summary>
+  <summary><span class="case-tag">Case S3</span><span>4 题 Pilot 基线对比与剔除 <code>incomplete</code> 未完结轨迹</span><span class="case-meta">27B 0.874 vs 4B 0.481 (3.2× 步数)</span></summary>
   <div class="case-body">
-    <p>在 4 道代表性非视觉办公题（<code>05dbdaa5 / 070ce67d / 028dbdf4 / 01345e17</code>）上，<code>Qwen3.8-27B</code> 均分 <strong>0.8743</strong>（均 22.5 步），而 <code>Qwen3.5-4B</code> 关思考均分仅 <strong>0.4806</strong> 且耗费 <strong>72.3 步（3.2×）</strong>，暴露出长清单写 7 条便偷懒省略（<code>070ce67d</code> 要求 60 条 SOP）与盲目调用错误工具等典型短板。</p>
-    <p>在筛选 SFT 轨迹时我们总结出两条硬规则：第一，<strong>不死卡 <code>reward == 1.0</code></strong>（许多 0.80–0.96 轨迹核心逻辑全对，放宽至 0.75/0.80 可倍增有效样本量）；第二，<strong>坚决剔除 <code>status == incomplete</code> 轨迹</strong>——部分未写 <code>.done</code> 的轨迹即便文件得分高达 0.96，末尾却是 <code>"Let me verify..."</code> 半句话中止，喂进 SFT 会让学生学会半途停机。</p>
+    <p>在 4 道代表性非视觉办公任务（<code>05dbdaa5 / 070ce67d / 028dbdf4 / 01345e17</code>）上，<code>Qwen3.8-27B</code> 均分 <strong>0.8743</strong>（均 22.5 步），而 <code>Qwen3.5-4B</code> 关闭思考时均分 <strong>0.4806</strong> 且耗时 <strong>72.3 步（3.2×）</strong>，主要短板集中在长列表截断省略（如 <code>070ce67d</code> 要求 60 条 SOP 仅输出前 7 条）与重复工具试错。</p>
+    <p>轨迹筛选遵循两条原则：第一，保留 <code>0.75–0.96</code> 区间的高质量轨迹而不局限于 <code>1.0</code>，以保证样本覆盖度；第二，严格剔除 <code>status == incomplete</code> 的样本——部分未写入 <code>.done</code> 标记的轨迹虽交付文件得分较高，但末尾常在中间推理处截断，直接用于 SFT 会引入异常终止行为。</p>
   </div>
 </details>
 </section>
 
 <section class="chapter" id="practice-rl">
 <h2 data-anchor="practice-rl">第四节：RL<a class="heading-link" href="#practice-rl" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">本节呈现<strong>单领域 RL（办公 / MCP 业务任务）</strong>的完整实操进展：以 <code>Qwen3.5-4B SFT v3</code>（<code>global_step_177</code>）为初始策略，在 <strong>4×H200</strong> 上通过 <strong>Uni-Agent Gateway + veRL V1 <code>colocate_async</code> + OpenCode Harness</strong> 对 191 道审计洁净 MCP 任务跑通在线 Hybrid GRPO（SwanLab Run <a href="https://swanlab.cn/@67r/uni-agent-mcp-grpo/runs/tj1foggo"><code>tj1foggo</code></a>，74 steps），GPU 1 本地 <code>Qwen3.8-27B</code> 充当 Rubric Judge，全程零外部 API。</p>
+<p class="lead">本节介绍<strong>单领域 RL（办公 / MCP 业务任务）</strong>的训练配置、稳定性技巧与评测结果。实验以 <code>Qwen3.5-4B SFT v3</code>（<code>global_step_177</code>）为初始策略，在 <strong>4×H200</strong> 上基于 <strong>Uni-Agent Gateway + veRL V1 <code>colocate_async</code> + OpenCode Harness</strong> 对 191 道审计 MCP 任务运行在线 Hybrid GRPO（SwanLab Run <a href="https://swanlab.cn/@67r/uni-agent-mcp-grpo/runs/tj1foggo"><code>tj1foggo</code></a>，74 steps），另以单卡本地 <code>Qwen3.8-27B</code> 执行轻量 Rubric 评判。</p>
 
-<h3 id="rl-setup" data-anchor="rl-setup">4.1 系统配置与关键训练技巧<a class="heading-link" href="#rl-setup" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>多轮长程 Agent RL 极易在吞吐瓶颈、训推概率漂移、熵塌陷与响应长度爆炸四个维度失控。结合四轮失败/调优迭代与 SwanLab 监控，我们在 4 卡上收敛出以下五项经过实测验证的核心技巧：</p>
+<h3 id="rl-setup" data-anchor="rl-setup">4.1 训练配置与关键技巧<a class="heading-link" href="#rl-setup" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>多轮 Agent RL 的主要稳定性风险集中在采样吞吐瓶颈、训推概率偏移、策略熵塌陷与响应长度发散。经多轮对照实验，4 卡配置收敛至以下五项核心设置：</p>
 
 <div class="scroll"><table class="num">
-<thead><tr><th>模块</th><th>关键配置（<code>launch_mcp191_hybrid_grpo.sh</code> / <code>train_grpo.sh</code>）</th><th>解决的核心问题</th></tr></thead>
+<thead><tr><th>模块</th><th>关键配置（<code>launch_mcp191_hybrid_grpo.sh</code> / <code>train_grpo.sh</code>）</th><th>设计目的</th></tr></thead>
 <tbody>
-<tr><td>异步共卡调度</td><td><code>trainer.use_v1=True</code> · <code>trainer_mode=colocate_async</code> · <code>num_warmup_batches=1</code> · <code>transfer_queue.enable=True</code> · FSDP2 <code>param/optimizer_offload=True</code> · vLLM <code>gpu_mem_util=0.32</code> · NCCL 权重热同步</td><td>4 张 H200 无需拆训练/推理池，在共卡下重叠容器环境等待与批量推理，维持 16 并发容器采样。</td></tr>
-<tr><td>TITO 与 Staleness 控制</td><td>Uni-Agent Gateway 代理 OpenCode，保留采样原 token IDs 与 <code>calculate_log_probs=True</code>；veRL V1 默认 <code>max_off_policy_threshold=8</code> 驱逐过时组</td><td>实测 <code>rollout_corr/kl = 0.00029–0.00064</code>、<code>pearson = 0.9994</code>（零训推模板漂移）；精准驱逐 3 组 staleness 9–10 样本。</td></tr>
-<tr><td>Hybrid 混合奖励</td><td><code>0.8 × tests/verify.py</code> 确定性状态断言 + <code>0.2 × rubric_judge.py</code>（本地 27B 审阅最小状态 Diff）</td><td>在保持硬断言不可作弊的同时，补充连续细粒度信号，堵住「改对字段但漏掉关键业务内容」的漏洞。</td></tr>
-<tr><td>Length-Budget Curriculum</td><td><code>MAX_PROMPT=8192</code> · <code>MAX_RESPONSE=32768</code>（总 40K）· <code>TURN_TOKENS=4096</code></td><td>隐式长度正则：把 Step 1 起始分从 0.69 压至 0.15 以拉开 GRPO 组内方差，倒逼精简思考、杜绝 109K 长度爆炸。</td></tr>
-<tr><td>低学习率与无 KL 锚定</td><td><code>adv_estimator=grpo</code> · <code>train_prompts=4 × rollouts=8</code>（32 轨迹/步）· <code>LR=1e-6</code> · <code>use_kl_loss=False</code> · <code>loss_agg_mode=seq-mean-token-mean</code></td><td>避免 <code>lr=1e-5</code> 熵塌陷与 <code>lr=3e-6</code> 长尾失控，每条轨迹内先平均再组内平均，消除超长轨迹梯度偏置。</td></tr>
+<tr><td>异步共卡调度</td><td><code>trainer.use_v1=True</code> · <code>trainer_mode=colocate_async</code> · <code>num_warmup_batches=1</code> · <code>transfer_queue.enable=True</code> · FSDP2 <code>param/optimizer_offload=True</code> · vLLM <code>gpu_mem_util=0.32</code> · NCCL 权重同步</td><td>4×H200 共卡运行训练与推理，重叠环境 I/O 等待与批量生成，维持 16 并发容器采样。</td></tr>
+<tr><td>TITO 与 Staleness 控制</td><td>Uni-Agent Gateway 代理 OpenCode，保留采样 token IDs 与 <code>calculate_log_probs=True</code>；veRL V1 <code>max_off_policy_threshold=8</code></td><td>实测 <code>rollout_corr/kl = 0.00029–0.00064</code>、<code>pearson = 0.9994</code>（消除训推模板偏移）；自动驱逐 3 组 staleness=9–10 的过时样本。</td></tr>
+<tr><td>Hybrid 混合奖励</td><td><code>0.8 × tests/verify.py</code> 确定性状态断言 + <code>0.2 × rubric_judge.py</code>（本地 27B 评判最小状态 Diff）</td><td>在保持程序断言硬约束的前提下引入连续细粒度信号，弥补纯二元奖励的稀疏性。</td></tr>
+<tr><td>Length-Budget Curriculum</td><td><code>MAX_PROMPT=8192</code> · <code>MAX_RESPONSE=32768</code>（总 40K）· <code>TURN_TOKENS=4096</code></td><td>隐式长度正则：将 Step 1 起始均分由 0.69 压低至 0.15 以拉开组内方差，抑制响应长度发散。</td></tr>
+<tr><td>优化器与损失聚合</td><td><code>adv_estimator=grpo</code> · <code>train_prompts=4 × rollouts=8</code>（32 轨迹/步）· <code>LR=1e-6</code> · <code>use_kl_loss=False</code> · <code>loss_agg_mode=seq-mean-token-mean</code></td><td>避免 <code>lr=1e-5</code> 熵塌陷与 <code>lr=3e-6</code> 长度发散；轨迹内先平均再组内平均，消除长短轨迹梯度权重偏置。</td></tr>
 </tbody>
 </table></div>
 
-<p><strong>核心指标解读——异步 RL、Staleness 与 TITO 校验</strong>：在异步 rollout 架构中，仅看 reward 曲线极易掩盖隐藏故障，我们在 SwanLab 上持续盯紧三组系统指标：第一，<strong><code>training/off_policy/evicted_samples</code> 与 <code>evicted_samples_staleness</code></strong>——在 74 步训练中，系统分别在 <strong>Step 28（lag=9）、Step 66（lag=10）与 Step 73（lag=9）</strong>三次检测到跨权重版本滞后超过 <code>max_off_policy_threshold=8</code> 的长尾组并将其自动驱逐，既保留异步吞吐又阻断过陈旧策略污染梯度；第二，<strong><code>rollout_corr/kl</code> 与 <code>training/rollout_actor_probs_pearson_corr</code></strong>——整个 74 步内 <code>rollout_corr/kl</code> 始终压在 <code>0.00029–0.00064</code>、Pearson 相关系数稳在 <code>0.99934–0.99956</code>，直接证明 Uni-Agent Gateway 的 Token-in/Token-out（TITO）机制完全消除了 vLLM 采样与 FSDP2 训练之间的分词/模板失配（对照：崩溃的 <code>lr=1e-5</code> 运行中 Pearson 曾跌至 <code>0.722</code>、KL 飙升 200 倍至 <code>0.128</code>）；第三，<strong><code>response_length/mean</code> 与 <code>actor/entropy</code></strong>——两者联合判断策略是否进入话痨刷步或模式塌陷。</p>
+<p><strong>异步 RL 关键监控指标</strong>：在 <code>colocate_async</code> 模式下，我们重点跟踪三类 SwanLab 指标：第一，<strong><code>training/off_policy/evicted_samples</code> 与 <code>evicted_samples_staleness</code></strong>——74 步训练中，系统在 <strong>Step 28（lag=9）、Step 66（lag=10）与 Step 73（lag=9）</strong>三次触发 <code>max_off_policy_threshold=8</code> 驱逐机制，防止跨版本过陈旧轨迹污染更新；第二，<strong><code>rollout_corr/kl</code> 与 <code>training/rollout_actor_probs_pearson_corr</code></strong>——全程 <code>rollout_corr/kl</code> 维持在 <code>0.00029–0.00064</code>，Pearson 相关系数稳定在 <code>0.99934–0.99956</code>，验证了 Token-in/Token-out（TITO）机制在推理引擎与训练引擎间的一致性（对照：发散的 <code>lr=1e-5</code> 实验中 Pearson 降至 <code>0.722</code>、KL 升至 <code>0.128</code>）；第三，<strong><code>response_length/mean</code> 与 <code>actor/entropy</code></strong>——用于实时监测长度发散与策略模式塌陷。</p>
 
-<h3 id="rl-curves" data-anchor="rl-curves">4.2 SwanLab 实测训练曲线与稳定性对照<a class="heading-link" href="#rl-curves" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以下所有曲线均由服务端实测日志（SwanLab Run <a href="https://swanlab.cn/@67r/uni-agent-mcp-grpo/runs/tj1foggo"><code>tj1foggo</code></a> 及对照实验日志）直接提取绘制，未经平滑篡改。主训练在 74 步（~1.6 epochs）内呈现教科书级的健康收敛：平均 Reward 翻近 3 倍（Step 1 <code>0.146</code> → Steps 61–70 均值 <code>0.631</code>，Step 65 达 <code>0.709</code>），平均响应长度从 <code>16.9K</code> 反而压缩至 <code>13.7K</code>，单步耗时随轨迹精简从 <code>440 s</code> 降至 <code>124 s</code>，<code>actor/entropy</code> 从 <code>0.402</code> 平滑收敛至 <code>0.293</code>，<code>grad_norm</code> 稳在 <code>0.5–1.3</code>。</p>
+<h3 id="rl-curves" data-anchor="rl-curves">4.2 SwanLab 训练曲线与稳定性对比<a class="heading-link" href="#rl-curves" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>以下曲线由服务端真实日志（SwanLab Run <a href="https://swanlab.cn/@67r/uni-agent-mcp-grpo/runs/tj1foggo"><code>tj1foggo</code></a> 与历史对照实验）直接提取绘制。主实验在 74 步（约 1.6 epochs）内保持稳定收敛：平均 Reward 由 Step 1 的 <code>0.146</code> 升至 Steps 61–70 均值 <code>0.631</code>（Step 65 达 <code>0.709</code>），平均响应长度由 <code>16.9K</code> 收敛至 <code>13.7K</code>，单步耗时由 <code>440 s</code> 降至 <code>124 s</code>，<code>actor/entropy</code> 由 <code>0.402</code> 平滑下降至 <code>0.293</code>，<code>grad_norm</code> 保持在 <code>0.5–1.3</code> 区间。</p>
 
 <figure class="diagram-card">
   <div class="diagram-head">
-    <span class="diagram-title">图 P5 · SwanLab 实测 4 面板异步 Hybrid GRPO 训练曲线（tj1foggo, Steps 1–74）</span>
-    <span class="badge badge-done">SwanLab 真实数据</span>
+    <span class="diagram-title">图 P5 · SwanLab 异步 Hybrid GRPO 训练曲线（tj1foggo, Steps 1–74）</span>
+    <span class="badge badge-done">SwanLab 实测曲线</span>
   </div>
-  <svg viewBox="0 0 880 510" role="img" aria-label="SwanLab实测4面板异步GRPO训练曲线：Reward、Response长度、Entropy与Grad Norm、训推KL与Staleness驱逐事件">
+  <svg viewBox="0 0 880 510" role="img" aria-label="SwanLab异步GRPO训练曲线：Reward、Response长度、Entropy与Grad Norm、训推KL与Staleness驱逐事件">
 <rect x="8" y="8" width="424" height="240" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
-<text x="22" y="31" font-family="var(--text)" font-size="11.6" font-weight="700" fill="var(--heading)">A. Hybrid Reward 攀升（critic/score/mean）</text>
-<text x="22" y="46" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">Step 1: 0.146 → Steps 61–70 均 0.631 (峰 0.709)</text>
+<text x="22" y="31" font-family="var(--text)" font-size="11.6" font-weight="700" fill="var(--heading)">A. Hybrid Reward 变化（critic/score/mean）</text>
+<text x="22" y="46" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">Step 1: 0.146 → Steps 61–70 均值 0.631 (峰值 0.709)</text>
 <line x1="52" y1="212.0" x2="412" y2="212.0" stroke="var(--line)" stroke-dasharray="3 3"/>
 <text x="46" y="215.5" text-anchor="end" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">0.0</text>
 <line x1="52" y1="172.5" x2="412" y2="172.5" stroke="var(--line)" stroke-dasharray="3 3"/>
@@ -1293,8 +1293,8 @@ fi</code></pre>
 <text x="58" y="66" font-family="var(--text)" font-size="9" fill="var(--ok-fg)" font-weight="600">● Step 50: OQA 33.1%</text>
 <text x="178" y="66" font-family="var(--text)" font-size="9" fill="var(--warn-fg)" font-weight="600">● Step 70: MCP23 0.774</text>
 <rect x="446" y="8" width="426" height="240" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
-<text x="460" y="31" font-family="var(--text)" font-size="11.6" font-weight="700" fill="var(--heading)">B. 响应长度收敛（Length-Budget 40K / 4K 效应）</text>
-<text x="460" y="46" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">response_length/mean: 16.9K → 13.7K tokens (无话痨爆炸)</text>
+<text x="460" y="31" font-family="var(--text)" font-size="11.6" font-weight="700" fill="var(--heading)">B. 响应长度收敛（40K / 4K 长度预算约束）</text>
+<text x="460" y="46" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">response_length/mean: 16.9K → 13.7K tokens</text>
 <line x1="496" y1="212.0" x2="852" y2="212.0" stroke="var(--line)" stroke-dasharray="3 3"/>
 <text x="490" y="215.5" text-anchor="end" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">10K</text>
 <line x1="496" y1="180.4" x2="852" y2="180.4" stroke="var(--line)" stroke-dasharray="3 3"/>
@@ -1319,7 +1319,7 @@ fi</code></pre>
 <text x="848" y="66" text-anchor="end" font-family="var(--mono)" font-size="9.2" fill="var(--ok-fg)" font-weight="600">单步耗时 440s → 124s</text>
 <rect x="8" y="260" width="424" height="240" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
 <text x="22" y="283" font-family="var(--text)" font-size="11.6" font-weight="700" fill="var(--heading)">C. 策略熵（左）与梯度范数（右）</text>
-<text x="22" y="298" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">actor/entropy: 0.402 → 0.293 · grad_norm 稳在 0.5–1.3</text>
+<text x="22" y="298" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">actor/entropy: 0.402 → 0.293 · grad_norm 区间 0.5–1.3</text>
 <line x1="52" y1="464.0" x2="386" y2="464.0" stroke="var(--line)" stroke-dasharray="3 3"/>
 <text x="46" y="467.5" text-anchor="end" font-family="var(--mono)" font-size="9.2" fill="var(--link)">0.20</text>
 <line x1="52" y1="411.3" x2="386" y2="411.3" stroke="var(--line)" stroke-dasharray="3 3"/>
@@ -1345,7 +1345,7 @@ fi</code></pre>
 <text x="134" y="456" font-family="var(--text)" font-size="9.2" fill="var(--warn-fg)" font-weight="600">— Grad Norm (右轴)</text>
 <rect x="446" y="260" width="426" height="240" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
 <text x="460" y="283" font-family="var(--text)" font-size="11.6" font-weight="700" fill="var(--heading)">D. 异步训推 KL（×10⁻³）与 Staleness 驱逐事件</text>
-<text x="460" y="298" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">rollout_corr/kl 稳在 0.29–0.64×10⁻³ · Pearson 0.9994</text>
+<text x="460" y="298" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">rollout_corr/kl: 0.29–0.64×10⁻³ · Pearson 0.9994</text>
 <line x1="496" y1="464.0" x2="852" y2="464.0" stroke="var(--line)" stroke-dasharray="3 3"/>
 <text x="490" y="467.5" text-anchor="end" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">0.0</text>
 <line x1="496" y1="424.5" x2="852" y2="424.5" stroke="var(--line)" stroke-dasharray="3 3"/>
@@ -1375,40 +1375,40 @@ fi</code></pre>
 <text x="842.1" y="343" text-anchor="end" font-family="var(--mono)" font-size="8.7" font-weight="700" fill="var(--err-fg)">S73: lag=9</text>
 <text x="504" y="456" font-family="var(--text)" font-size="9.1" fill="var(--err-fg)" font-weight="600">┆ 触发 max_off_policy_threshold=8 驱逐 (共 3 组)</text>
 </svg>
-  <figcaption>图 P5：<code>20261208-0107-mcp191-hybrid-rubric-lr1e6-n8-sftv3-g2345</code> 全程 74 步实测。Panel A：Hybrid Reward 原始值（浅线）与 7 步滑动平均（深线），标出 Step 50（跨域最优）与 Step 70（域内峰值）；Panel B：响应长度受 <code>40K/4K</code> 预算正则从 16.9K 压至 13.7K；Panel C：策略熵平滑收敛且梯度范数无毛刺；Panel D：<code>rollout_corr/kl</code> 全程低于 <code>0.00064</code>，红线标出 Step 28 / 66 / 73 触发 <code>max_off_policy_threshold=8</code> 驱逐的真实 staleness 事件。</figcaption>
+  <figcaption>图 P5：<code>20261208-0107-mcp191-hybrid-rubric-lr1e6-n8-sftv3-g2345</code> 全程 74 步记录。Panel A 为 Hybrid Reward 原始值与 7 步滑动平均，标出 Step 50 与 Step 70 关键节点；Panel B 为 <code>40K/4K</code> 预算下的响应长度收敛趋势；Panel C 为策略熵与梯度范数；Panel D 为训推 <code>rollout_corr/kl</code> 及 Step 28 / 66 / 73 的 staleness 驱逐事件。</figcaption>
 </figure>
 
 <div class="scroll"><table class="num">
-<thead><tr><th>步数区间（SwanLab <code>tj1foggo</code>）</th><th>平均 Reward</th><th>平均 Response 长度</th><th>平均 Entropy</th><th>阶段特征</th></tr></thead>
+<thead><tr><th>步数区间（SwanLab <code>tj1foggo</code>）</th><th>平均 Reward</th><th>平均 Response 长度</th><th>平均 Entropy</th><th>阶段状态</th></tr></thead>
 <tbody>
-<tr><td>Steps 1–10</td><td>0.2165</td><td>16,921</td><td>0.3741</td><td>紧预算起步，8/32 session 撞限暴露有效方差</td></tr>
-<tr><td>Steps 11–20</td><td>0.2332</td><td>16,166</td><td>0.3630</td><td>稳态探索，冗余工具试错开始收缩</td></tr>
-<tr><td>Steps 21–30</td><td>0.2208</td><td>15,160</td><td>0.3571</td><td>长度显著下降（Step 28 触发首次 staleness=9 驱逐）</td></tr>
-<tr><td>Steps 31–40</td><td>0.3714</td><td>14,692</td><td>0.3336</td><td>精简决策策略成型，Reward 明显起飞</td></tr>
-<tr><td>Steps 41–50</td><td>0.4470</td><td>13,814</td><td>0.3246</td><td>进入 Epoch 1，<strong>Step 50 达到跨域综合最优</strong></td></tr>
-<tr><td>Steps 51–60</td><td>0.5831</td><td>13,970</td><td>0.3092</td><td>持续攀升，session 失败数降至 0/32</td></tr>
-<tr><td><strong>Steps 61–70</strong></td><td><strong>0.6305</strong></td><td><strong>13,750</strong></td><td><strong>0.3052</strong></td><td><strong>Reward 翻近 3 倍（Step 65 达 0.709），Step 70 域内峰值</strong></td></tr>
-<tr><td>Steps 71–74</td><td>0.4998</td><td>13,932</td><td>0.2885</td><td>Step 75 存盘时因 14 个 ckpt 占满 840 GB 磁盘停机</td></tr>
+<tr><td>Steps 1–10</td><td>0.2165</td><td>16,921</td><td>0.3741</td><td>紧预算起步，8/32 session 触及长度上限，拉开组内方差</td></tr>
+<tr><td>Steps 11–20</td><td>0.2332</td><td>16,166</td><td>0.3630</td><td>探索收敛，冗余工具调用减少</td></tr>
+<tr><td>Steps 21–30</td><td>0.2208</td><td>15,160</td><td>0.3571</td><td>响应长度持续下降（Step 28 触发首次 staleness=9 驱逐）</td></tr>
+<tr><td>Steps 31–40</td><td>0.3714</td><td>14,692</td><td>0.3336</td><td>Reward 明显抬升</td></tr>
+<tr><td>Steps 41–50</td><td>0.4470</td><td>13,814</td><td>0.3246</td><td>进入 Epoch 1，<strong>Step 50 为跨域综合最优 checkpoint</strong></td></tr>
+<tr><td>Steps 51–60</td><td>0.5831</td><td>13,970</td><td>0.3092</td><td>Reward 持续上升，session 失败数降至 0/32</td></tr>
+<tr><td><strong>Steps 61–70</strong></td><td><strong>0.6305</strong></td><td><strong>13,750</strong></td><td><strong>0.3052</strong></td><td><strong>Reward 接近初始值 3 倍（Step 65 达 0.709），Step 70 为域内峰值</strong></td></tr>
+<tr><td>Steps 71–74</td><td>0.4998</td><td>13,932</td><td>0.2885</td><td>Step 75 保存时因 14 个 checkpoint 占用约 840 GB 磁盘空间而终止</td></tr>
 </tbody>
 </table></div>
 
-<p>为了拆清稳定收敛背后的因果变量，下图左栏将三次真实 RL 实验并排对比，右栏汇总从 Base → SFT v3 → Hybrid-RL 的冻结基准跃升：</p>
+<p>下图左栏对比了三次不同超参与预算配置下的前 28 步稳定性表现，右栏汇总从 Base、SFT v3 到 Hybrid-RL 的基准评测演进：</p>
 
 <figure class="diagram-card">
   <div class="diagram-head">
-    <span class="diagram-title">图 P6 · 三次 RL 实验稳定性对照（熵塌陷 / 长度爆炸 / 稳态收敛）与评测成绩演进</span>
-    <span class="badge badge-accent">消融对照 + 最终评测</span>
+    <span class="diagram-title">图 P6 · 三次 RL 实验稳定性对比与阶段评测结果演进</span>
+    <span class="badge badge-accent">稳定性对照 + 评测汇总</span>
   </div>
-  <svg viewBox="0 0 880 364" role="img" aria-label="三次真实RL实验稳定性对比与阶段评测成绩演进图">
+  <svg viewBox="0 0 880 364" role="img" aria-label="三次RL实验稳定性对比与阶段评测结果演进图">
 <rect x="8" y="8" width="424" height="348" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
-<text x="24" y="32" font-family="var(--text)" font-size="12" font-weight="700" fill="var(--heading)">A. 三次 RL 实验稳定性对照（前 28 步）</text>
+<text x="24" y="32" font-family="var(--text)" font-size="12" font-weight="700" fill="var(--heading)">A. 三次 RL 实验稳定性对比（前 28 步）</text>
 <line x1="24" y1="49" x2="38" y2="49" stroke="var(--err-fg)" stroke-width="2"/>
-<text x="42" y="52.5" font-family="var(--text)" font-size="9.2" fill="var(--ink)">lr=1e-5 DAPO (熵崩)</text>
-<line x1="150" y1="49" x2="164" y2="49" stroke="var(--warn-fg)" stroke-width="2"/>
-<text x="168" y="52.5" font-family="var(--text)" font-size="9.2" fill="var(--ink)">lr=3e-6 262K (长爆)</text>
-<line x1="286" y1="49" x2="300" y2="49" stroke="var(--link)" stroke-width="2.2"/>
-<text x="304" y="52.5" font-family="var(--text)" font-size="9.2" fill="var(--ink)">lr=1e-6 40K (稳态)</text>
-<text x="58" y="78" font-family="var(--mono)" font-size="9.2" font-weight="700" fill="var(--muted)">actor/entropy (崩塌诊断)</text>
+<text x="42" y="52.5" font-family="var(--text)" font-size="9.1" fill="var(--ink)">lr=1e-5 DAPO (熵塌陷)</text>
+<line x1="158" y1="49" x2="172" y2="49" stroke="var(--warn-fg)" stroke-width="2"/>
+<text x="176" y="52.5" font-family="var(--text)" font-size="9.1" fill="var(--ink)">lr=3e-6 262K (长度发散)</text>
+<line x1="302" y1="49" x2="316" y2="49" stroke="var(--link)" stroke-width="2.2"/>
+<text x="320" y="52.5" font-family="var(--text)" font-size="9.1" fill="var(--ink)">lr=1e-6 40K (收敛)</text>
+<text x="58" y="78" font-family="var(--mono)" font-size="9.2" font-weight="700" fill="var(--muted)">actor/entropy</text>
 <line x1="54" y1="178.0" x2="400" y2="178.0" stroke="var(--line)" stroke-dasharray="3 3"/>
 <text x="48" y="181.5" text-anchor="end" font-family="var(--mono)" font-size="9" fill="var(--muted)">0.0</text>
 <line x1="54" y1="144.2" x2="400" y2="144.2" stroke="var(--line)" stroke-dasharray="3 3"/>
@@ -1422,8 +1422,8 @@ fi</code></pre>
 <polyline fill="none" stroke="var(--warn-fg)" stroke-width="1.9" points="54.0,130.9 66.8,124.4 79.6,129.2 92.4,122.1 105.3,125.1 118.1,122.6 130.9,123.5 143.7,125.2 156.5,127.6 169.3,126.7 182.1,125.2 195.0,126.5 207.8,127.1 220.6,127.8 233.4,132.1 246.2,126.5 259.0,126.7 271.9,131.8 284.7,131.5 297.5,131.9 310.3,130.9 323.1,134.6 335.9,131.6 348.7,130.1 361.6,133.1 374.4,132.8 387.2,133.1 400.0,136.0"/>
 <polyline fill="none" stroke="var(--link)" stroke-width="2.2" points="54.0,109.9 66.8,106.8 79.6,111.7 92.4,111.1 105.3,115.3 118.1,118.0 130.9,122.7 143.7,120.8 156.5,115.9 169.3,114.5 182.1,114.5 195.0,114.3 207.8,108.9 220.6,110.0 233.4,128.4 246.2,115.6 259.0,120.0 271.9,117.8 284.7,121.9 297.5,114.3 310.3,122.8 323.1,116.8 335.9,116.2 348.7,112.8 361.6,116.5 374.4,120.4 387.2,117.7 400.0,121.2"/>
 <circle cx="195.0" cy="173.3" r="3.2" fill="var(--err-fg)"/>
-<text x="203.0" y="176.3" font-family="var(--mono)" font-size="9" font-weight="700" fill="var(--err-fg)">Step 12: 0.028 崩塌</text>
-<text x="54" y="202" font-family="var(--mono)" font-size="9.2" font-weight="700" fill="var(--muted)">response_length/mean (K tokens, 长度爆炸诊断)</text>
+<text x="203.0" y="176.3" font-family="var(--mono)" font-size="9" font-weight="700" fill="var(--err-fg)">Step 12: 0.028</text>
+<text x="54" y="202" font-family="var(--mono)" font-size="9.2" font-weight="700" fill="var(--muted)">response_length/mean (K tokens)</text>
 <line x1="54" y1="320.0" x2="400" y2="320.0" stroke="var(--line)" stroke-dasharray="3 3"/>
 <text x="48" y="323.5" text-anchor="end" font-family="var(--mono)" font-size="9" fill="var(--muted)">0K</text>
 <line x1="54" y1="292.5" x2="400" y2="292.5" stroke="var(--line)" stroke-dasharray="3 3"/>
@@ -1444,10 +1444,10 @@ fi</code></pre>
 <polyline fill="none" stroke="var(--warn-fg)" stroke-width="2.1" points="54.0,282.3 66.8,277.9 79.6,277.2 92.4,251.5 105.3,270.6 118.1,268.7 130.9,285.6 143.7,272.4 156.5,264.6 169.3,278.9 182.1,263.2 195.0,276.0 207.8,269.2 220.6,258.8 233.4,249.2 246.2,261.8 259.0,253.2 271.9,269.8 284.7,272.3 297.5,264.3 310.3,249.8 323.1,250.7 335.9,231.2 348.7,220.1 361.6,251.8 374.4,234.5 387.2,225.1 400.0,227.6"/>
 <polyline fill="none" stroke="var(--link)" stroke-width="2.3" points="54.0,304.3 66.8,303.0 79.6,304.8 92.4,303.6 105.3,304.2 118.1,305.0 130.9,304.8 143.7,304.8 156.5,305.0 169.3,305.6 182.1,303.5 195.0,304.6 207.8,305.3 220.6,307.4 233.4,304.2 246.2,306.6 259.0,303.8 271.9,306.1 284.7,305.6 297.5,304.7 310.3,304.0 323.1,303.8 335.9,306.1 348.7,304.9 361.6,306.8 374.4,308.5 387.2,307.5 400.0,305.4"/>
 <circle cx="348.7" cy="220.1" r="3.2" fill="var(--warn-fg)"/>
-<text x="340.7" y="223.6" text-anchor="end" font-family="var(--mono)" font-size="9" font-weight="700" fill="var(--warn-fg)">Step 24: 飙至 109.0K</text>
+<text x="340.7" y="223.6" text-anchor="end" font-family="var(--mono)" font-size="9" font-weight="700" fill="var(--warn-fg)">Step 24: 109.0K</text>
 <rect x="446" y="8" width="426" height="348" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
-<text x="462" y="32" font-family="var(--text)" font-size="12" font-weight="700" fill="var(--heading)">B. Base → SFT → Hybrid-RL 实测评测演进</text>
-<text x="462" y="48" font-family="var(--text)" font-size="9.5" fill="var(--muted)">4B 经 SFT+RL 后在跨域 OfficeQA-Pro 超越 9B SFT v2 (30.8%)</text>
+<text x="462" y="32" font-family="var(--text)" font-size="12" font-weight="700" fill="var(--heading)">B. Base → SFT → Hybrid-RL 评测结果对比</text>
+<text x="462" y="48" font-family="var(--text)" font-size="9.5" fill="var(--muted)">4B Step 50 在 OfficeQA-Pro (33.1%) 高于 9B SFT v2 (30.8%)</text>
 <rect x="462" y="58" width="10" height="10" rx="2" fill="var(--muted)" fill-opacity="0.72"/>
 <text x="476" y="66.5" font-family="var(--text)" font-size="9.4" fill="var(--ink)">4B Base</text>
 <rect x="560" y="58" width="10" height="10" rx="2" fill="var(--warn-fg)" fill-opacity="0.88"/>
@@ -1501,58 +1501,58 @@ fi</code></pre>
 <text x="795.0" y="320" text-anchor="middle" font-family="var(--text)" font-size="10" font-weight="700" fill="var(--heading)">eval_mcp_30</text>
 <text x="795.0" y="334" text-anchor="middle" font-family="var(--text)" font-size="9" fill="var(--muted)">(历史口径 30 题)</text>
 </svg>
-  <figcaption>图 P6：Panel A 对比前 28 步实测指标——红线 <code>lr=1e-5 DAPO</code> 在 Step 12 熵塌陷至 0.028；橙线 <code>lr=3e-6 + 262K</code> 长度失控并在 Step 24 飙升至 109.0K；紫线 <code>lr=1e-6 + 40K/4K + Hybrid</code> 熵与长度双稳。Panel B 展示 <code>Qwen3.5-4B</code> 经 SFT v3 与 Hybrid-RL 后的实测成绩，Step 50 在跨域 <code>OfficeQA-Pro</code>（33.08%）反超 <code>9B SFT v2</code>（红虚线 30.8%）。</figcaption>
+  <figcaption>图 P6：Panel A 对比前 28 步实测曲线——红线 <code>lr=1e-5 DAPO</code> 在 Step 12 熵塌陷至 0.028；橙线 <code>lr=3e-6 + 262K</code> 长度发散并在 Step 24 达到 109.0K；紫线 <code>lr=1e-6 + 40K/4K + Hybrid</code> 熵与长度保持稳定。Panel B 展示 <code>Qwen3.5-4B</code> 各阶段评测结果，Step 50 在跨域 <code>OfficeQA-Pro</code>（33.08%）高于 <code>9B SFT v2</code>（红虚线 30.8%）。</figcaption>
 </figure>
 
-<h3 id="rl-eval" data-anchor="rl-eval">4.3 端到端基准评测结果与单域边界<a class="heading-link" href="#rl-eval" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>评测阶段统一放开至 <code>262K</code> 上下文 / <code>32K</code> 单轮输出（<code>qwen3_safe</code>、<code>t=0.7</code>），同时评估跨域公开基准（<code>OfficeQA-Pro</code>、<code>AutomationBench</code>）与零重叠域内留出集（<code>eval_mcp_23_repaired</code>、<code>eval_mcp_30</code>）：</p>
+<h3 id="rl-eval" data-anchor="rl-eval">4.3 基准评测结果与单域边界<a class="heading-link" href="#rl-eval" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><strong>评测口径</strong>：所有模型统一在 <code>262K</code> 上下文 / <code>32K</code> 单轮输出上限、<code>qwen3_safe</code> parser 与 <code>temperature=0.7</code> 下评估，覆盖跨域公开基准（<code>OfficeQA-Pro</code> 133 题、<code>AutomationBench</code> 600 题）与零重叠域内留出集（<code>eval_mcp_23_repaired</code> 23 题、<code>eval_mcp_30</code> 30 题）：</p>
 
 <div class="scroll"><table class="num">
-<thead><tr><th>模型（均统一 <code>qwen3_safe</code> 口径）</th><th><code>OfficeQA-Pro</code> (全分母 /133)</th><th><code>eval_mcp_23_repaired</code> (严格无漏分 23 新题)</th><th><code>eval_mcp_30</code> (历史口径 30 题)</th><th><code>AutomationBench</code> (600 题)</th></tr></thead>
+<thead><tr><th>模型（统一 <code>qwen3_safe</code> 口径）</th><th><code>OfficeQA-Pro</code> (全分母 /133)</th><th><code>eval_mcp_23_repaired</code> (严格无漏分 23 题)</th><th><code>eval_mcp_30</code> (历史口径 30 题)</th><th><code>AutomationBench</code> (600 题)</th></tr></thead>
 <tbody>
 <tr><td><code>4B Base</code></td><td>24.06% (32/133)</td><td>—</td><td>0.3875 (30/30)</td><td>0.50% (3/600)</td></tr>
 <tr><td><code>4B SFT v3</code>（RL 起点）</td><td>30.08% (40/133)</td><td>0.6431 (11/23 全过)</td><td>0.5487 <span class="small">(有效 0.5676)</span></td><td><strong>4.67%</strong> (28/600)</td></tr>
 <tr><td><code>4B GRPO 旧版</code>（<code>lr=3e-6</code>, 262K, 无 Rubric）</td><td>Step 16: 21.05% → Step 26: 0.00%</td><td>—</td><td>—</td><td>—</td></tr>
-<tr><td><strong><code>4B Hybrid-RL Step 50</code>（综合最优）</strong></td><td><strong>33.08%</strong> (44/133) <span class="metric-delta">+3.00%</span></td><td><strong>0.7297</strong> (13/23 全过) <span class="metric-delta">+0.087</span></td><td><strong>0.5534</strong> (30/30)</td><td>跑至 99% (566/570 组，实时 2.7% / 均分 0.229)</td></tr>
+<tr><td><strong><code>4B Hybrid-RL Step 50</code>（综合最优）</strong></td><td><strong>33.08%</strong> (44/133) <span class="metric-delta">+3.00%</span></td><td><strong>0.7297</strong> (13/23 全过) <span class="metric-delta">+0.087</span></td><td><strong>0.5534</strong> (30/30)</td><td>2.83% (17/600)</td></tr>
 <tr><td><strong><code>4B Hybrid-RL Step 70</code>（域内峰值）</strong></td><td>29.32% (39/133)</td><td><strong>0.7736</strong> (15/23 全过) <span class="metric-delta">+0.131</span></td><td>0.5458 (30/30)</td><td>—</td></tr>
-<tr><td><code>9B Base</code> / <code>9B SFT v2</code>（大一号模型参照）</td><td>30.83% (<code>9B SFT v2</code>, 41/133)</td><td>—</td><td>0.5117 (<code>9B Base</code>, 30/30)</td><td>3.50% (<code>9B SFT v2</code>)</td></tr>
-<tr><td><code>27B Teacher</code>（教师参考上限）</td><td>54.14% (72/133)</td><td>—</td><td>—</td><td>35.50% (213/600)</td></tr>
+<tr><td><code>9B Base</code> / <code>9B SFT v2</code>（参照模型）</td><td>30.83% (<code>9B SFT v2</code>, 41/133)</td><td>—</td><td>0.5117 (<code>9B Base</code>, 30/30)</td><td>3.50% (<code>9B SFT v2</code>)</td></tr>
+<tr><td><code>27B Teacher</code>（教师参照）</td><td>54.14% (72/133)</td><td>—</td><td>—</td><td>35.50% (213/600)</td></tr>
 </tbody>
 </table></div>
 
-<p><strong>核心实验结论与单域边界</strong>：第一，<strong><code>Hybrid-RL Step 50</code> 验证了单域 MCP RL 向跨域文档推理的正向迁移</strong>——仅在 191 道合成 MCP 题上训练，4B 在完全未见过的 <code>OfficeQA-Pro</code> 上从 <code>30.08%</code> 净涨至 <strong><code>33.08% (44/133)</code></strong>（有效提交 86 题中正确率达 51.2%），以 4B 参数反超 <code>9B SFT v2</code>（30.83%）；在严格无漏分新题 <code>eval_mcp_23_repaired</code> 上相比 SFT v3 净涨 <strong><code>+0.0866</code></strong>（全过率 47.8% → 56.5%）。第二，<strong>Step 50 → Step 70 清晰暴露单域 RL 的过训特化边界</strong>——域内新题继续大涨至 <code>0.7736</code>（65.2% 全过），但跨域 <code>OfficeQA-Pro</code> 回调至 29.32%，同时 <code>AutomationBench</code> 实时 strict pass rate（~2.7%，尽管部分分均分 0.229 仍可观）略低于 <code>SFT v3</code> 的 4.67%（主因 <code>40K/4K</code> 紧预算提升了精简度，却使部分需要反复探索几十步的 SaaS 严苛断言更易提前收手）。</p>
+<p><strong>实验结论与单域边界</strong>：第一，<strong><code>Hybrid-RL Step 50</code> 在跨域文档推理上产生正向迁移</strong>——仅在 191 道合成 MCP 任务上训练，4B 在未见过的 <code>OfficeQA-Pro</code> 上由 <code>30.08%</code> 提升至 <strong><code>33.08% (44/133)</code></strong>（有效提交 86 题中正确率 51.2%），超过 <code>9B SFT v2</code>（30.83%）；在严格无漏分留出集 <code>eval_mcp_23_repaired</code> 上较 SFT v3 提升 <strong><code>+0.0866</code></strong>（全过率 47.8% → 56.5%）。第二，<strong>Step 50 → Step 70 呈现出单域 RL 的特化边界</strong>——域内留出集继续升至 <code>0.7736</code>（65.2% 全过），但跨域 <code>OfficeQA-Pro</code> 回落至 29.32%，且 <code>AutomationBench</code> 严格通过率（2.83%，17/600）低于 <code>SFT v3</code> 的 4.67%，反映出 <code>40K/4K</code> 紧预算提升了决策精简度，但对需要长轮次反复试探的多断言 SaaS 任务仍存在预算约束。</p>
 
-<p><strong>下一步演进（已配置就绪）</strong>：基于上述诊断，下一轮训练脚本 <code>launch_mcp_office398_hybrid_grpo.sh</code> 已将任务池扩展为全部 <strong>398 道审计题（191 MCP + 207 Office）</strong>，放宽长度预算至 <code>262K / 24K</code>，开启 DAPO <code>algorithm.filter_groups.enable=True</code> 过滤 Office 高难全零组，并设 <code>trainer.max_actor_ckpt_to_keep=10</code> 控制磁盘占用。</p>
+<p><strong>后续多域扩展配置</strong>：下一步脚本 <code>launch_mcp_office398_hybrid_grpo.sh</code> 已将训练池扩展为全部 <strong>398 道审计任务（191 MCP + 207 Office）</strong>，放宽上下文预算至 <code>262K / 24K</code>，启用 DAPO <code>algorithm.filter_groups.enable=True</code> 过滤 Office 高难全零方差组，并配置 <code>trainer.max_actor_ckpt_to_keep=10</code> 控制磁盘开销。</p>
 
-<h3 id="rl-cases" data-anchor="rl-cases">4.4 RL 实战排坑与机理复盘（折叠块）<a class="heading-link" href="#rl-cases" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以下三个具体排查案例对应本章最关键的算法与系统决策，点击展开完整诊断链：</p>
+<h3 id="rl-cases" data-anchor="rl-cases">4.4 失效分析与工程问题记录<a class="heading-link" href="#rl-cases" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>以下三个排查案例对应本节关键的算法与系统决策，点击折叠块查看详细分析：</p>
 
 <details class="case-fold" id="case-rl-budget">
-  <summary><span class="case-tag">Case R1</span><span>为什么 Step 1 起始分从 0.69 掉到 0.15 反而是好事？Length-Budget Curriculum 机理复盘</span><span class="case-meta">40K/4K vs 262K/32K</span></summary>
+  <summary><span class="case-tag">Case R1</span><span>Length-Budget Curriculum 机制分析：Step 1 起始分由 0.69 降至 0.15 的根因与收益</span><span class="case-meta">40K/4K vs 262K/32K</span></summary>
   <div class="case-body">
-    <p><strong>排查过程</strong>：<code>tj1foggo</code> 启动后 Step 1 均分仅 <code>0.146</code>，远低于前次 <code>20261206-2336</code> 的 <code>0.69</code>。我们第一时间对 Step 1 全部 32 条 rollout 同时运行旧版 <code>verify.py</code> 与新版 Hybrid 验证器，确认二者打分 100% 一致（不存在误杀）。根因在于 <code>train_grpo.sh</code> 默认预算为 <code>40K context / 4K turn</code>（此前放开至 <code>262K / 32K</code>）：<code>4B SFT v3</code> 初始话痨，在紧预算下 Step 1 有 <code>8/32</code> session 撞 compaction 或超限失败。</p>
-    <p><strong>正向收益机理</strong>：这意外构成了高效的 <strong>Length-Budget Curriculum</strong>——在 <code>262K</code> 宽松预算下，模型靠绕远路也能拿 0.69，导致 GRPO 组内方差小、话痨轨迹也分得正优势，最终越训越长至 109K 崩盘；收紧至 <code>40K/4K</code> 后，<strong>只有思考克制、工具调用直击要害的轨迹才能活下来拿高分</strong>，等价于自带零超参的长度惩罚。训练至 Step 50–70 时 session 失败归零、均长收敛至 13.7K，放到 262K 评测时直接兑现为跨域 <code>OfficeQA-Pro</code> 大涨。</p>
+    <p><strong>定位过程</strong>：<code>tj1foggo</code> 在 Step 1 的均分仅为 <code>0.146</code>，显著低于前次 <code>20261206-2336</code> 的 <code>0.69</code>。对 Step 1 全部 32 条 rollout 同时运行旧版 <code>verify.py</code> 与新版 Hybrid 验证器后，确认二者评分完全一致。差异来源于 <code>train_grpo.sh</code> 的默认预算（<code>40K context / 4K turn</code>，此前实验为 <code>262K / 32K</code>）：初始 <code>4B SFT v3</code> 推理较长，在紧预算下 Step 1 有 <code>8/32</code> session 触及 compaction 或单轮上限而提前结束。</p>
+    <p><strong>隐式正则效应</strong>：在 <code>262K</code> 宽松预算下，冗长试错轨迹也能获得正回报，导致 GRPO 组内方差偏小并进一步放大生成长度（发散至 109K）；收紧至 <code>40K/4K</code> 后，只有思考克制、工具调用精准的轨迹才能在预算内完成任务，等效于引入隐式长度惩罚。训练至 Step 50–70 时 session 失败数降至 0/32、平均长度收敛至 13.7K，在评测放宽至 262K 后直接转化为 <code>OfficeQA-Pro</code> 涨点。</p>
   </div>
 </details>
 
 <details class="case-fold" id="case-rl-collapse">
-  <summary><span class="case-tag">Case R2</span><span><code>lr=1e-5</code> 熵塌陷与 <code>lr=3e-6</code> 109K 长度爆炸：两次失败实验的 SwanLab 尸体解剖</span><span class="case-meta">20261205-1740 &amp; 20261206-2336</span></summary>
+  <summary><span class="case-tag">Case R2</span><span>失败实验分析：<code>lr=1e-5</code> 熵塌陷与 <code>lr=3e-6</code> 109K 长度发散</span><span class="case-meta">20261205-1740 &amp; 20261206-2336</span></summary>
   <div class="case-body">
     <ul>
-      <li><strong><code>20261205-1740</code>（<code>lr=1e-5</code> DAPO）</strong>：步长过大且开启高激进更新，仅 12 步 <code>actor/entropy</code> 即从 <code>0.365</code> 断崖式塌陷到 <strong><code>0.028</code></strong>；至 Step 15 时 <code>actor/grad_norm</code> 爆冲至 <strong><code>12.31</code></strong>，<code>rollout_actor_probs_pearson_corr</code> 跌至 <code>0.806</code>（最低 <code>0.722</code>），<code>rollout_corr/kl</code> 暴涨至 <code>0.033–0.128</code>，reward 跌回 <code>0.312</code>。</li>
-      <li><strong><code>20261206-2336</code>（<code>lr=3e-6</code> + <code>262K/32K</code> + 旧 verify）</strong>：虽未立即熵塌陷，但在宽松上下文和未审计验证器下，平均 response 长度在 24 步内从 <code>41.1K</code> 一路失控飙升至 <strong><code>109.0K</code></strong>，单步耗时膨胀至近半小时；评测 <code>OfficeQA-Pro</code> 在 Step 16 退化到 <code>21.05%</code>，Step 26 彻底崩盘为 <code>0.00%</code>。</li>
-      <li><strong>修正组合</strong>：将学习率降至 <code>1e-6</code> + 审计洁净 191 题 + Hybrid Rubric + <code>40K/4K</code> 预算控制，彻底消除两类故障。</li>
+      <li><strong><code>20261205-1740</code>（<code>lr=1e-5</code> DAPO）</strong>：学习率过大导致策略迅速坍缩，12 步内 <code>actor/entropy</code> 由 <code>0.365</code> 骤降至 <strong><code>0.028</code></strong>；Step 15 时 <code>actor/grad_norm</code> 升至 <strong><code>12.31</code></strong>，<code>rollout_actor_probs_pearson_corr</code> 跌至 <code>0.806</code>（最低 <code>0.722</code>），<code>rollout_corr/kl</code> 升至 <code>0.033–0.128</code>，训练 reward 回落至 <code>0.312</code>。</li>
+      <li><strong><code>20261206-2336</code>（<code>lr=3e-6</code> + <code>262K/32K</code> + 未审计验证器）</strong>：在宽松上下文与未审计验证器下，平均 response 长度在 24 步内由 <code>41.1K</code> 发散至 <strong><code>109.0K</code></strong>，单步耗时显著膨胀；评测 <code>OfficeQA-Pro</code> 在 Step 16 退化为 <code>21.05%</code>，Step 26 降至 <code>0.00%</code>。</li>
+      <li><strong>改进组合</strong>：将学习率降至 <code>1e-6</code>、切换至审计后的 191 题与 Hybrid Rubric，并结合 <code>40K/4K</code> 预算控制，消除了上述两类发散。</li>
     </ul>
   </div>
 </details>
 
 <details class="case-fold" id="case-rl-infra">
-  <summary><span class="case-tag">Case R3</span><span>4×H200 共卡 RL 基础设施三大暗坑：Checkpoint 爆盘、Hopper TileLang 与 DAPO 不等长 Batch</span><span class="case-meta">生产运维实录</span></summary>
+  <summary><span class="case-tag">Case R3</span><span>4×H200 共卡 RL 工程问题：Checkpoint 磁盘占用、Hopper TileLang 与 DAPO 不等长 Batch</span><span class="case-meta">系统运维记录</span></summary>
   <div class="case-body">
     <ul>
-      <li><strong>Checkpoint 爆盘停机</strong>：FSDP2 保存 <code>[model, optimizer, extra, hf_model]</code> 单步约占 <strong>60 GB</strong>；<code>SAVE_FREQ=5</code> 未设保留上限导致 14 个 checkpoint 吃掉 ~840 GB，写 <code>global_step_75</code> 时打满磁盘退出。后续脚本强制设置 <code>trainer.max_actor_ckpt_to_keep=10</code>，并只保留关键里程碑步的 <code>huggingface/</code> 权重。</li>
-      <li><strong>Qwen3.5 GDN 反向 TileLang 编译</strong>：Qwen3.5 混合线性注意力（Gated DeltaNet）反向依赖 Hopper 兼容 <code>nvcc</code>；<code>train_grpo.sh</code> 自动探测虚拟环境内的 <code>nvidia/cu13/bin/nvcc</code> 注入 <code>CUDA_HOME</code> 并设置 <code>gdn_prefill_backend=triton</code>，避开宿主机旧版驱动冲突。</li>
-      <li><strong>DAPO 过滤后不等长 Batch 崩溃</strong>：开启 <code>algorithm.filter_groups.enable=True</code> 剔除全 0/全 1 组后，剩余有效轨迹数可能无法被 4 张 DP 卡整除；在 <code>train_grpo.sh</code> 中补入 <code>+trainer.v1.pad_actor_batch_to_dp=True</code>（<code>PAD_ACTOR_BATCH_TO_DP=1</code>）确保每步稳定更新。</li>
+      <li><strong>Checkpoint 磁盘上限</strong>：FSDP2 保存完整 <code>[model, optimizer, extra, hf_model]</code> 单步约占 <strong>60 GB</strong>；<code>SAVE_FREQ=5</code> 未限制保留数量导致 14 个 checkpoint 占用 ~840 GB，写 <code>global_step_75</code> 时磁盘空间耗尽退出。后续配置强制设置 <code>trainer.max_actor_ckpt_to_keep=10</code>，并定期清理早期 optimizer 分片。</li>
+      <li><strong>Qwen3.5 GDN 反向 TileLang 编译</strong>：Qwen3.5 混合线性注意力（Gated DeltaNet）反向依赖 Hopper 兼容 <code>nvcc</code>；<code>train_grpo.sh</code> 自动探测虚拟环境内的 <code>nvidia/cu13/bin/nvcc</code> 写入 <code>CUDA_HOME</code> 并设置 <code>gdn_prefill_backend=triton</code>。</li>
+      <li><strong>DAPO 过滤后不等长 Batch 对齐</strong>：启用 <code>algorithm.filter_groups.enable=True</code> 剔除全 0/全 1 组后，剩余轨迹数可能无法被 DP 进程数整除；在 <code>train_grpo.sh</code> 中启用 <code>+trainer.v1.pad_actor_batch_to_dp=True</code>（<code>PAD_ACTOR_BATCH_TO_DP=1</code>）以保证每步稳定更新。</li>
     </ul>
   </div>
 </details>
