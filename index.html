@@ -6,7 +6,7 @@
 <title>Agentic RL 学习笔记</title>
 <meta name="description" content="长程 Agent RL 的训练方法、Agentic Coding 与 General Agent 评测集、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="./styles.css?v=4">
+<link rel="stylesheet" href="./styles.css?v=5">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -733,24 +733,24 @@ fi</code></pre>
 
 <section class="chapter" id="practice-synthesis">
 <h2 data-anchor="practice-synthesis">第二节：数据合成<a class="heading-link" href="#practice-synthesis" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">本节重点构建办公与业务自动化场景的可验证任务数据。文件处理路线参考 <a href="https://arxiv.org/html/2611.21003v1#S5.SS9">K2-Horizon §5.9</a> 及开源实现 <a href="https://github.com/ifm-ai/file-manipulation-pipeline">ifm-ai/file-manipulation-pipeline</a>，适配为本地离线合成流程；工具交互路线在此基础上扩展了多源 MCP 环境池；两条路线最终汇入独立的<strong>审计 Agent（Audit Agent）</strong>完成验证脚本修复与 Rubric 补全。受限于本地算力与预算，全部 LLM 环节（筛选、设计、出题、求解、审计）均采用本地部署的 <code>Qwen3.8-27B</code>——合成任务的复杂度与语言精细度受限于 27B 模型能力上限，但在引入程序门禁与审计流程后，仍可为 4B/9B 后训练提供有效监督信号。</p>
+<p class="lead">本节重点构建办公与业务自动化场景的可验证任务数据。文件处理路线参考 <a href="https://arxiv.org/html/2611.21003v1#S5.SS9">K2-Horizon §5.9</a> 及开源实现 <a href="https://github.com/ifm-ai/file-manipulation-pipeline">ifm-ai/file-manipulation-pipeline</a>，适配为本地离线合成流程；工具交互路线在此基础上扩展了多源 MCP 环境池；两条路线均接入独立的 <strong>audit agent</strong> 完成质量审查与评分器修复。受限于本地算力与预算，全部 LLM 环节（筛选、设计、出题、求解、审计）均采用本地部署的 <code>Qwen3.8-27B</code>——合成任务的复杂度与难度受限于 27B 模型能力上限，但在引入 audit agent 与初态零分校验后，仍可为 4B 后训练提供有效监督信号。</p>
 
-<h3 id="synth-assets" data-anchor="synth-assets">2.1 原始 Asset 爬取与多 Domain 分布<a class="heading-link" href="#synth-assets" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3 id="synth-assets" data-anchor="synth-assets">2.1 原始资产（Raw Assets）爬取与多域分布<a class="heading-link" href="#synth-assets" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>办公任务的真实性依赖具备业务语义与跨表关联的原始文档。我们在 <code>data-synthesis/seed-pilot/collect.py</code> 中从多个公开网站爬取原始文档，并在 <code>data-synthesis/seed-screen/screen.py</code> 中完成质量筛选与组包：</p>
 <ol>
-  <li><strong>公开网站文档爬取与附件归组（<code>seed-pilot/collect.py</code>）</strong>：数据源覆盖英国政府统计与指南页面（GOV.UK 九类部门主题）、美国能源信息署（US EIA STEO 月报归档）、Data.gov（交通、能源、采购、就业、教育、水务等主题检索）、SEC 公开文件、开放教育资源（OER）与 Common Crawl。爬取时对主机白名单与文件格式（<code>pdf / xlsx / ods / csv / docx / odt / json / xml / zip</code>）进行校验，并通过 <code>bundle_id</code>、<code>role</code>（主报告或附表）与 <code>source_page</code> 保留同一出版物内多份附件的原始关联。</li>
-  <li><strong>质量筛选与均衡组包（<code>seed-screen/screen.py</code>）</strong>：调用本地 <code>Qwen3.8-27B</code> 与 OpenCode 对原始文件建立内容画像并评分（阈值 <code>MIN_QUALITY_SCORE = 50</code>），随后使用 <code>weighted_order()</code> 按文件格式（权重 12）、领域（权重 5）与发布机构（权重 2）做均衡排序，避免单一来源占比过高。最终保留 <strong>2,695 个已审源材料组包</strong>（共引用 5,629 份附件，去重后 4,072 份，数据集已公开于 <a href="https://huggingface.co/datasets/neuqrui/agent-data-synthesis-seeds">neuqrui/agent-data-synthesis-seeds</a>），其中 <strong>70.4%（1,897 组）包含 2–4 份关联附件</strong>，支持构造多文件核对与跨表计算任务。</li>
+  <li><strong>公开网站文档爬取与附件归组</strong>：数据源覆盖英国政府统计与指南页面（GOV.UK 九类部门主题）、美国能源信息署（US EIA STEO 月报归档）、Data.gov（交通、能源、采购、就业、教育、水务等主题检索）、SEC 公开文件、开放教育资源（OER）与 Common Crawl。爬取时对来源主机白名单与文件格式（<code>pdf / xlsx / ods / csv / docx / odt / json / xml / zip</code>）进行校验，并保留同一出版物内主报告与附表之间的原始关联。</li>
+  <li><strong>质量筛选与均衡组包</strong>：调用 <code>Qwen3.8-27B</code> 与 OpenCode 对原始文件建立内容画像并打分，剔除低质量文档；随后按文件格式、领域与发布机构做分层均衡抽样（优先补齐当前样本数较少的文件格式，其次是领域和发布机构），避免单一网站或单一格式占主导。最终保留 <strong>2,695 个已审组包</strong>（合计包含 5,629 份附件条目，去重后对应 4,072 份唯一文件，已公开于 <a href="https://huggingface.co/datasets/neuqrui/agent-data-synthesis-seeds">neuqrui/agent-data-synthesis-seeds</a>），其中 <strong>70.4%（1,897 组）包含 2–4 份关联附件</strong>，支持构造多文件核对与跨表计算任务。</li>
 </ol>
 
 <figure class="diagram-card">
   <div class="diagram-head">
-    <span class="diagram-title">图 P2 · 2,695 个原始办公材料源包的领域、格式与附件数量分布</span>
+    <span class="diagram-title">图 P2 · 2,695 个原始办公材料组包的领域、格式与附件数量分布</span>
     <span class="badge badge-accent">source_packages.jsonl</span>
   </div>
-  <svg viewBox="0 0 880 430" role="img" aria-label="2695个原始办公材料源包的多Domain分布与文件格式分布统计图">
+  <svg viewBox="0 0 880 430" role="img" aria-label="2695个原始办公材料组包的领域与文件格式分布统计图">
 <rect x="8" y="8" width="486" height="414" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
-<text x="24" y="32" font-family="var(--text)" font-size="12.2" font-weight="700" fill="var(--heading)">A. 原始源包领域分布（总计 2,695 个源包）</text>
-<text x="24" y="49" font-family="var(--text)" font-size="10" fill="var(--muted)">统计来源：datasets/seed-screen/source_packages.jsonl</text>
+<text x="24" y="32" font-family="var(--text)" font-size="12.2" font-weight="700" fill="var(--heading)">A. 原始组包领域分布（总计 2,695 个组包）</text>
+<text x="24" y="49" font-family="var(--text)" font-size="10" fill="var(--muted)">涵盖 27 个子域，展示前 14 类主要领域</text>
 <text x="158" y="77.5" text-anchor="end" font-family="var(--mono)" font-size="9.6" fill="var(--ink)">business</text>
 <rect x="166" y="67.5" width="228.0" height="14" rx="3" fill="var(--link)" fill-opacity="0.88"/>
 <text x="400.0" y="77.5" font-family="var(--mono)" font-size="9.3" font-weight="600" fill="var(--heading)">358 (13.3%)</text>
@@ -797,8 +797,8 @@ fi</code></pre>
 <rect x="166" y="386.7" width="145.8" height="14" rx="3" fill="var(--muted)" fill-opacity="0.55"/>
 <text x="317.8" y="396.7" font-family="var(--mono)" font-size="9.3" font-weight="600" fill="var(--heading)">229 (8.5%)</text>
 <rect x="506" y="8" width="366" height="252" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
-<text x="522" y="32" font-family="var(--text)" font-size="12.2" font-weight="700" fill="var(--heading)">B. 附件文件格式分布（5,629 次引用）</text>
-<text x="522" y="49" font-family="var(--text)" font-size="10" fill="var(--muted)">PDF 与结构化表格 (ODS/XLSX/CSV) 合计占 89.7%</text>
+<text x="522" y="32" font-family="var(--text)" font-size="12.2" font-weight="700" fill="var(--heading)">B. 附件格式分布（5,629 份附件条目）</text>
+<text x="522" y="49" font-family="var(--text)" font-size="10" fill="var(--muted)">去重后对应 4,072 份唯一文件，PDF 与表格占 89.7%</text>
 <text x="584" y="77.5" text-anchor="end" font-family="var(--mono)" font-size="9.6" font-weight="600" fill="var(--ink)">.pdf</text>
 <rect x="592" y="67.5" width="178.0" height="14" rx="3" fill="var(--link)" fill-opacity="0.86"/>
 <text x="776.0" y="77.5" font-family="var(--mono)" font-size="9.2" font-weight="600" fill="var(--heading)">2,541 (45.1%)</text>
@@ -842,225 +842,183 @@ fi</code></pre>
 <text x="820" y="406" text-anchor="middle" font-family="var(--text)" font-size="9.8" fill="var(--ink)">4 份附件</text>
 <text x="820" y="418" text-anchor="middle" font-family="var(--mono)" font-size="8.8" fill="var(--muted)">11.5%</text>
 </svg>
-  <figcaption>图 P2：基于 <code>datasets/seed-screen/source_packages.jsonl</code> 全量统计。Panel A 为 27 个子域中的前 14 类主要领域（<code>business</code> 358、<code>environment</code> 296、<code>finance</code> 291、<code>energy</code> 248、<code>assessment</code> 206、<code>health-operations</code> 182 等）；Panel B 中 PDF（45.1%）与结构化表格 ODS/XLSX/CSV（44.6%）合计占 89.7%；Panel C 中包含 2–4 份关联附件的组包占 70.4%。</figcaption>
 </figure>
 
-<h3 id="synth-routes" data-anchor="synth-routes">2.2 双路线合成与审计 Agent（Office 与 MCP）<a class="heading-link" href="#synth-routes" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>我们将办公任务拆分为<strong>文件处理（Office）</strong>与<strong>工具交互（MCP）</strong>两条合成路线，二者读取同一份 <code>source_packages.jsonl</code>，最终统一导出为标准 Harbor 任务目录并接入共享审计 Agent：</p>
+<h3 id="synth-routes" data-anchor="synth-routes">2.2 双路线 Agent 自动化合成（Office 与 MCP）<a class="heading-link" href="#synth-routes" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>实际代码（<code>data-synthesis/workflow/run.py</code>）将整个数据生产拆分为三个解耦阶段：<strong>a. 合成并审题（<code>synthesize</code>）</strong>、<strong>b. 推理与评分（<code>infer</code>）</strong> 与 <strong>c. 轨迹复核（<code>audit</code>）</strong>。其中数据合成阶段本身不包含解题模型（Solver），只负责从 2,695 个组包出发，通过 Office 与 MCP 两条路线生成并审查 Harbor 任务包；解题采样与轨迹复核在后续两阶段独立执行：</p>
 
 <figure class="diagram-card">
   <div class="diagram-head">
-    <span class="diagram-title">图 P3 · Office 文件任务与 MCP 工具任务双路线合成及 Audit-400 流程</span>
-    <span class="badge badge-done">双路线 + 审计</span>
+    <span class="diagram-title">图 P3 · Office 与 MCP 三阶段自动化合成、推理与复核流程</span>
+    <span class="badge badge-done">synthesize → infer → audit</span>
   </div>
-  <svg viewBox="0 0 880 356" role="img" aria-label="Office文件任务与MCP工具任务双路线合成及审计Agent流程图">
+  <svg viewBox="0 0 1176 406" role="img" aria-label="Office 与 MCP 数据合成、推理评分与轨迹复核三阶段流程">
   <defs>
-    <marker id="arr-ds" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--link)"/>
+    <marker id="wf-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="var(--muted)"/>
     </marker>
-    <marker id="arr-ds-ok" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--ok-fg)"/>
+    <marker id="wf-ret" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="var(--warn-fg)"/>
     </marker>
   </defs>
 
-  <!-- Shared Source Packages Left Box -->
-  <rect x="10" y="92" width="118" height="172" rx="9" fill="var(--paper)" stroke="var(--line)" stroke-width="1.4"/>
-  <text x="69" y="122" text-anchor="middle" font-family="var(--text)" font-size="12" font-weight="700" fill="var(--heading)">源材料组包</text>
-  <text x="69" y="142" text-anchor="middle" font-family="var(--mono)" font-size="10.5" font-weight="700" fill="var(--link)">2,695 组包</text>
-  <line x1="24" y1="154" x2="114" y2="154" stroke="var(--line)"/>
-  <text x="69" y="174" text-anchor="middle" font-family="var(--text)" font-size="10.2" fill="var(--ink)">4,072 去重附件</text>
-  <text x="69" y="192" text-anchor="middle" font-family="var(--text)" font-size="10" fill="var(--muted)">PDF / ODS / XLSX</text>
-  <text x="69" y="209" text-anchor="middle" font-family="var(--text)" font-size="10" fill="var(--muted)">CSV / DOCX / JSON</text>
-  <text x="69" y="236" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">Qwen3.8-27B 筛选</text>
-  <text x="69" y="250" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="var(--muted)">source_packages.jsonl</text>
+  <!-- Stage Headers -->
+  <path d="M28 66H391 M441 66H731 M783 66H1148" stroke="var(--line)" stroke-width="1.3"/>
+  <text x="28" y="49" font-family="var(--mono)" font-size="22" font-weight="700" fill="var(--link)">a</text>
+  <text x="54" y="49" font-family="var(--text)" font-size="21" font-weight="700" fill="var(--heading)">合成并审题</text>
+  <text x="390" y="47" text-anchor="end" font-family="var(--mono)" font-size="13.5" fill="var(--muted)">synthesize</text>
 
-  <!-- Split Arrows -->
-  <path d="M 128 148 L 144 148 L 144 82 L 160 82" fill="none" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-ds)"/>
-  <path d="M 128 208 L 144 208 L 144 266 L 160 266" fill="none" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-ds)"/>
+  <text x="441" y="49" font-family="var(--mono)" font-size="22" font-weight="700" fill="var(--link)">b</text>
+  <text x="468" y="49" font-family="var(--text)" font-size="21" font-weight="700" fill="var(--heading)">推理与评分</text>
+  <text x="730" y="47" text-anchor="end" font-family="var(--mono)" font-size="13.5" fill="var(--muted)">infer</text>
 
-  <!-- Route A: Office -->
-  <rect x="164" y="12" width="500" height="148" rx="10" fill="var(--paper)" stroke="var(--accent-border)" stroke-width="1.3"/>
-  <rect x="176" y="20" width="336" height="20" rx="10" fill="var(--accent-soft)"/>
-  <text x="188" y="33.5" font-family="var(--mono)" font-size="10.2" font-weight="700" fill="var(--link)">ROUTE A · Office 文件任务（Harness 基础 shell/file 工具）</text>
+  <text x="783" y="49" font-family="var(--mono)" font-size="22" font-weight="700" fill="var(--link)">c</text>
+  <text x="808" y="49" font-family="var(--text)" font-size="21" font-weight="700" fill="var(--heading)">轨迹复核</text>
+  <text x="1148" y="47" text-anchor="end" font-family="var(--mono)" font-size="13.5" fill="var(--muted)">audit</text>
 
-  <rect x="176" y="48" width="102" height="98" rx="7" fill="var(--surface)" stroke="var(--line)"/>
-  <text x="227" y="68" text-anchor="middle" font-family="var(--text)" font-size="11" font-weight="700" fill="var(--heading)">1. Classify</text>
-  <text x="227" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">过滤 8 视觉模板</text>
-  <text x="227" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">不匹配记 no_fit</text>
-  <text x="227" y="132" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--link)">均 6.0 min</text>
+  <!-- Connectors -->
+  <path d="M209 119V132H111 M209 132H307 M111 206V217H209 M307 206V217H209" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+  <path d="M111 132V143" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M307 132V143" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M209 217V230" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M209 278V304" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M391 326H410V111H441" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M586 142V173" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M586 229V304" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M731 326H756V111H783" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M966 142V156H839 M966 156H1090 M839 229V259H902 M964 229V259H902" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+  <path d="M839 156V173" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M964 156V173" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M1090 156V173" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M902 259V304" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M1090 229V304" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#wf-arrow)"/>
+  <path d="M1090 348V372H428V128H441" fill="none" stroke="var(--warn-fg)" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#wf-ret)"/>
 
-  <line x1="278" y1="97" x2="292" y2="97" stroke="var(--link)" stroke-width="1.4" marker-end="url(#arr-ds)"/>
+  <!-- Stage a: Synthesize -->
+  <rect x="28" y="84" width="363" height="35" rx="6" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
+  <text x="209" y="106.5" text-anchor="middle" font-family="var(--text)" font-size="15.5" font-weight="650" fill="var(--link)">已审核的材料组包（2,695 组）</text>
 
-  <rect x="296" y="48" width="104" height="98" rx="7" fill="var(--surface)" stroke="var(--line)"/>
-  <text x="348" y="68" text-anchor="middle" font-family="var(--text)" font-size="11" font-weight="700" fill="var(--heading)">2. Designer</text>
-  <text x="348" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">沿用 K2 §5.9 设计</text>
-  <text x="348" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">离线非视觉约束</text>
-  <text x="348" y="132" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--link)">均 13.8 min</text>
+  <rect x="28" y="143" width="165" height="63" rx="6" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+  <text x="41" y="167" font-family="var(--text)" font-size="15.5" font-weight="700" fill="var(--heading)">Office</text>
+  <text x="181" y="165" text-anchor="end" font-family="var(--mono)" font-size="12" fill="var(--link)">OpenCode Agent</text>
+  <text x="41" y="191" font-family="var(--text)" font-size="13.2" fill="var(--muted)">模板 → 设计 → 出题</text>
 
-  <line x1="400" y1="97" x2="414" y2="97" stroke="var(--link)" stroke-width="1.4" marker-end="url(#arr-ds)"/>
+  <rect x="223" y="143" width="168" height="63" rx="6" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+  <text x="236" y="167" font-family="var(--text)" font-size="15.5" font-weight="700" fill="var(--heading)">MCP</text>
+  <text x="379" y="165" text-anchor="end" font-family="var(--mono)" font-size="12" fill="var(--ok-fg)">LLM / Agent</text>
+  <text x="236" y="191" font-family="var(--text)" font-size="13.2" fill="var(--muted)">世界 → 场景 → 出题</text>
 
-  <rect x="418" y="48" width="114" height="98" rx="7" fill="var(--accent-soft)" stroke="var(--link)" stroke-width="1.2"/>
-  <text x="475" y="68" text-anchor="middle" font-family="var(--text)" font-size="11" font-weight="700" fill="var(--heading)">3. Writer + 参考解</text>
-  <text x="475" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">assertions.json</text>
-  <text x="475" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ok-fg)">构建 completed_work</text>
-  <text x="475" y="116" text-anchor="middle" font-family="var(--mono)" font-size="8.6" fill="var(--muted)">初态 0.0 / 参考解 1.0</text>
-  <text x="475" y="134" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--link)">均 53.4 min</text>
+  <rect x="28" y="230" width="363" height="48" rx="6" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+  <text x="42" y="251" font-family="var(--text)" font-size="15" font-weight="700" fill="var(--heading)">审题 Agent 与程序验收</text>
+  <text x="377" y="251" text-anchor="end" font-family="var(--mono)" font-size="12" fill="var(--link)">OpenCode Agent</text>
+  <text x="42" y="270" font-family="var(--text)" font-size="13" fill="var(--muted)">检查并修订任务 · 校验格式和初始态零分</text>
 
-  <line x1="532" y1="97" x2="546" y2="97" stroke="var(--link)" stroke-width="1.4" marker-end="url(#arr-ds)"/>
+  <rect x="28" y="304" width="363" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
+  <text x="209" y="331" text-anchor="middle" font-family="var(--text)" font-size="15" font-weight="650" fill="var(--link)">已审 Harbor 任务包（Office 469 + MCP 833）</text>
 
-  <rect x="550" y="48" width="104" height="98" rx="7" fill="var(--surface)" stroke="var(--ok-border)"/>
-  <text x="602" y="68" text-anchor="middle" font-family="var(--text)" font-size="11" font-weight="700" fill="var(--ok-fg)">4. Checker</text>
-  <text x="602" y="86" text-anchor="middle" font-family="var(--text)" font-size="9.3" fill="var(--ink)">静态 + 独立复核</text>
-  <text x="602" y="102" text-anchor="middle" font-family="var(--text)" font-size="9.3" fill="var(--muted)">34% 驳回修订</text>
-  <text x="602" y="118" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ok-fg)">产出 469 题</text>
-  <text x="602" y="134" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--link)">均 37.6 min</text>
+  <!-- Stage b: Infer -->
+  <rect x="441" y="84" width="290" height="58" rx="6" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+  <text x="455" y="108" font-family="var(--text)" font-size="15.5" font-weight="700" fill="var(--heading)">OpenCode 解题 Agent</text>
+  <text x="455" y="130" font-family="var(--text)" font-size="13" fill="var(--muted)">独立推理模型 · 读取附件或调用 MCP</text>
 
-  <!-- Route B: MCP -->
-  <rect x="164" y="176" width="500" height="168" rx="10" fill="var(--paper)" stroke="var(--ok-border)" stroke-width="1.3"/>
-  <rect x="176" y="184" width="382" height="20" rx="10" fill="var(--ok-bg)"/>
-  <text x="188" y="197.5" font-family="var(--mono)" font-size="10.2" font-weight="700" fill="var(--ok-fg)">ROUTE B · MCP 工具任务（env_registry 多源环境插件池）</text>
+  <rect x="441" y="173" width="290" height="56" rx="6" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+  <text x="455" y="197" font-family="var(--text)" font-size="15.5" font-weight="700" fill="var(--heading)">确定性 verifier（程序校验）</text>
+  <text x="455" y="218" font-family="var(--text)" font-size="13" fill="var(--muted)">Office 交付文件 · MCP 最终状态</text>
 
-  <rect x="176" y="212" width="144" height="118" rx="7" fill="var(--surface)" stroke="var(--line)"/>
-  <text x="248" y="231" text-anchor="middle" font-family="var(--text)" font-size="11.2" font-weight="700" fill="var(--heading)">1. World-Builder</text>
-  <text x="248" y="249" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">组合 3~4 互补环境：</text>
-  <text x="248" y="264" text-anchor="middle" font-family="var(--mono)" font-size="9" fill="var(--muted)">SaaS(47App) · SQLite</text>
-  <text x="248" y="278" text-anchor="middle" font-family="var(--mono)" font-size="9" fill="var(--muted)">Wiki-KB · Tau2 引擎</text>
-  <text x="248" y="296" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ok-fg)">Schema 校验 + 场景种子</text>
-  <text x="248" y="317" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ok-fg)">25 业务环境 · 0.82h</text>
+  <rect x="441" y="304" width="290" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
+  <text x="586" y="323" text-anchor="middle" font-family="var(--text)" font-size="15" font-weight="650" fill="var(--link)">解题轨迹 + 原始分数</text>
+  <text x="586" y="341" text-anchor="middle" font-family="var(--text)" font-size="12.5" fill="var(--muted)">附最终交付文件或状态快照</text>
 
-  <line x1="320" y1="271" x2="338" y2="271" stroke="var(--ok-fg)" stroke-width="1.4" marker-end="url(#arr-ds-ok)"/>
+  <!-- Stage c: Audit -->
+  <rect x="783" y="84" width="365" height="58" rx="6" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+  <text x="797" y="108" font-family="var(--text)" font-size="15.5" font-weight="700" fill="var(--heading)">Audit Agent</text>
+  <text x="1134" y="108" text-anchor="end" font-family="var(--mono)" font-size="12" fill="var(--link)">OpenCode Agent</text>
+  <text x="797" y="130" font-family="var(--text)" font-size="13" fill="var(--muted)">对照题目、verifier、轨迹和状态 · 复核与修订</text>
 
-  <rect x="342" y="212" width="150" height="118" rx="7" fill="var(--surface)" stroke="var(--line)"/>
-  <text x="417" y="231" text-anchor="middle" font-family="var(--text)" font-size="11.2" font-weight="700" fill="var(--heading)">2. Task-Author</text>
-  <text x="417" y="249" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">无放回抽样跨 2~4 App</text>
-  <text x="417" y="265" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">隐式业务委托 + 隐藏规则</text>
-  <text x="417" y="281" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">生成状态 Diff verify.py</text>
-  <text x="417" y="297" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ok-fg)">gate-check 初态校验</text>
-  <text x="417" y="317" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ok-fg)">833 题 · 3.73h</text>
+  <rect x="783" y="173" width="112" height="56" rx="6" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+  <text x="839" y="197" text-anchor="middle" font-family="var(--text)" font-size="15" font-weight="700" fill="var(--heading)">分数合理</text>
+  <text x="839" y="218" text-anchor="middle" font-family="var(--text)" font-size="13" fill="var(--muted)">沿用原分</text>
 
-  <line x1="492" y1="271" x2="510" y2="271" stroke="var(--ok-fg)" stroke-width="1.4" marker-end="url(#arr-ds-ok)"/>
+  <rect x="908" y="173" width="112" height="56" rx="6" fill="var(--paper)" stroke="var(--line)" stroke-width="1.2"/>
+  <text x="964" y="197" text-anchor="middle" font-family="var(--text)" font-size="15" font-weight="700" fill="var(--heading)">修评分器</text>
+  <text x="964" y="218" text-anchor="middle" font-family="var(--text)" font-size="13" fill="var(--muted)">重放原轨迹</text>
 
-  <rect x="514" y="212" width="140" height="118" rx="7" fill="var(--surface)" stroke="var(--line)"/>
-  <text x="584" y="231" text-anchor="middle" font-family="var(--text)" font-size="11.2" font-weight="700" fill="var(--heading)">3. Solver 采样</text>
-  <text x="584" y="249" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">挂载 /var/run/mcp_state</text>
-  <text x="584" y="265" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">状态隔离 + 完整 Schema</text>
-  <text x="584" y="281" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--muted)">导出 SFT 轨迹 (≥0.8)</text>
-  <text x="584" y="297" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--link)">556 有效 / 283 ≥0.8</text>
-  <text x="584" y="317" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="var(--ok-fg)">829 采样 · 5.44h</text>
+  <rect x="1032" y="173" width="116" height="56" rx="6" fill="var(--warn-bg)" stroke="var(--warn-border)" stroke-width="1.2"/>
+  <text x="1090" y="197" text-anchor="middle" font-family="var(--text)" font-size="15" font-weight="700" fill="var(--warn-fg)">修题面或初态</text>
+  <text x="1090" y="218" text-anchor="middle" font-family="var(--text)" font-size="13" fill="var(--muted)">原轨迹退出</text>
 
-  <!-- Merge to Shared Audit Agent -->
-  <path d="M 664 96 L 682 96 L 682 156 L 696 156" fill="none" stroke="var(--link)" stroke-width="1.6" marker-end="url(#arr-ds)"/>
-  <path d="M 664 266 L 682 266 L 682 204 L 696 204" fill="none" stroke="var(--ok-fg)" stroke-width="1.6" marker-end="url(#arr-ds-ok)"/>
+  <rect x="783" y="304" width="237" height="44" rx="6" fill="var(--ok-bg)" stroke="var(--ok-border)"/>
+  <text x="902" y="323" text-anchor="middle" font-family="var(--text)" font-size="15" font-weight="650" fill="var(--ok-fg)">训练轨迹 JSONL</text>
+  <text x="902" y="341" text-anchor="middle" font-family="var(--text)" font-size="12.5" fill="var(--muted)">验收通过且分数达阈值</text>
 
-  <!-- Shared Audit Agent Box -->
-  <rect x="700" y="64" width="170" height="232" rx="10" fill="var(--warn-bg)" stroke="var(--warn-border)" stroke-width="1.5"/>
-  <text x="785" y="90" text-anchor="middle" font-family="var(--text)" font-size="12.5" font-weight="700" fill="var(--warn-fg)">共享审计 Agent</text>
-  <text x="785" y="108" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--ink)">Audit-400 (27B)</text>
-  <line x1="716" y1="119" x2="854" y2="119" stroke="var(--warn-border)"/>
-  <text x="716" y="139" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 检查初态漏分与绕过</text>
-  <text x="716" y="157" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 修订 346 题验证脚本</text>
-  <text x="716" y="175" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 补全 361 题 rubric v2</text>
-  <text x="716" y="193" font-family="var(--text)" font-size="10.2" fill="var(--ink)">• 剔除异常样本</text>
-  <line x1="716" y1="208" x2="854" y2="208" stroke="var(--warn-border)"/>
-  <text x="785" y="229" text-anchor="middle" font-family="var(--mono)" font-size="10.2" font-weight="700" fill="var(--ok-fg)">192/193 MCP 初态=0.0</text>
-  <text x="785" y="248" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--heading)">保留 398 道 RL 任务</text>
-  <text x="785" y="265" text-anchor="middle" font-family="var(--text)" font-size="9.8" fill="var(--muted)">191 MCP + 207 Office</text>
-  <text x="785" y="283" text-anchor="middle" font-family="var(--mono)" font-size="9.4" fill="var(--warn-fg)">均 3.2–3.6 min / 题</text>
+  <rect x="1032" y="304" width="116" height="44" rx="6" fill="var(--warn-bg)" stroke="var(--warn-border)"/>
+  <text x="1090" y="331" text-anchor="middle" font-family="var(--text)" font-size="15" font-weight="650" fill="var(--warn-fg)">修订任务</text>
+
+  <text x="754" y="363" text-anchor="middle" font-family="var(--text)" font-size="13.2" font-weight="600" fill="var(--warn-fg)">用修订任务重新推理</text>
+
+  <!-- Legend -->
+  <path d="M28 386H49" stroke="var(--muted)" stroke-width="1.5"/>
+  <text x="57" y="390" font-family="var(--text)" font-size="12.5" fill="var(--muted)">任务与轨迹流转</text>
+  <path d="M177 386H198" stroke="var(--warn-fg)" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="206" y="390" font-family="var(--text)" font-size="12.5" fill="var(--muted)">重跑</text>
 </svg>
-  <figcaption>图 P3：左端共享 2,695 个源材料组包；上路（Office）仅依赖 harness 自带基础文件与终端工具完成四阶段文件任务合成；下路（MCP）基于 <code>env_registry/</code> 插件池通过 3 个独立 Agent 构建环境、生成任务并完成隔离采样；右端经共享 <code>Audit-400</code> 统一修复验证脚本并补全结构化 <code>rubric.json v2</code>。</figcaption>
+  <figcaption>图 P3：左侧为两条任务合成路线与审题环节（产出 469 道 Office 与 833 道 MCP Harbor 任务）；中间由独立的 OpenCode 解题 Agent 推理并经确定性 verifier 评分；右侧由 audit agent 复核分数与任务完整性，修改评分器时直接重放原轨迹，修改题面或初态时沿虚线重新推理。</figcaption>
 </figure>
 
 <div class="scroll"><table class="wide-first">
 <thead><tr><th>维度</th><th>路线 A · Office 文件任务（<code>office-task-pipeline</code>）</th><th>路线 B · MCP 工具任务（<code>mcp-world-pipeline</code>）</th></tr></thead>
 <tbody>
-<tr><td>参考范式与工具集</td><td>沿用 K2-Horizon §5.9 阶段设计；agent 仅使用 OpenCode 自带 <code>shell / read / write / edit</code> 编写 Python 脚本解析文档、执行计算并生成交付文件。</td><td>基于 <code>env_registry/</code> 统一插件接口集成 5 类模拟环境：<code>automationbench_saas</code>（47 App / 549 工具，支持 <code>native</code> 与 <code>api_fetch</code> 模式）、<code>sqlite_erp</code>、<code>wiki_kb</code>、<code>tau2_retail</code>（16 工具）与 <code>tau2_airline</code>（14 工具）。</td></tr>
-<tr><td>合成流程</td><td>四阶段串行执行：<code>classify</code>（过滤 8 个强视觉/PPT 模板，不匹配样本记为 <code>no_fit</code> 跳过）→ <code>stage1</code> Designer（施加离线与非视觉交付约束）→ <code>stage2</code> Writer（生成 <code>prompt.md</code> 与 <code>assertions.json</code>，并<strong>构建参考解 <code>completed_work/</code></strong> 验证初始状态得分为 <code>0.0</code>、参考解得分为 <code>1.0</code>）→ <code>checker</code> 独立复核（约 34% 样本因一致性问题驳回至 <code>stage2</code> 修订）。</td><td>三阶段 3-Agent 闭环：<strong>Agent-1 World-Builder</strong> 组合 3–4 个互补插件构建 25 个跨行业模拟环境（含跨表外键、政策阈值与干扰记录），并一次性规划 <code>N+10</code> 个互不重叠的场景种子 → <strong>Agent-2 Task-Author</strong> 无放回抽取种子，撰写隐式跨 App 业务指令（不提供分步清单）与状态 Diff <code>verify.py</code>，运行 <code>gate-check</code> 确认初始状态未通过 → <strong>Agent-3 Reference Solver</strong> 在 <code>/var/run/mcp_state</code> 状态隔离下多步求解。</td></tr>
-<tr><td>验证方式</td><td>共用单一确定性引擎 <code>office_verifier.py</code>（11 种结构与数值算子）配合每题独立 <code>assertions.json</code>；负向断言不单独计分，文本措辞类失败断言叠加轻量 LLM 二次复核。</td><td>每题独立 <code>tests/verify.py</code> 校验各插件执行前后的状态变化（SQLite 记录、SaaS 消息/工单/日历、Wiki 文档与交付文件）并记录反作弊路径审计。</td></tr>
-<tr><td>产出规模与对标</td><td>覆盖 2,695 源包，生成 <strong>469 道</strong>非视觉任务（另 397 组判为 <code>no_fit</code>）；449 题完成 27B 采样（336 题有效，215 题 ≥ 0.75，178 题 ≥ 0.80）。对标 OfficeQA、SkillsBench、GDPval。</td><td>构建 <strong>25 个跨行业模拟环境</strong>（含 SaaS 25、Wiki 25、SQLite ERP 15；高频应用为 Gmail 25、Slack 21、Jira 8、Sheets 8），生成 <strong>833 道</strong>任务，829 题完成采样（556 题有效，283 题 ≥ 0.80）。对标 AutomationBench、τ²-Bench。</td></tr>
+<tr><td>执行方式与工具集</td><td>全程由 <strong>OpenCode Agent</strong> 驱动；解题阶段仅使用 OpenCode 自带 <code>shell / read / write / edit</code> 编写 Python 脚本解析文档、计算并生成交付文件。</td><td>统一流程支持<strong>直调 LLM 快速构建</strong>（亦支持多 Agent 模式）；通过 <code>env_registry/</code> 插件池接入 5 类模拟环境：<code>automationbench_saas</code>（47 App / 549 工具）、<code>sqlite_erp</code>、<code>wiki_kb</code>、<code>tau2_retail</code>（16 工具）与 <code>tau2_airline</code>（14 工具）。</td></tr>
+<tr><td>合成流程（Stage a）</td><td>四步串行（均由 OpenCode Agent 执行）：<code>classify</code> 过滤 8 个强视觉/PPT 模板 → <code>stage1</code> Designer 制定离线非视觉规格 → <code>stage2</code> Writer 生成题面、<code>assertions.json</code> 并构建参考解验证「初态得分 0.0 / 参考解得分 1.0」→ <code>checker</code> 独立审题 Agent 复核（约 34% 样本驳回修订）。</td><td>三步生成：先组合 3–4 个互补环境插件构建跨行业模拟业务世界（含多表外键、业务规则文档与干扰记录）并规划互不重叠的场景种子；再无放回抽取种子，撰写自然业务委托（不给分步操作清单，规则细节留在知识库与文档中供 agent 自行检索）及状态 Diff <code>verify.py</code>；最后运行程序校验与审题 Agent。</td></tr>
+<tr><td>验证方式</td><td>共用确定性引擎 <code>office_verifier.py</code>（11 种结构与数值算子）配合每题独立 <code>assertions.json</code>；负向断言不单独计分，文本措辞类失败断言叠加轻量 LLM 复核。</td><td>每题独立 <code>tests/verify.py</code> 校验各插件执行前后的状态变化（SQLite 记录、SaaS 消息/工单/日历、Wiki 文档与交付文件）并检查路径隔离。</td></tr>
+<tr><td>原始产出与效率</td><td>合成 <strong>469 道</strong>非视觉 Harbor 任务（单题四阶段平均耗时约 1.5 小时）。对标 OfficeQA、SkillsBench、GDPval。</td><td>构建 <strong>25 个</strong>模拟业务环境，合成 <strong>833 道</strong> Harbor 任务（环境可复用，单题生成吞吐约为 Office 路线的 15 倍）。对标 AutomationBench、τ²-Bench。</td></tr>
 </tbody>
 </table></div>
 
-<p><strong>共享审计 Agent（Audit-400）</strong>：初版合成任务若存在初始状态非零得分、断言与题面口径偏差或评分绕过路径，进入 RL 后会直接导致策略退化。为此我们通过 <code>run_audit_400.py</code> 在 5 张 H200 上并行运行独立的 27B 审计 Agent，对待训的 400 道 RL 任务（193 MCP + 207 Office）逐题核查：检查题面、初始环境、参考文件与验证逻辑，执行初始空环境实测，修订 <code>verify.py</code> 缺陷，并生成带权重校验的 <code>tests/rubric.json v2</code>（默认程序断言权重 0.8 + rubric 权重 0.2）。审计结果为：<strong>361 / 400 题生成 v2 rubric、346 题修订验证脚本、0 语法错误、0 权重和错误</strong>；193 道 MCP 题在初始空环境实测中 <strong>192 / 193 严格返回 <code>0.0</code></strong>，剔除 1 道参考表缺失目标指标的异常题与 1 道初始态得分 0.2 的未完成题，最终形成 <strong>398 道 RL 任务集（191 MCP + 207 Office）</strong>。</p>
+<p><strong>RL 任务专项审计</strong>：在将合成任务投入在线 RL 前，我们从两条路线中共抽取 <strong>400 道待训任务（193 道 MCP + 207 道 Office）</strong>，由独立 audit agent 逐题复核初始状态零分、评分逻辑漏洞与答案泄露问题，并补全结构化 <code>rubric.json</code>（默认程序规则权重 0.8 + rubric 权重 0.2）。审计共修订 346 道任务的验证脚本、为 361 道任务生成 v2 rubric；193 道 MCP 任务经空环境实测有 <strong>192 / 193 严格返回 <code>0.0</code></strong>，剔除 2 道不可修复或初态漏分样本后，最终保留 <strong>398 道任务（191 MCP + 207 Office）</strong>作为 RL 训练集。</p>
 
-<h4 id="synth-timing" data-anchor="synth-timing">真实合成记录耗时统计<a class="heading-link" href="#synth-timing" aria-label="小节链接" title="小节链接">¶</a></h4>
-<p>下表统计取自服务端真实运行日志、文件落盘时间戳与审计记录（LLM 统一为本地 <code>Qwen3.8-27B</code>，<code>reasoning_effort=medium</code>）：</p>
-<div class="scroll"><table class="num">
-<thead><tr><th>路线 / 阶段</th><th>实测单题 / 单环境均值</th><th>批次规模与实际耗时（Wall-Clock）</th><th>GPU 与并发配置</th><th>主要耗时构成</th></tr></thead>
-<tbody>
-<tr><td>Office · <code>classify</code></td><td>6.0 min / 题（13.4 步，12.2K tok）</td><td rowspan="4">469 道非视觉生成任务<br>批次总跨度 <strong>61.14 h</strong></td><td rowspan="4">4×H200 (TP=1×4)<br>20 容器动态并发</td><td>读取多份附件、匹配 57 类模板并过滤视觉模板</td></tr>
-<tr><td>Office · <code>stage1</code> Designer</td><td>13.8 min / 题（20.6 步，28.3K tok）</td><td>抽样任务参数并生成离线非视觉交付规格</td></tr>
-<tr><td>Office · <code>stage2</code> Writer</td><td>53.4 min / 题（42.3 步，103.7K tok）</td><td>编写题面与断言，并构建参考解 <code>completed_work/</code> 通过自检</td></tr>
-<tr><td>Office · <code>checker</code> 审查</td><td>37.6 min / 题（均 1.40 轮）</td><td>静态校验与独立复核，约 34% 样本驳回 <code>stage2</code> 修订</td></tr>
-<tr><td>Office · 27B 离线采样</td><td>~15–20 min / 题（均 35.9 步）</td><td>449 题批量采样（336 题有效完成）</td><td>2×H200 (TP=2) · 8 并发</td><td>长文档解析、Python 表格核算与自动验证</td></tr>
-<tr><td>MCP · Agent-1 构建环境</td><td>~2.0 min / 环境（并发有效吞吐）</td><td>25 个跨行业模拟环境 · <strong>0.82 h</strong></td><td>4×H200 · 并发构建</td><td>多插件外键对齐、Schema 校验与 <code>N+10</code> 场景规划</td></tr>
-<tr><td>MCP · Agent-2 任务生成</td><td>~16.2 s / 题（并发有效吞吐）</td><td>830 / 833 题 · <strong>3.73 h</strong></td><td>4×H200 · 并发出题</td><td>无放回抽样种子、跨 App 题面、<code>verify.py</code> 与 <code>gate-check</code></td></tr>
-<tr><td>MCP · Agent-3 轨迹采样</td><td>~23.6 s / 题（均 17.5 步）</td><td>829 题批量采样 · <strong>5.44 h</strong></td><td>4×H200 · 并发容器</td><td>多源 MCP 工具调用、状态隔离与确定性验收</td></tr>
-<tr><td>共享 Audit-400（MCP）</td><td><strong>3.18 min / 题</strong>（中位 66.2 s，n=282）</td><td rowspan="2">400 题全量审计（含 Pass 2 重试）<br>总耗时约 <strong>3.5 h</strong></td><td rowspan="2">5×H200 · 20 容器并发</td><td>初始态验证、修订 <code>verify.py</code> 与生成 <code>rubric.json v2</code></td></tr>
-<tr><td>共享 Audit-400（Office）</td><td><strong>3.55 min / 题</strong>（中位 244.4 s，n=307）</td><td>核对参考文件数值口径与生成 Rubric（均 6.38 项/题）</td></tr>
-</tbody>
-</table></div>
-<p><strong>吞吐对比</strong>：Office 单题四阶段累计生成超过 17 万 output tokens，串行约 1.5 小时，20 并发合成 469 题总跨度 61.14 小时；MCP 路线在 0.82 小时构建 25 个可复用环境后，3.73 小时即派生出 830 道任务，单位时间任务产出约为 Office 路线的 <strong>15 倍</strong>，更适合在有限算力下快速扩展 RL 环境池。</p>
-
-<h3 id="synth-issues" data-anchor="synth-issues">2.3 合成质量问题、难度筛选与缺陷修复<a class="heading-link" href="#synth-issues" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在数千次容器合成与验证中，我们集中处理了五类影响训练有效性的质量问题：<strong>初始状态非零得分（no-op reward leakage）</strong>、<strong>任务难度极化（全零方差组）</strong>、<strong>Excel 表头定位假阴性</strong>、<strong>视觉模板占比过高与容器联网超时</strong>，以及<strong>二次复核信息泄露 / 轨迹思维链丢失 / 多卡负载不均</strong>。具体分析与修复数据见下方折叠块：</p>
+<h3 id="synth-issues" data-anchor="synth-issues">2.3 常见合成质量问题与通用修复策略<a class="heading-link" href="#synth-issues" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>自动化合成任务在投入 SFT 与 RL 前容易出现五类共性缺陷，点击下方折叠块查看问题成因与通用修复方法：</p>
 
 <details class="case-fold" id="case-synth-noop">
-  <summary><span class="case-tag">Issue 01</span><span>初始状态非零得分（No-op Reward Leakage）：早期 MCP 留出集 27/30 题初态得分 0.14–0.50</span><span class="case-meta">Audit-400 修复</span></summary>
+  <summary><span class="case-tag">Issue 01</span><span>初始状态非零得分（No-op Reward Leakage）</span><span class="case-meta">验证器设计</span></summary>
   <div class="case-body">
-    <p><strong>问题定位</strong>：对早期未审计的 <code>eval_mcp_30</code>（<code>mcp-world-1k-v1/tasks/</code>）在初始空环境下直接运行 <code>verify.py</code>，发现 <strong>27 / 30 题返回 <code>0.14–0.50</code> 的非零分</strong>。原因包括两类：一是负向断言（如「未删除历史工单」「未向错误收件人发送邮件」）在零操作时直接满足并计入得分分子；二是部分正向断言未校验相对初始状态的新增变化，被环境预置的历史记录直接触发。</p>
-    <p><strong>修复与验证</strong>：在 <code>office_verifier.py</code> 与 MCP <code>verify.py</code> 中统一实施「负向断言不单独给分 + 正向断言校验增量变化」，并由 <code>Audit-400</code> 逐题执行空环境回归测试。修复后 <strong>192 / 193 道 MCP 训练题初始状态严格返回 <code>0.0</code></strong>；剔除 1 道参考表缺失指标的不可解样本（<code>w17_harbor_legal__waste_fiscal_drift_greenwaste_notification</code>）与 1 道初始态仍得 0.2 的样本（<code>w19_metro_transit__wheelchair_lift_complaint_escalation</code>），并另行构建了 23 题零重叠、初始态全 0.0 的 <code>eval_mcp_23_repaired</code> 评测集。</p>
+    <p><strong>成因</strong>：在未做任何操作的初始环境直接运行验证脚本时，部分任务仍返回非零分数（早期未审计的 MCP 任务中比例较高）。常见原因有两类：一是负向断言（如「未删除历史记录」「未误发消息」）在空操作下天然满足并计入得分分子；二是正向断言只检查目标记录是否存在，未校验其是否为相对初始态的新增或修改。</p>
+    <p><strong>通用修复</strong>：第一，计分遵循「负向不单独给分」原则——若所有正向断言均未通过，总分直接归零；第二，状态断言基于执行前后的状态差（state diff）校验增量变化；第三，将「空环境实测严格等于 <code>0.0</code>」作为任务发布前的强制程序校验。</p>
   </div>
 </details>
 
 <details class="case-fold" id="case-synth-difficulty">
-  <summary><span class="case-tag">Issue 02</span><span>难度分布筛选（4B Reward Sweep）：Office 全零组占 47.0% vs MCP 71.6% 存在组内方差</span><span class="case-meta">472 题 × 4 Rollout</span></summary>
+  <summary><span class="case-tag">Issue 02</span><span>跨路线难度极化与 GRPO 零方差组问题</span><span class="case-meta">难度筛选</span></summary>
   <div class="case-body">
-    <p>在 GRPO 中，全 0 组与全 1 组的组内标准差为 0，无法产生有效策略梯度。我们在 RL 前使用 <code>Qwen3.5-4B SFT v3</code> 对全部 472 道任务执行 4-rollout 难度摸底（<code>20261204-122531-sftv3-4b-reward-sweep</code>），统计如下：</p>
-    <div class="scroll"><table class="num">
-      <thead><tr><th>任务子集</th><th>完成 4/4 评分题数</th><th>4B 平均 Reward</th><th>存在方差组（有效梯度）</th><th>全零组 (All-0)</th><th>全满组 (All-1)</th></tr></thead>
-      <tbody>
-        <tr><td>Office（207 题池）</td><td>83</td><td><strong>0.1325</strong></td><td>44 (53.0%)</td><td><strong>39 (47.0%)</strong></td><td>0 (0.0%)</td></tr>
-        <tr><td>MCP（265 题池）</td><td>88</td><td><strong>0.5796</strong></td><td><strong>63 (71.6%)</strong></td><td>5 (5.7%)</td><td>10 (11.4%)</td></tr>
-        <tr><td>↳ 其中 <code>mcp_repaired</code></td><td>69</td><td>0.5460</td><td>48 (69.6%)</td><td>4 (5.8%)</td><td>7 (10.1%)</td></tr>
-        <tr><td>↳ 其中 <code>mcp_original</code></td><td>19</td><td>0.7017</td><td>15 (78.9%)</td><td>1 (5.3%)</td><td>3 (15.8%)</td></tr>
-      </tbody>
-    </table></div>
-    <p><strong>结论</strong>：Office 文件任务对 4B 模型难度偏高（近半数样本 4 次采样均为 0 分）；MCP 任务平均得分 0.55、约 70% 题目组内存在清晰方差。据此我们确定先在 191 道审计 MCP 任务上验证单域 RL，再向包含 Office 的 398 道混合任务池扩展并开启 DAPO 零方差组过滤（<code>filter_groups</code>）。</p>
+    <p><strong>成因</strong>：在 GRPO 类算法中，同一任务的多条 rollout 若全部失败（全 0 组）或全部通过（全 1 组），组内标准差为 0，无法提供有效策略梯度。用目标小模型（4B）对合成池做多采样摸底发现，深度文件处理任务对 4B 难度偏高（近半数任务 4 次采样全 0），而多源工具状态机任务中约 70% 存在清晰的组内方差。</p>
+    <p><strong>通用修复</strong>：训练前用目标模型做小批量多采样难度筛查，剔除长期全 0 或全 1 的极端任务；在混合高难任务池执行 RL 时，配合课程学习（先易后难）或启用动态过滤（如 DAPO <code>filter_groups</code>）跳过零方差组，避免无效采样算力浪费。</p>
   </div>
 </details>
 
 <details class="case-fold" id="case-synth-header">
-  <summary><span class="case-tag">Issue 03</span><span>Excel 表头解析假阴性：修复 <code>_select_header_row()</code> 后 78 题均分 +0.0512，低分样本减少一半</span><span class="case-meta">office_verifier.py</span></summary>
+  <summary><span class="case-tag">Issue 03</span><span>表格解析假阴性（表头偏移与格式容差）</span><span class="case-meta">通用引擎设计</span></summary>
   <div class="case-body">
-    <p><strong>问题定位</strong>：教师模型生成的 Excel 工作表常在 Row 1–3 放置标题与元信息，实际列名位于 Row 4。旧版 <code>read_table()</code> 固定取首个非空行作为表头，导致整表断言误判失败（首批 14 条 <code>&lt;0.5</code> 低分中超过一半属于解析假阴性）。</p>
-    <p><strong>修复效果</strong>：由于所有 Office 任务共用同一份 <code>office_verifier.py</code>，补入 <code>_select_header_row()</code>（在前 25 行内按断言已知列名匹配表头，并跳过单格标题行）后，无需重跑模型即可重算已完成 78 条轨迹得分：</p>
-    <div class="scroll"><table class="num">
-      <thead><tr><th>指标（78 条已完成非视觉任务）</th><th>修复前</th><th>修复后</th><th>变化</th></tr></thead>
-      <tbody>
-        <tr><td>平均 <code>partial_credit</code></td><td>0.6978</td><td><strong>0.7490</strong></td><td><span class="metric-delta">+0.0512</span></td></tr>
-        <tr><td><code>== 1.0</code> 满分任务数</td><td>3 条</td><td><strong>4 条</strong></td><td><span class="metric-delta">+1</span>（<code>11087c66</code>: 0.214 → 1.000）</td></tr>
-        <tr><td><code>≥ 0.8</code> 高分任务数</td><td>29 条</td><td><strong>33 条</strong></td><td><span class="metric-delta">+4</span>（含 <code>12415b31</code> 恢复正常得分）</td></tr>
-        <tr><td><code>&lt; 0.5</code> 低分任务数</td><td>14 条</td><td><strong>6 条</strong></td><td><span class="metric-delta">−8（下降 57%）</span></td></tr>
-      </tbody>
-    </table></div>
+    <p><strong>成因</strong>：模型生成的真实 Excel 报表常在前几行放置标题、日期或单位说明，实际列名位于第 3–5 行。若验证器硬编码取第 1 个非空行作为表头，会导致整张表的数值断言误判失败，产生大量假阴性。</p>
+    <p><strong>通用修复</strong>：采用「通用验证引擎 + 每题声明式断言」解耦架构。在通用引擎中实现按预期列名自动定位表头（前 N 行扫描并跳过单格标题行）与千分位/货币/单位规范化；修复一次引擎后，无需重跑模型即可重算全部历史轨迹得分（实测 78 道 Office 任务重算后均分由 0.6978 升至 0.7490，低分样本减少 57%）。</p>
   </div>
 </details>
 
 <details class="case-fold" id="case-synth-vision">
-  <summary><span class="case-tag">Issue 04</span><span>视觉模板占比过高（65.4%）与沙箱外网请求超时（单题 100 步无效请求）</span><span class="case-meta">模板过滤 + --offline 隔离</span></summary>
+  <summary><span class="case-tag">Issue 04</span><span>模态不匹配（视觉类模板占比过高）与沙箱外网黑洞</span><span class="case-meta">环境隔离</span></summary>
   <div class="case-body">
-    <p><strong>1. 视觉模板过滤</strong>：早期 489 条合成任务中 <strong>65.4%（320 条）</strong>涉及 PPT 排版、图表绘制或地图渲染，其中 <strong>88.8%（284 条）</strong>集中于单模板 <code>b1_performance_analysis_presentation.md</code>。纯文本模型可通过 <code>pymupdf</code>/<code>pdfplumber</code> 读取文本 PDF，但无法检验图形排版效果。在 <code>classify</code> 阶段屏蔽 8 个视觉类模板后，有效产出率提升约 3×，教师平均交互步数由 65 步降至 28 步。</p>
-    <p><strong>2. 沙箱网络隔离</strong>：早期地图任务 <code>02a2c5d7</code> 共执行 192 步 / 53.5 分钟，其中 <strong>100 步（63% 耗时）</strong>消耗在无效外网检索。由于 <code>--network none</code> 会同时切断宿主机 vLLM 访问，最终在 rootless Docker 中采用 <code>--dns 127.0.0.1 --dns-search .</code> 并预装办公依赖，使外网域名立即失败而宿主机推理接口保持可达。</p>
+    <p><strong>成因</strong>：一是从办公模板自由匹配时，PPT 排版、图表与地图绘制类任务往往占比过半（早期占比 65.4%），纯文本模型无法查看渲染结果，容易陷入无效坐标调试；二是容器若未隔断外网，agent 在缺失信息时会反复请求外部网站或安装依赖，消耗大量无效步数。</p>
+    <p><strong>通用修复</strong>：第一，在模板分类阶段前置屏蔽依赖视觉审美的模板，保留文本 PDF 读取与结构化表格/文档交付任务；第二，容器采用「仅阻断外网 DNS、放行宿主机推理端口」的离线配置（如 <code>--dns 127.0.0.1</code>）并预装常用依赖库，使外网请求立即失败而不影响本地模型调用。</p>
   </div>
 </details>
 
 <details class="case-fold" id="case-synth-infra">
-  <summary><span class="case-tag">Issue 05</span><span>LLM 二次复核信息泄露、<code>opencode.db</code> 思维链导出与多卡 <code>EndpointPool</code> 负载均衡</span><span class="case-meta">数据管线可靠性</span></summary>
+  <summary><span class="case-tag">Issue 05</span><span>LLM 复核信息泄露、思维链丢失与多卡 KV 负载不均</span><span class="case-meta">采样与导出</span></summary>
   <div class="case-body">
     <ul>
-      <li><strong>防止二次复核参考信息泄露</strong>：轻量 LLM 复核仅作用于文本措辞类失败断言（<code>doc_contains_all</code> 等），数值与表结构失败严格采信程序验证结果；复核提示词<strong>不传入参考答案正文</strong>，并要求输出逐字引文 <code>candidate_quote</code> 由 Python 校验其存在于候选文件中（平均 1.9 s/条，对错误样本 <code>013f0530</code> 保持 0.278，对纯措辞假阴性 <code>1c8f54a1</code> 修正为 0.917）。</li>
-      <li><strong>从 <code>opencode.db</code> 导出完整轨迹</strong>：<code>opencode run --format json</code> 输出的 <code>solver.jsonl</code> 会丢失 <code>reasoning</code> 字段；完整 <code>reasoning_content</code>、<code>tool_calls</code> 与后台 <code>synthetic</code> 消息存于 <code>opencode.db</code> 的 <code>session_message</code> 表，导出脚本优先读取数据库以保证 SFT 轨迹无损。</li>
-      <li><strong>动态负载均衡（<code>EndpointPool</code>）</strong>：静态取模分配端点在长短任务混跑时曾导致单端口积压 9 个任务、Prefix Cache 命中率由 ~90% 降至 <strong>19.6%</strong>；改为动态最少负载调度并将 TP=1 单卡控制在 4–5 并发后，4 卡维持 <code>5/5/5/5</code> 均衡吞吐。</li>
+      <li><strong>防止 LLM 复核参考信息泄露</strong>：仅对开放文本措辞类失败断言触发轻量 LLM 复核，硬数值与表结构失败严格以程序为准；复核时<strong>不传入参考答案正文</strong>，并强制模型输出逐字引文，由程序校验该引文确实存在于候选交付物中。</li>
+      <li><strong>保留完整思维链轨迹</strong>：部分 agent CLI 的标准 JSON 输出流会丢弃 <code>reasoning</code> 字段；导出 SFT 轨迹时应直接从 harness 持久化数据库（如 <code>opencode.db</code>）读取完整 <code>reasoning_content</code>、<code>tool_calls</code> 与系统消息。</li>
+      <li><strong>多卡动态负载均衡</strong>：长短任务混跑时，静态轮询端点会导致部分 GPU 积压并拉低 Prefix Cache 命中率；采用最少负载动态路由并限制单卡并发数，可保持多卡吞吐均衡与高缓存命中。</li>
     </ul>
   </div>
 </details>
