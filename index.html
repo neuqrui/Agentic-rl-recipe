@@ -701,6 +701,8 @@ behavior_logp = [-0.4, -0.7, None, None, None, -0.2, -0.3]</code></pre>
 def select_opencode_work_trajectory(session_id: str, trajectories: list) -> list:
     return [t for t in trajectories if not is_opencode_auxiliary_trajectory(t)]</code></pre>
 
+<p><strong>从 OpenCode 日志离线构造 SFT 轨迹时的分段注意</strong>：上述机制同样适用于离线从 OpenCode 日志或 <code>opencode.db</code> 构造 SFT 训练数据。长程任务一旦中途触发 <code>prune</code> 或 <code>compact</code>，后续轮次实际上以压缩后的摘要上下文为条件生成；若将压缩前后的全部消息强行拼成一条平铺 SFT 样本，既会造成后半段动作的条件前缀与采样时不一致，也容易触发 <code>MAX_LENGTH</code> 右截断而丢掉最终解题步骤。因此离线构造轨迹时同样需要识别 <code>compact / prune</code> 边界，将单次会话按真实上下文边界切分为多段独立样本（首段从原始任务开始，后续段以压缩摘要及新上下文为起点），并剔除会话标题生成等辅助请求。</p>
+
 <h3 id="uni-rollback" data-anchor="uni-rollback">Context 改写与 trajectory rollback<a class="heading-link" href="#uni-rollback" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>除了上述分支选择，Gateway 还通过统一规则处理多轮上下文变化：</p>
 <div class="scroll"><table><thead><tr><th>请求中的历史变化</th><th>Gateway 轨迹处理</th></tr></thead><tbody>
