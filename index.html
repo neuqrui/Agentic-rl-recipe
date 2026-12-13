@@ -42,7 +42,7 @@
 <div class="nav-group"><h2>Concepts</h2>
 <a class="chapter-link" href="#harness">Agent Harness</a>
 <a class="chapter-link" href="#uni">Harness RL</a>
-<a class="chapter-link" href="#async">同步与异步 RL</a>
+<a class="chapter-link" href="#async">Async RL</a>
 <a class="chapter-link" href="#partial">Partial Rollout</a>
 </div>
 <div class="nav-group"><h2>Agentic post training 实践</h2>
@@ -806,7 +806,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 </section>
 
 <section class="chapter concept" id="async">
-<h2 data-anchor="async">同步与异步 RL<a class="heading-link" href="#async" aria-label="小节链接" title="小节链接">¶</a></h2>
+<h2 data-anchor="async">Async RL<a class="heading-link" href="#async" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead">Agent RL 的训练过程包括轨迹采集（rollout）、奖励计算、参数更新和权重同步。采样端运行 Agent 并收集交互数据，训练端消费可用样本并更新策略，再把新权重发布到推理引擎。</p>
 
 <p>单个任务的耗时由模型生成长度、工具调用、环境响应和验收时间共同决定。当一批任务的完成时间差异较大时，等待最慢任务会降低资源利用率。异步调度通过放宽批次间的等待约束，让已完成的数据更早参与训练，代价是部分样本可能来自较早的策略版本。</p>
