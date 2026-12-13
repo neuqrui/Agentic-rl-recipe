@@ -6,7 +6,7 @@
 <title>Agentic RL 学习笔记</title>
 <meta name="description" content="长程 Agent RL 的训练方法、Agentic Coding 与 General Agent 评测集、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="./styles.css?v=5">
+<link rel="stylesheet" href="./styles.css?v=6">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -40,9 +40,11 @@
 <a class="chapter-link" href="#benchmarks">Agent Benchmarks</a>
 </div>
 <div class="nav-group"><h2>Concepts</h2>
-<a class="chapter-link" href="#async">异步 RL 与 partial rollout</a>
-<a class="chapter-link" href="#uni">Uni-Agent 与 Gateway</a>
-<a class="chapter-link" href="#harness">Harbor、OpenCode 与环境</a>
+<a class="chapter-link" href="#harness">Harness 与多轮交互</a>
+<a class="chapter-link" href="#uni">Harness RL</a>
+<a class="chapter-link" href="#async">同步与异步 RL</a>
+<a class="chapter-link" href="#partial">Partial rollout 与跨版本续采</a>
+<a class="chapter-link" href="#policy">策略校正与损失聚合</a>
 </div>
 <div class="nav-group"><h2>Agentic post training 实践</h2>
 <a class="chapter-link" href="#practice-overview">第一节：概述</a>
@@ -338,7 +340,7 @@
 
 <p><strong>3. 分级在线容错（Tiered Online Fault Tolerance，§6.4.3）。</strong> 包含四层机制：（1）<strong>Per-iteration async snapshots</strong>：每步训练与权重同步/rollout 异步落盘模型与优化器状态，将单次故障进度损失封顶在 1 个迭代，落盘后释放主机内存并入 KV cache 池；（2）<strong>HBM-resident fast recovery</strong>：权重同步后由本地 holder daemon 持有显存句柄，进程崩溃后新实例可在 <strong>~7 s</strong> 内就地收回权重（跨节点回退至 Checkpoint Service 内存面），同时 AFlow 沙盒保持存活、在途请求保留前缀故障转移；（3）<strong>Tiered fault handling</strong>：区分瞬时崩溃（原位重启）与 ECC/NIC 等硬件故障（无重启作业热替换 standby 节点）；（4）<strong>Preemptible standby pool</strong>：平时作为低优先级 rollout 节点并贡献 DRAM/SSD，遇高优任务或 RL 故障转移时抢占切换且不丢轨迹。</p>
 
-<p><strong>4. AFlow 零侵入执行框架（§6.4.4）。</strong> 与本笔记 <a href="#uni">Uni-Agent 与 Gateway</a> 的解耦范式一致，AFlow 通过兼容 OpenAI 与 Anthropic 协议的 <strong>Inference Gateway</strong> 隔离外部黑盒 harness 与训练引擎，零修改接入即可透明绑定训练 token、behavior logprob 与轨迹元数据，并动态注入采样参数、生成预算与轨迹 ID。针对单条 rollout 混发异构调用的问题，Forge 将请求自动分类为<strong>主对话轮次（main dialogue turns）、context compactions 与辅助调用（auxiliary invocations）</strong>以选择性 mask 策略梯度更新，并在数据面统一裁决终止与截断。AFlow 自身分为三层：<strong>Task Representation</strong>（声明式封装 harness 配方、query、沙盒镜像、reward 逻辑与预算，并<strong>原生兼容 Harbor 与 Uni-Agent 格式</strong>）、<strong>Abstraction</strong>（将白盒策略与 Claude Code、Codex、OpenCode、MiniMax Code 等封装为 <code>Agent</code> 原语，将沙盒、Redis 与复合 evaluator 封装为可插拔 <code>Service</code> 原语）与 <strong>Runtime</strong>（并发编排数千条有状态长程会话，并支持共享服务的协同/双 agent 多 worker 拓扑）。</p>
+<p><strong>4. AFlow 零侵入执行框架（§6.4.4）。</strong> 与本笔记 <a href="#uni-gateway">Harness RL 中的 Uni-Agent 示例</a> 的解耦范式一致，AFlow 通过兼容 OpenAI 与 Anthropic 协议的 <strong>Inference Gateway</strong> 隔离外部黑盒 harness 与训练引擎，零修改接入即可透明绑定训练 token、behavior logprob 与轨迹元数据，并动态注入采样参数、生成预算与轨迹 ID。针对单条 rollout 混发异构调用的问题，Forge 将请求自动分类为<strong>主对话轮次（main dialogue turns）、context compactions 与辅助调用（auxiliary invocations）</strong>以选择性 mask 策略梯度更新，并在数据面统一裁决终止与截断。AFlow 自身分为三层：<strong>Task Representation</strong>（声明式封装 harness 配方、query、沙盒镜像、reward 逻辑与预算，并<strong>原生兼容 Harbor 与 Uni-Agent 格式</strong>）、<strong>Abstraction</strong>（将白盒策略与 Claude Code、Codex、OpenCode、MiniMax Code 等封装为 <code>Agent</code> 原语，将沙盒、Redis 与复合 evaluator 封装为可插拔 <code>Service</code> 原语）与 <strong>Runtime</strong>（并发编排数千条有状态长程会话，并支持共享服务的协同/双 agent 多 worker 拓扑）。</p>
 <p class="refs"><a href="https://arxiv.org/html/2612.11484v1#S6.SS4">§6.4 与 Fig. 20–27：Forge 架构、预测调度、四项协同优化、容错与 AFlow</a></p>
 
 <h3 id="m4-eval" data-anchor="m4-eval">评测结果与 Effort 扩展口径（§6.5）<a class="heading-link" href="#m4-eval" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -571,311 +573,185 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <dl class="glossary">
 <dt id="glossary-zapier"><strong>Zapier</strong></dt><dd>应用集成与工作流自动化平台，发布了 AutomationBench，用 Python 模拟 47 个 SaaS 应用以便复位状态与程序验收。<a href="https://github.com/zapier/AutomationBench">AutomationBench</a> · <a href="#automation">返回 Case 08</a></dd>
 <dt><strong>Task ID</strong></dt><dd>数据集分配给单道题的唯一标识，通常对应仓库目录名或主键，用于与上游定义精确对齐。</dd>
-<dt><strong>Harness</strong></dt><dd>驱动 agent 循环的程序，负责消息编排、工具调用、重试与上下文管理，详见 <a href="#harness-opencode">OpenCode 与 agent harness</a>。</dd>
+<dt><strong>Harness</strong></dt><dd>驱动 agent 循环的程序，负责消息编排、工具调用、重试与上下文管理，详见 <a href="#harness-opencode">OpenCode 工具调用示例</a>。</dd>
 </dl>
 </section>
 
-<section class="chapter" id="async">
-<h2 data-anchor="async">异步 RL 与 partial rollout<a class="heading-link" href="#async" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">本节梳理长程 Agent RL 为什么必须从同步转向异步、verl 中的主要异步调度模式与前沿模型实践，以及 partial rollout 与离策略校正的核心机制。</p>
+<section class="chapter concept" id="harness">
+<h2 data-anchor="harness">Harness 与多轮交互<a class="heading-link" href="#harness" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead">给模型一道题, 「按地区汇总 <code>sales.csv</code> 里的销售额, 写入 <code>totals.csv</code>」. 模型第一轮只生成了一条读取请求. 谁去读这个文件? 如果文件有几万行, 下一轮该把哪些行交给模型?</p>
+<p>本文把组织多轮交互的程序称为 <strong>agent harness</strong>. 每一轮, 它把指令、可用工具和会话历史整理成模型输入, 处理模型返回的动作, 根据权限调用工具, 再决定是继续请求模型还是结束. 评测文献里的 evaluation harness 则侧重组织试验和计分. 同一道题里可以同时出现这两种角色.</p>
 
-<h3 id="async-modes" data-anchor="async-modes">从同步到异步：调度模式与前沿实践<a class="heading-link" href="#async-modes" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>传统的单轮 RL（如数学或通用问答）通常采用<strong>串行同步模式</strong>：用当前策略 <code>v</code> 采样一整批轨迹，等待全部完成后统一计算 reward 并执行一次参数更新（<code>Rollout → Training → Rollout</code>）。在单轮任务中，各样本生成长度相近且无外部环境依赖，同步屏障的等待开销可控。</p>
-<p>但在长程 Agent 后训练中，同步模式会遇到两类结构性瓶颈：第一，<strong>外部环境等待</strong>——多轮工具调用、Docker 容器冷启动、测试套件执行与磁盘/网络 I/O 期间 GPU 处于空闲状态；第二，<strong>极端的长尾方差</strong>——同一 batch 中短任务可能几步结束，复杂任务则需要数十至上百轮、数万乃至十余万 token，同步屏障会迫使绝大多数 GPU 在等待最慢的长尾轨迹时长期空转（inference bubble），rollout 阶段往往占据总训练耗时的 80%–90% 以上。</p>
-<p>因此，主流 Agent RL 系统普遍转向<strong>异步 RL</strong>：解耦轨迹采集与参数更新，在允许有限策略版本滞后（<code>staleness</code>，即采样策略相对当前训练策略落后多少个更新步）的前提下，让采样与训练重叠执行，并用 <strong>partial rollout</strong> 在权重切换时不中断、不丢弃超长任务。下图直观对比了同步模式、verl V1 两种异步模式与 partial rollout 的时间轴调度：</p>
-
-<figure class="diagram-card">
-  <div class="diagram-head">
-    <span class="diagram-title">图 C1 · 同步 RL、verl 两种异步模式与 Partial Rollout 时间轴对比</span>
-    <span class="badge badge-accent">调度示意</span>
-  </div>
-  <svg viewBox="0 0 880 358" role="img" aria-label="同步RL、verl colocate_async、separate_async 与 Partial Rollout 时间轴调度对比图">
-  <defs>
-    <pattern id="diag-idle" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <line x1="0" y1="0" x2="0" y2="8" stroke="var(--line)" stroke-width="2.2"/>
-    </pattern>
-  </defs>
-
-  <!-- Legend Bar -->
-  <rect x="10" y="8" width="860" height="30" rx="6" fill="var(--paper)" stroke="var(--line)"/>
-  <rect x="24" y="17" width="14" height="12" rx="2.5" fill="var(--link)" fill-opacity="0.86"/>
-  <text x="44" y="27" font-family="var(--text)" font-size="10.2" fill="var(--ink)">Rollout 生成 (v0 / v1 / v2)</text>
-  <rect x="206" y="17" width="14" height="12" rx="2.5" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="226" y="27" font-family="var(--text)" font-size="10.2" fill="var(--ink)">Trainer 参数更新</text>
-  <rect x="342" y="17" width="14" height="12" rx="2.5" fill="var(--warn-fg)" fill-opacity="0.88"/>
-  <text x="362" y="27" font-family="var(--text)" font-size="10.2" fill="var(--ink)">权重同步 (NCCL)</text>
-  <rect x="480" y="17" width="14" height="12" rx="2.5" fill="url(#diag-idle)" stroke="var(--muted)" stroke-width="0.9"/>
-  <text x="500" y="27" font-family="var(--text)" font-size="10.2" fill="var(--ink)">长尾等待 / GPU 空转气泡</text>
-  <line x1="658" y1="23" x2="678" y2="23" stroke="var(--err-fg)" stroke-width="1.6" stroke-dasharray="3 2"/>
-  <text x="684" y="27" font-family="var(--text)" font-size="10.2" fill="var(--err-fg)">版本切换边界</text>
-
-  <!-- Row 1: Sync RL -->
-  <rect x="10" y="48" width="860" height="66" rx="8" fill="var(--paper)" stroke="var(--line)"/>
-  <text x="22" y="74" font-family="var(--text)" font-size="11.5" font-weight="700" fill="var(--heading)">1. 同步 RL (Sync)</text>
-  <text x="22" y="92" font-family="var(--mono)" font-size="9.4" fill="var(--muted)">全批屏障 · 无 staleness</text>
-
-  <!-- Sync timeline x=178..856 -->
-  <rect x="178" y="57" width="128" height="18" rx="3" fill="var(--link)" fill-opacity="0.85"/>
-  <text x="242" y="69.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">短轨迹 v0</text>
-  <rect x="306" y="57" width="144" height="18" rx="3" fill="url(#diag-idle)" stroke="var(--line)"/>
-  <text x="378" y="69.5" text-anchor="middle" font-family="var(--text)" font-size="9.2" fill="var(--muted)">空转等长尾</text>
-  <rect x="178" y="79" width="272" height="18" rx="3" fill="var(--link)" fill-opacity="0.65"/>
-  <text x="314" y="91.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">最慢长尾轨迹 v0（阻塞整批）</text>
-  <rect x="454" y="57" width="84" height="40" rx="4" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="496" y="80.5" text-anchor="middle" font-family="var(--mono)" font-size="9.5" font-weight="700" fill="#fff">Train v0→v1</text>
-  <rect x="542" y="57" width="110" height="18" rx="3" fill="var(--link)" fill-opacity="0.85"/>
-  <text x="597" y="69.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">短轨迹 v1</text>
-  <rect x="652" y="57" width="118" height="18" rx="3" fill="url(#diag-idle)" stroke="var(--line)"/>
-  <text x="711" y="69.5" text-anchor="middle" font-family="var(--text)" font-size="9.2" fill="var(--muted)">空转气泡</text>
-  <rect x="542" y="79" width="228" height="18" rx="3" fill="var(--link)" fill-opacity="0.65"/>
-  <text x="656" y="91.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">长尾轨迹 v1</text>
-  <rect x="774" y="57" width="82" height="40" rx="4" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="815" y="80.5" text-anchor="middle" font-family="var(--mono)" font-size="9.4" font-weight="700" fill="#fff">Train v1→v2</text>
-
-  <!-- Row 2: verl colocate_async -->
-  <rect x="10" y="122" width="860" height="66" rx="8" fill="var(--paper)" stroke="var(--accent-border)"/>
-  <text x="22" y="148" font-family="var(--text)" font-size="11.5" font-weight="700" fill="var(--link)">2. colocate_async</text>
-  <text x="22" y="166" font-family="var(--mono)" font-size="9.4" fill="var(--muted)">共卡分时 · 适合 4–8 卡</text>
-
-  <rect x="178" y="131" width="142" height="20" rx="3" fill="var(--link)" fill-opacity="0.86"/>
-  <text x="249" y="144.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">GPU Rollout v0 (凑满 batch)</text>
-  <rect x="324" y="131" width="76" height="20" rx="3" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="362" y="144.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" font-weight="700" fill="#fff">Train→v1</text>
-  <rect x="403" y="131" width="16" height="20" rx="2" fill="var(--warn-fg)" fill-opacity="0.9"/>
-  <rect x="422" y="131" width="136" height="20" rx="3" fill="var(--link)" fill-opacity="0.86"/>
-  <text x="490" y="144.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">GPU Rollout v1</text>
-  <rect x="562" y="131" width="76" height="20" rx="3" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="600" y="144.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" font-weight="700" fill="#fff">Train→v2</text>
-  <rect x="641" y="131" width="16" height="20" rx="2" fill="var(--warn-fg)" fill-opacity="0.9"/>
-  <rect x="660" y="131" width="120" height="20" rx="3" fill="var(--link)" fill-opacity="0.86"/>
-  <text x="720" y="144.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">GPU Rollout v2</text>
-  <rect x="784" y="131" width="72" height="20" rx="3" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="820" y="144.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" font-weight="700" fill="#fff">Train→v3</text>
-  <!-- Background CPU/Sandbox bar -->
-  <rect x="178" y="156" width="678" height="18" rx="3" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
-  <text x="517" y="168.5" text-anchor="middle" font-family="var(--text)" font-size="9.4" fill="var(--link)">后台 CPU / Docker 沙箱与 TransferQueue 持续推进在途环境（训练时无需等慢任务全部结束）</text>
-
-  <!-- Row 3: verl separate_async -->
-  <rect x="10" y="196" width="860" height="72" rx="8" fill="var(--paper)" stroke="var(--line)"/>
-  <text x="22" y="220" font-family="var(--text)" font-size="11.5" font-weight="700" fill="var(--heading)">3. separate_async</text>
-  <text x="22" y="237" font-family="var(--mono)" font-size="9.4" fill="var(--muted)">分池并行 · 控 staleness</text>
-  <text x="22" y="253" font-family="var(--text)" font-size="9" fill="var(--muted)">(MiMo / MiniMax / K2)</text>
-
-  <!-- Rollout Pool track -->
-  <text x="172" y="218" text-anchor="end" font-family="var(--mono)" font-size="8.8" fill="var(--muted)">Rollout 池</text>
-  <rect x="178" y="205" width="170" height="20" rx="3" fill="var(--link)" fill-opacity="0.86"/>
-  <text x="263" y="218.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">持续异步采样 v0</text>
-  <rect x="351" y="205" width="14" height="20" rx="2" fill="var(--warn-fg)"/>
-  <rect x="368" y="205" width="180" height="20" rx="3" fill="var(--link)" fill-opacity="0.86"/>
-  <text x="458" y="218.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">持续异步采样 v1</text>
-  <rect x="551" y="205" width="14" height="20" rx="2" fill="var(--warn-fg)"/>
-  <rect x="568" y="205" width="180" height="20" rx="3" fill="var(--link)" fill-opacity="0.86"/>
-  <text x="658" y="218.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">持续异步采样 v2</text>
-  <rect x="751" y="205" width="14" height="20" rx="2" fill="var(--warn-fg)"/>
-  <rect x="768" y="205" width="88" height="20" rx="3" fill="var(--link)" fill-opacity="0.86"/>
-  <text x="812" y="218.5" text-anchor="middle" font-family="var(--mono)" font-size="9.2" fill="#fff">采样 v3</text>
-
-  <!-- Trainer Pool track -->
-  <text x="172" y="248" text-anchor="end" font-family="var(--mono)" font-size="8.8" fill="var(--muted)">Trainer 池</text>
-  <rect x="178" y="235" width="86" height="20" rx="3" fill="url(#diag-idle)" stroke="var(--line)"/>
-  <text x="221" y="248.5" text-anchor="middle" font-family="var(--text)" font-size="8.8" fill="var(--muted)">预热队列</text>
-  <rect x="268" y="235" width="80" height="20" rx="3" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="308" y="248.5" text-anchor="middle" font-family="var(--mono)" font-size="9" font-weight="700" fill="#fff">Train→v1</text>
-  <rect x="368" y="235" width="86" height="20" rx="3" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="411" y="248.5" text-anchor="middle" font-family="var(--mono)" font-size="9" font-weight="700" fill="#fff">Train→v2</text>
-  <rect x="464" y="235" width="84" height="20" rx="3" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="506" y="248.5" text-anchor="middle" font-family="var(--mono)" font-size="9" font-weight="700" fill="#fff">Train→v3</text>
-  <rect x="568" y="235" width="86" height="20" rx="3" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="611" y="248.5" text-anchor="middle" font-family="var(--mono)" font-size="9" font-weight="700" fill="#fff">Train→v4</text>
-  <rect x="664" y="235" width="84" height="20" rx="3" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="706" y="248.5" text-anchor="middle" font-family="var(--mono)" font-size="9" font-weight="700" fill="#fff">Train→v5</text>
-  <rect x="768" y="235" width="88" height="20" rx="3" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="812" y="248.5" text-anchor="middle" font-family="var(--mono)" font-size="9" font-weight="700" fill="#fff">Train→v6</text>
-
-  <!-- Row 4: Partial Rollout -->
-  <rect x="10" y="276" width="860" height="72" rx="8" fill="var(--ok-bg)" stroke="var(--ok-border)"/>
-  <text x="22" y="302" font-family="var(--text)" font-size="11.5" font-weight="700" fill="var(--ok-fg)">4. Partial Rollout</text>
-  <text x="22" y="319" font-family="var(--mono)" font-size="9.4" fill="var(--ink)">跨权重版本断点续采</text>
-  <text x="22" y="335" font-family="var(--text)" font-size="9" fill="var(--muted)">不丢弃长任务，消除偏差</text>
-
-  <!-- Continuous long trajectory spanning v0 -> v1 -> v2 -->
-  <rect x="178" y="289" width="172" height="26" rx="4" fill="var(--link)" fill-opacity="0.72"/>
-  <text x="264" y="305.5" text-anchor="middle" font-family="var(--mono)" font-size="9.3" font-weight="700" fill="#fff">前半段 (策略 v0, 保留 μ₀)</text>
-  <line x1="358" y1="282" x2="358" y2="342" stroke="var(--err-fg)" stroke-width="1.6" stroke-dasharray="3 2"/>
-  <rect x="366" y="289" width="184" height="26" rx="4" fill="var(--link)" fill-opacity="0.88"/>
-  <text x="458" y="305.5" text-anchor="middle" font-family="var(--mono)" font-size="9.3" font-weight="700" fill="#fff">中段续采 (切权重 v1, 保留 μ₁)</text>
-  <line x1="558" y1="282" x2="558" y2="342" stroke="var(--err-fg)" stroke-width="1.6" stroke-dasharray="3 2"/>
-  <rect x="566" y="289" width="180" height="26" rx="4" fill="var(--ok-fg)" fill-opacity="0.88"/>
-  <text x="656" y="305.5" text-anchor="middle" font-family="var(--mono)" font-size="9.3" font-weight="700" fill="#fff">完成并评分 (v2, 保留 μ₂)</text>
-  <rect x="754" y="289" width="102" height="26" rx="4" fill="var(--paper)" stroke="var(--ok-border)"/>
-  <text x="805" y="305.5" text-anchor="middle" font-family="var(--text)" font-size="9.4" font-weight="600" fill="var(--ok-fg)">逐段 IS 校正入训</text>
-  <text x="517" y="336" text-anchor="middle" font-family="var(--text)" font-size="9.5" fill="var(--ink)">环境状态（容器/文件/数据库）持续保留；权重同步时不中断长任务，用各自采样时的 behavior logprob 计算离策略修正</text>
-</svg>
+<h3 id="harness-opencode" data-anchor="harness-opencode">OpenCode 如何执行一次工具调用?<a class="heading-link" href="#harness-opencode" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>假设 <a href="https://opencode.ai/docs/tools/">OpenCode</a> 可以读取文件、运行命令, 沙箱里装有 Python. 输入恰好只有三笔销售记录, 华东两笔分别为 12 元和 8 元, 华南一笔为 7 元. 图 C1 从第一轮读文件开始, 每行左侧是模型提出的动作, 右侧是 OpenCode 处理后交给下一轮模型的观测.</p>
+<figure class="concept-fig turns">
+  <div class="turn"><b>01</b><div><strong>查看文件头</strong><code>read sales.csv</code></div><span aria-hidden="true">→</span><div><strong>返回列名和样例行</strong>地区, 金额 · 华东 12, 华东 8, 华南 7</div></div>
+  <div class="turn"><b>02</b><div><strong>用 Python 汇总全表</strong>分组求和, 写入 totals.csv</div><span aria-hidden="true">→</span><div><strong>命令执行完成</strong>退出码为 0, 尚未核对文件内容</div></div>
+  <div class="turn"><b>03</b><div><strong>回读交付文件</strong><code>read totals.csv</code></div><span aria-hidden="true">→</span><div><strong>返回实际汇总值</strong>华东 20, 华南 7</div></div>
+  <figcaption>图 C1 · 一次尝试中的三次工具调用. 箭头表示由请求得到观测, 下一行以此前的观测为条件. 工具参数已简写, 第三次回读后模型可以汇报结果并结束.</figcaption>
 </figure>
+<p>若换成几万行的表, 只看返回的样例行就无法算出总额. 第二轮让 Python 读取完整文件, 即使模型只看过文件头, 也能汇总全表. 反过来, 如果 <a href="https://opencode.ai/docs/permissions/">权限</a>禁止执行该命令, 同样的模型输出就不会写出文件.</p>
+<p><strong>Harness 会改变模型可选的动作及下一轮可见的证据.</strong> 固定模型权重, 换一套工具、权限或输出截断规则, 任务成功率就可能变化. 因此比较两个模型的工具能力时, 还需要固定 harness 及其版本、工具配置和预算.</p>
 
-<div class="scroll"><table><thead><tr><th>调度模式</th><th>执行方式与 GPU 分配</th><th>优点与代价</th><th>代表系统与模型实践</th></tr></thead><tbody>
-<tr><td><strong>同步（Sync）</strong></td><td>用版本 <code>v</code> 启动整批采样，等最慢轨迹收齐后统一更新至 <code>v+1</code>。</td><td>严格 on-policy，便于做小规模基准对照；但长尾气泡严重，GPU 利用率低。</td><td>小规模验证 / 传统单轮 RL</td></tr>
-<tr><td><strong>verl <code>colocate_async</code></strong></td><td>训练与推理共享同一组 GPU；通过 replay buffer 与 <code>TransferQueue</code> 维护在途 prompt group，凑足 mini-batch 即切训练，后台 CPU/Docker 沙箱继续推进。</td><td>无需额外划分专用推理卡，大幅压缩空闲等待；训练与 GPU 生成仍为分时切换。适合 <strong>4–8 卡中小规模</strong>。</td><td><strong>Uni-Agent / verl V1</strong> 单机复现（本文 4×H200 实践采用此模式）</td></tr>
-<tr><td><strong>verl <code>separate_async</code></strong></td><td>拆分为独立的 Rollout GPU 池与 Trainer GPU 池；推理池持续异步生成，训练池凑足即更新并周期性经 checkpoint engine 同步权重。</td><td>彻底消除硬件互等、吞吐最高；需管理跨池权重通信与 off-policy staleness 截断。</td><td><strong>MiMo-V2.6</strong>（staleness 上限 4 / 公开 launcher 2）、<strong>K2-Horizon</strong>（RL360，staleness 上限 5）、<strong>verl V1</strong> 多机方案</td></tr>
-<tr><td><strong>Fully Async + Partial Rollout</strong></td><td>在分池异步基础上，权重同步边界不终止超长轨迹：保留前段 token、behavior logprob 与环境状态，切换新权重后断点续采。</td><td>消除「只剩短任务入训」的长度偏差，进一步压榨长尾吞吐；一条轨迹跨多个策略版本，必须逐段记录 behavior logprob 做离策略修正。</td><td><strong>MiniMax M2.5 / M4</strong>（Forge 框架）、<strong>MiMo-V2.6</strong>、<strong>Uni-Agent / verl V1</strong></td></tr>
-</tbody></table></div>
+<h3 id="harness-sandbox" data-anchor="harness-sandbox">沙箱里的文件与模型看到的历史<a class="heading-link" href="#harness-sandbox" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>在第二轮与第三轮之间, 假设对话已经很长, OpenCode 做了一次<a href="https://opencode.ai/docs/compaction/">上下文压缩</a>. 新请求可以同时包含早期工作的摘要和近期消息原文. 模型可能知道「已写出汇总表」, 却看不到最初的列名. 再读一次文件就能补回这些信息.</p>
+<p><strong>沙箱保存执行结果, harness 决定哪些结果进入上下文.</strong> 压缩历史不会撤销写文件的动作. 反过来, 把完整的聊天记录交给一个全新沙箱, 也不会让输出文件随之出现. 在模拟业务环境中, 这种独立变化的状态也可能是数据库记录或工单.</p>
 
-<p>在 <strong>Uni-Agent</strong> 官方基于 8 节点 A100（200 steps，SWE-bench）的实测对比中，随着异步程度提升与 partial rollout 开启，训练总耗时从共卡模式的 <code>95.6h</code> 降至 <code>45.8h</code>（<strong>2.1× 加速</strong>），而模型最终评测分数（<code>SWE-Bench Pass@1</code>：36.4 vs 35.6）几乎保持无损：</p>
-
-<figure class="diagram-card">
-  <div class="diagram-head">
-    <span class="diagram-title">图 C2 · Uni-Agent 不同异步模式与 Partial Rollout 耗时及效果实测对比（8×A100 节点，200 Steps）</span>
-    <span class="badge badge-done">Uni-Agent 官方实测</span>
-  </div>
-  <img src="./assets/async_comp.png" loading="lazy" alt="Uni-Agent 8 节点 A100 上 Colocate Mode (95.6h)、Fully Async staleness=0.5 (72.5h)、staleness=1.0 (60.0h) 与 Partial Rollout (45.8h, 2.1x) 的训练时间与 SWE-Bench Pass@1 对比图" style="display:block;width:100%;max-width:740px;height:auto;margin:0 auto;border-radius:6px;">
-  <figcaption>来源：<a href="https://github.com/verl-project/uni-agent">Uni-Agent 官方文档</a>。从左至右依次为 Colocate Mode（95.6h, 1.0×）、Fully Async staleness=0.5（72.5h, 1.3×）、staleness=1.0（60.0h, 1.6×）与 Fully Async + Partial Rollout（45.8h, 2.1×），顶部折线为对应 SWE-Bench Pass@1。</figcaption>
-</figure>
-
-<p>在 staleness 门控上，verl V1 的 <code>trainer.v1.sampler.max_off_policy_threshold</code> 默认值为 <code>8</code>，可选 <code>drop</code>（驱逐包含过时轨迹的整组 prompt group 并补采）或 <code>wait</code>（等待在途组完成）。不同团队的阈值（MiMo 报告 4 / 公开脚本 2、K2-Horizon 5、verl 默认 8）需结合各自批大小、更新频率与退场策略一并理解。</p>
-<p class="refs"><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">verl V1 Async Trainer</a> · <a href="https://verl.readthedocs.io/en/latest/advance/fully_async.html">verl Fully-Async 迁移文档</a> · <a href="https://github.com/verl-project/uni-agent">Uni-Agent 仓库</a></p>
-
-<h3 id="async-partial-rollout" data-anchor="async-partial-rollout">Partial rollout 的状态与版本管理<a class="heading-link" href="#async-partial-rollout" aria-label="小节链接" title="小节链接">¶</a></h3>
-<ol>
-<li><strong>环境状态</strong>：文件、进程、数据库、用户模拟器与待完成工具调用。续采需复用同一个 sandbox 或从快照恢复；有副作用的工具调用需绑定调用 ID 防止重试重复执行。</li>
-<li><strong>Harness 状态</strong>：当前轮次、历史消息或实际 token 前缀、tool-call IDs、compaction 摘要点与剩余预算。模型在生成中途暂停时，已生成前缀仍归属旧采样段。</li>
-<li><strong>采样元数据</strong>：每段实际 prompt/completion token IDs、behavior logprobs、action mask、策略版本与 group ID。推理 KV cache 失效可重建，但已执行的环境状态必须保持一致。</li>
-<li><strong>Trainer 队列</strong>：区分已完结轨迹、在途 group 与权重同步计数。checkpoint 恢复时，重新派发未完成任务与运行期断点续采属于不同语义。</li>
-</ol>
-<div class="callout"><p><strong>为什么要保留慢轨迹？</strong> 若每次权重同步都直接终止并丢弃未完成的长任务，训练数据会系统性偏向短任务与低延迟工具。Partial rollout 保证长任务覆盖率，但也带来跨版本拼接，监控时应同时跟踪各类任务的完成率、过时驱逐率、P50/P95 耗时与单位 GPU 小时的有效轨迹吞吐。</p></div>
-
-<h3 id="async-logprobs" data-anchor="async-logprobs">三个 logprob 与离策略校正<a class="heading-link" href="#async-logprobs" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>对动作位置 t，记 <code>μₜ</code> 为实际生成该 token 时的 behavior policy，<code>π_old</code> 为 trainer 在更新周期采用的锚点策略，<code>π_θ</code> 为当前待更新策略（冻结 reference policy 另服务于 KL 项）：</p>
-<div class="formula">r<sub>PPO,t</sub> = exp(log π<sub>θ,t</sub> − log π<sub>old,t</sub>)<br>w<sub>IS,t</sub> = exp(log π<sub>old,t</sub> − log μ<sub>t</sub>)<br>r<sub>PPO,t</sub> × w<sub>IS,t</sub> = exp(log π<sub>θ,t</sub> − log μ<sub>t</sub>)</div>
-<p>上述等式为代数恒等式，但在分别施加 PPO clipping、截断 IS 或 rejection 时梯度行为不同。逐 token 校正仍条件于已采样的环境轨迹，无法将旧分支改写为新策略本应访问的环境状态。当采样器启用 top-k/top-p 时，还需确认推理引擎返回的 logprob 是否与训练侧分布对齐。</p>
-
-<h3 id="async-gradients" data-anchor="async-gradients">Trajectory reward 与 token loss<a class="heading-link" href="#async-gradients" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以同题四条轨迹 reward <code>[1, 0, 0, 1]</code> 为例，组均值 0.5、总体标准差 0.5，得到组内优势 <code>[+1, -1, -1, +1]</code>。将轨迹优势广播至模型生成的动作 token，tool result、用户消息与 padding 的 loss mask 置 0。按全 batch token 平均还是按轨迹先平均再组内平均（<code>seq-mean-token-mean</code>）会直接改变长短轨迹的梯度权重；全对或全错组的中心化 outcome advantage 为 0，需结合动态过滤（如 DAPO <code>filter_groups</code>）或混合奖励避免有效梯度稀疏。</p>
-<p class="refs"><a href="https://verl.readthedocs.io/en/latest/advance/rollout_corr.html">verl Rollout Correction</a> · <a href="https://arxiv.org/abs/2507.18071">GSPO</a> · <a href="https://arxiv.org/abs/1506.02438">GAE</a></p>
-
-<h3 id="async-debugging" data-anchor="async-debugging">吞吐与稳定性排查清单<a class="heading-link" href="#async-debugging" aria-label="小节链接" title="小节链接">¶</a></h3>
-<div class="scroll"><table><thead><tr><th>观测现象</th><th>优先排查点</th></tr></thead><tbody>
-<tr><td>Trainer 等待数据</td><td>拆解容器冷启动、sandbox 排队、prefill/decode、工具 I/O 与 verifier 耗时，先区分是推理算力不足还是环境阻塞。</td></tr>
-<tr><td>短任务占比越来越高</td><td>按领域与难度对比派发、完成、驱逐与入训比例；检查是否因未开启 partial rollout 或阈值过严导致长任务被持续丢弃。</td></tr>
-<tr><td>Loss / Grad Norm 尖峰</td><td>核对 tokenizer/chat template、behavior logprob 与 action mask 对齐（监控 <code>rollout_corr/kl</code> 与 Pearson 相关系数），检查 staleness 尾部。</td></tr>
-<tr><td>吞吐正常但无涨点</td><td>统计全 0 组、全 1 组、未完结会话与 verifier 异常占比，核对初始态是否漏分及 reward 与 sample ID 映射。</td></tr>
-</tbody></table></div>
-</section>
-
-<section class="chapter" id="uni">
-<h2 data-anchor="uni">Uni-Agent 与 Gateway<a class="heading-link" href="#uni" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead"><a href="https://github.com/verl-project/uni-agent">Uni-Agent</a> 是面向长程 Agent 的运行与训练接入框架。它通过 <strong>Gateway</strong> 将外部黑盒 harness（如 OpenCode、Claude Code）与 <a href="https://github.com/volcengine/verl">verl</a> 管理的推理/训练引擎解耦，在保持标准 API 兼容的同时，无损捕获多轮 RL 所需的 token IDs、action mask 与 behavior logprobs。</p>
-
-<h3 id="uni-gateway" data-anchor="uni-gateway">核心组件与 Gateway 代理机制<a class="heading-link" href="#uni-gateway" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>Gateway 本身不是推理引擎（token 生成由 vLLM 或 SGLang 完成），而是位于 Agent Runner 与 verl Rollout Engine 之间的<strong>会话级协议代理</strong>。每次 rollout 启动时，Framework 为该 episode 分配独立的 session URL（如 <code>POST /sessions/{session_id}/v1/chat/completions</code>）注入 harness 的 <code>base_url</code>：对外部 harness 暴露标准的 OpenAI / Anthropic API，对内将请求转成 token 调用发给 verl 推理引擎，并在 episode 结束时把轨迹与 verifier 返回的 <code>TaskResult</code>（reward / 状态 / 指标）打包写入 <code>TransferQueue</code>。</p>
-<div class="scroll"><table><thead><tr><th>组件</th><th>职责</th></tr></thead><tbody>
-<tr><td><code>Task</code> / <code>Runner</code></td><td>定义任务初始条件与执行入口，启动容器并驱动 harness 运行，终局调用 verifier 返回 <code>TaskResult</code>。</td></tr>
-<tr><td><code>Sandbox</code> / <code>Toolbox</code></td><td>管理隔离执行环境（Docker / 远程沙箱）与可调用工具集。</td></tr>
-<tr><td><code>Agent</code> / Harness</td><td>管理多轮交互循环、工具调用解析与上下文维护（支持内部 white-box 循环与外部 black-box harness）。</td></tr>
-<tr><td><code>Gateway</code> / Session</td><td>拦截同一 rollout 内的全部模型请求，完成协议转换、前缀匹配与 token 级轨迹记录（TITO）。</td></tr>
-<tr><td><code>verl</code></td><td>提供异步 rollout engine、RL trainer（FSDP2 / Megatron）与跨引擎权重同步。</td></tr>
-</tbody></table></div>
-<p class="refs"><a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html">Gateway 与 Trajectories 文档</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/harbor-integration.html">Harbor 集成指南</a></p>
-
-<h3 id="uni-tito" data-anchor="uni-tito">Token-in / Token-out（TITO）与掩码对齐<a class="heading-link" href="#uni-tito" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>外部 harness 仅通过文本/JSON 协议收发消息。如果在采样结束后将全文解码再重新 tokenize，极易因 chat template 差异、工具参数序列化空格或思考标签格式导致训练侧 token 序列与采样时不一致，引发训推 logprob 漂移。</p>
-<p><strong>Token-in / Token-out（TITO）</strong> 在 Gateway 层直接保留推理引擎返回的真实 token IDs 与 behavior logprobs：第一轮对输入做模板编码后记录生成 token IDs；下一轮若 harness 仅追加工具返回结果，Gateway 复用先前的生成 IDs 并仅编码新增观测（mask 置 0）。由此保证训练梯度只落在模型实际生成的动作 token 上，且条件前缀与采样现场严格一致：</p>
-<pre><code># 两轮模型生成示例（中间穿插一次工具返回 301, 302, 303）
-prompt_ids    = [101, 102, 103]
-response_ids  = [201, 202, 301, 302, 303, 211, 212]
-response_mask = [  1,   1,   0,   0,   0,   1,   1]
-behavior_logp = [-0.4, -0.7, None, None, None, -0.2, -0.3]</code></pre>
-
-<h3 id="uni-opencode-split" data-anchor="uni-opencode-split">接入 OpenCode 的关键问题：辅助请求、prune/compact 切分与轨迹选择<a class="heading-link" href="#uni-opencode-split" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>将黑盒 harness（如 OpenCode）通过 Gateway 接入 RL 时，一个单轮对话通常不再对应单一连续轨迹，而是会被切分为多条轨迹段。实际接入 OpenCode 时必须处理以下两个机制：</p>
-<ol>
-<li><strong>非解题辅助请求（标题与摘要）</strong>：OpenCode 在会话开始或特定节点会向同一 session 端点发送非解题辅助请求——例如开头的自动生成会话标题（system prompt 包含 <code>you name conversations so the user can find them later</code> 等）以及上下文压缩时的摘要请求（<code>summarize the conversation so far</code>）。Gateway 会忠实记录所有经过端点的请求，因此这些辅助调用会作为独立分支出现在 session 轨迹列表中。</li>
-<li><strong><code>prune</code> 与 <code>compact</code> 导致的轨迹切分</strong>：在长程多轮任务中，当上下文接近上限时，OpenCode 会对历史工具输出执行裁剪（<code>prune</code>）或将早期多轮历史折叠为摘要（<code>compact</code>）。这会改写历史消息内容、破坏 token prefix 的单调追加连续性；Gateway 检测到 prefix 无法延续时，会自动开启一条新分支保存后续轮次，从而使原本一次 episode 最终产出<strong>多条独立轨迹段</strong>。</li>
-</ol>
-
-<p>面对一个 session 产出多条轨迹段的情况，Uni-Agent 在 Runner 配置中提供了 <code>agent_runners.&lt;name&gt;.trajectory_selection</code> 参数来决定哪些轨迹段送入 RL 训练：</p>
-<div class="scroll"><table><thead><tr><th><code>trajectory_selection</code> 配置</th><th>行为说明</th><th>适用场景与局限</th></tr></thead><tbody>
-<tr><td><code>all</code>（默认）</td><td>保留该 session 内 Gateway 切分出的全部轨迹段，共享同一个终局 reward。</td><td>不丢失有效工作段，但若不加过滤会把 OpenCode 的标题生成、摘要等辅助请求一并送入训练。</td></tr>
-<tr><td><code>longest</code></td><td>只保留模型生成 token 数最多的一条轨迹段（Uni-Agent 官方 Claude Code 示例采用此项）。</td><td>天然避开短小的标题生成请求；但在长程任务发生 <code>compact</code> 时，会丢弃压缩前或压缩后同样包含关键决策的其余工作段。</td></tr>
-<tr><td><strong><code>custom_select_function</code>（本文采用）</strong></td><td>注入自定义筛选函数，按每条轨迹的 system prompt 或元数据精确过滤。</td><td><strong>兼顾干净度与完整性</strong>：精准剔除标题生成与 compaction 摘要分支，保留全部真实解题工作段参与训练。</td></tr>
-</tbody></table></div>
-
-<p>在我们的实践脚本（<code>train_grpo.sh</code> 与 <code>examples/office_grpo/mcp_grpo.py</code>）中，通过 <code>custom_select_function</code> 注册了 <code>select_opencode_work_trajectory</code>：遍历 session 内的全部轨迹段，匹配 OpenCode 辅助请求的 system prompt 特征标记将其丢弃，保留所有真实解题工作段（即使经过 <code>prune</code> 或 <code>compact</code> 拆分为多段，也全部参与同组 reward 更新）：</p>
-<pre><code># train_grpo.sh 中配置自定义轨迹筛选函数
-++actor_rollout_ref.rollout.custom.agent_framework.agent_runners.mcp.trajectory_selection.custom_select_function.path=pkg://examples.office_grpo.mcp_grpo
-++actor_rollout_ref.rollout.custom.agent_framework.agent_runners.mcp.trajectory_selection.custom_select_function.name=select_opencode_work_trajectory
-
-# mcp_grpo.py 核心逻辑：剔除标题与摘要等辅助分支，保留全部工作轨迹段
-def select_opencode_work_trajectory(session_id: str, trajectories: list) -> list:
-    return [t for t in trajectories if not is_opencode_auxiliary_trajectory(t)]</code></pre>
-
-<p><strong>从 OpenCode 日志离线构造 SFT 轨迹时的分段注意</strong>：上述机制同样适用于离线从 OpenCode 日志或 <code>opencode.db</code> 构造 SFT 训练数据。长程任务一旦中途触发 <code>prune</code> 或 <code>compact</code>，后续轮次实际上以压缩后的摘要上下文为条件生成；若将压缩前后的全部消息强行拼成一条平铺 SFT 样本，既会造成后半段动作的条件前缀与采样时不一致，也容易触发 <code>MAX_LENGTH</code> 右截断而丢掉最终解题步骤。因此离线构造轨迹时同样需要识别 <code>compact / prune</code> 边界，将单次会话按真实上下文边界切分为多段独立样本（首段从原始任务开始，后续段以压缩摘要及新上下文为起点），并剔除会话标题生成等辅助请求。</p>
-
-<h3 id="uni-rollback" data-anchor="uni-rollback">Context 改写与 trajectory rollback<a class="heading-link" href="#uni-rollback" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>除了上述分支选择，Gateway 还通过统一规则处理多轮上下文变化：</p>
-<div class="scroll"><table><thead><tr><th>请求中的历史变化</th><th>Gateway 轨迹处理</th></tr></thead><tbody>
-<tr><td>单调追加新工具输出</td><td>沿原 chain 延续，新增环境观测 mask 置 0。</td></tr>
-<tr><td>历史裁剪（<code>prune</code>）或摘要压缩（<code>compact</code>）</td><td>新建轨迹分支，确保后续生成以模型真实看到的压缩后输入为条件。</td></tr>
-<tr><td>改写最近一轮 assistant 消息</td><td>通过 last-assistant rollback 回退到对应边界并重编码替换内容。</td></tr>
-<tr><td>多并行子分支</td><td>支持多 chain 或通过 <code>use_tree_trajectory_manager</code> 共享公共前缀。</td></tr>
-</tbody></table></div>
-<p class="refs"><a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html">Gateway 与 trajectory 文档</a> · <a href="https://github.com/verl-project/uni-agent/blob/main/uni_agent/gateway/session/tree_session.py">TreeGatewaySession</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/rl-training.html">RL Quickstart</a></p>
-</section>
-
-<section class="chapter" id="harness">
-<h2 data-anchor="harness">Harbor、OpenCode 与运行环境<a class="heading-link" href="#harness" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">Harbor 用来运行和评估 agent 任务。它把任务说明、运行环境与 verifier 组织成可复现的 task。OpenCode 是可以执行这类任务的 coding agent harness。一个负责启动试验并记录结果，一个负责在试验中调用模型和工具。</p>
-
-<h3 id="harness-task" data-anchor="harness-task">Harbor task 的目录结构<a class="heading-link" href="#harness-task" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以一个表格任务为例。agent 收到 <code>instruction.md</code>，在工作区内读取 <code>input.csv</code> 并写出 <code>output.xlsx</code>。环境目录提供运行所需的文件和依赖，verifier 读取最终生成的表格并验收。下面是该任务的目录结构。</p>
-<pre><code>task/
-  instruction.md
-  task.toml
-  environment/
-    Dockerfile
-    input.csv
-  solution/
-    solve.sh
-  tests/
-    test.sh
-    test_outputs.py</code></pre>
-<ul>
-<li><code>instruction.md</code> 写明 agent 看到的任务、输入和交付位置。</li>
-<li><code>task.toml</code> 配置资源、超时和 verifier，Docker 环境可在配置中引用预构建镜像。</li>
-<li><code>environment/</code> 设置初始文件系统、依赖和工作目录。Dockerfile 可将 <code>input.csv</code> 写入约定路径。</li>
-<li><code>tests/</code> 保存评分脚本。可选的 <code>solution/solve.sh</code> 提供 Oracle 使用的参考解。</li>
-</ul>
-<p class="refs"><a href="https://docs.harborframework.com/tasks/overview">Harbor task 规范</a> · <a href="https://docs.harborframework.com/tasks/configuration">task.toml 字段</a></p>
+<h3 id="harness-task" data-anchor="harness-task">Harbor 的 task 规定了什么?<a class="heading-link" href="#harness-task" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><a href="https://docs.harborframework.com/tasks/overview">Harbor 任务包</a>把题面、初始环境和验收规则放在一起. 例如, <code>instruction.md</code> 约定按地区求和及交付路径, <code>task.toml</code> 描述资源和超时, <code>environment/</code> 下的 Dockerfile 把输入文件复制进工作区.</p>
+<p>这道题的验收器 (verifier) 可以读取实际交付的 CSV, 同时核对地区集合和每个地区的金额. 若只检查总额是否为 27 元, 即使模型把华南的 7 元也计入华东, 仍会得满分. <strong>验收器的检查范围决定了一个通过分数能证明什么.</strong></p>
 
 <h3 id="harness-trial-lifecycle" data-anchor="harness-trial-lifecycle">从 task 到 trial<a class="heading-link" href="#harness-trial-lifecycle" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>一个 <strong>trial</strong> 是某个 agent 对一道 task 的一次尝试。以本地 Docker 为例，Harbor 先从任务配置创建容器，再通过 agent adapter 启动指定 harness。harness 读任务说明并调用模型，模型选择工具，harness 执行并回传观察。agent 结束后，Harbor 运行 verifier，保存 reward、日志和配置要求的文件。有些任务会把指定产物送给独立的 verifier 环境。</p>
-<p>下面的 <code>tests/test.sh</code> 用 Python 检查表格，并将通过或失败写入 Harbor 的 reward 文件。Oracle 运行可确认参考解与 verifier 能在同一个任务配置下工作。</p>
-<pre><code>mkdir -p /logs/verifier
-if python3 /tests/test_outputs.py /app/output.xlsx; then
-  printf '1\n' &gt; /logs/verifier/reward.txt
-else
-  printf '0\n' &gt; /logs/verifier/reward.txt
-fi</code></pre>
-<p class="refs"><a href="https://docs.harborframework.com/">Harbor 文档</a> · <a href="https://docs.harborframework.com/tasks/overview">Verifier 与 reward 文件</a></p>
+<p>在 <a href="https://docs.harborframework.com/core-concepts">Harbor 的术语</a>中, 一道任务称为 task, 某个 agent 对它的一次尝试称为 trial. Harbor 准备环境、启动指定 agent, 等待执行结束, 再运行验收器并收集结果. 例如, 单步任务中的 <code>tests/test.sh</code> 可以把检查结果写入 <code>/logs/verifier/reward.txt</code>.</p>
+<p>图 C1 的三次工具调用都属于同一次 trial. 若想得到同题的四次独立尝试, 就要从相同的干净初态分别运行四次. 否则第二次尝试可能直接读到第一次交付的文件, 得到的分数也就不能反映它独立完成任务的能力.</p>
+</section>
 
-<h3 id="harness-opencode" data-anchor="harness-opencode">OpenCode 与 agent harness<a class="heading-link" href="#harness-opencode" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>OpenCode 接到任务后，会根据项目指令、工具定义和会话历史构造模型请求。如果模型返回 tool call，OpenCode 解析动作、执行命令或文件操作，并将结果作为下一轮 context。它还管理权限、工具输出、停止条件和长会话 compaction。换一个 harness，模型可访问的工具和看到的历史都可能变化，因此 benchmark 配置通常会记录 harness 及其版本。</p>
-<div class="scroll"><table><thead><tr><th>能力</th><th>在一次任务中的作用</th></tr></thead><tbody>
-<tr><td>Tools 与权限</td><td>定义可读写文件、可调用命令和可用 MCP 工具。权限限制也是执行条件的一部分。</td></tr>
-<tr><td>Skills</td><td>通过 <code>SKILL.md</code> 提供可按需载入的做事方法，可附脚本或参考文件。</td></tr>
-<tr><td>Context compaction</td><td>历史过长时整理上下文，让会话继续执行。采集训练轨迹时，以各轮真正送给模型的输入为准。</td></tr>
-<tr><td>Model provider</td><td>决定模型 API 和请求编码。评测可使用固定 API 模型。若接入 RL，可由 Gateway 转发到受训 policy 的 rollout engine。</td></tr>
-</tbody></table></div>
-<p class="refs"><a href="https://github.com/anomalyco/opencode">OpenCode 仓库</a> · <a href="https://opencode.ai/docs/tools">Tools</a> · <a href="https://opencode.ai/docs/skills/">Skills</a> · <a href="https://opencode.ai/docs/compaction/">Compaction</a></p>
+<section class="chapter concept" id="uni">
+<h2 data-anchor="uni">Harness RL<a class="heading-link" href="#uni" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead">验收汇总表, 打开文件就能检查金额. 用这次尝试训练模型, 还要知道模型在哪一轮看到了哪些证据, 以及哪些 token 是它自己生成的. 工具返回的「华东 20」和模型自己写的「华东 20」, 对应的训练位置不同.</p>
+<p>在 <strong>Harness RL</strong> 中, 待训练的模型在给定的 harness 中反复尝试任务. 训练器根据这些尝试的结果更新模型参数, 再把新权重交给推理端, 让模型继续采样. Harness 决定模型如何与环境交互, PPO、GRPO 等算法决定怎样利用反馈更新参数.</p>
 
-<h3 id="harness-sandbox" data-anchor="harness-sandbox">Sandbox backend 与分布式部署<a class="heading-link" href="#harness-sandbox" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>本地 Docker、远程 sandbox provider 和 Python 模拟环境适合不同的任务。仓库任务需要真实编译器、依赖和文件系统，常用容器。业务流程可以把 CRM、工单等状态实现为可复位的 Python 对象或数据库，再通过 API 暴露操作。文档问答也可以把同一套语料挂到多个执行环境中。</p>
-<div class="scroll"><table><thead><tr><th>运行方式</th><th>需要准备的资源</th></tr></thead><tbody>
-<tr><td>本地 Docker</td><td>每个执行节点拉取或构建所需镜像。相同镜像可启动多份隔离容器，共享 layer 缓存在各节点的 Docker data-root。</td></tr>
-<tr><td>远程 sandbox provider</td><td>调度程序向 provider 创建环境、调用命令及读写文件。镜像和运行资源由远端维护。</td></tr>
-<tr><td>原生 Python 模拟</td><td>安装 runner 依赖，提供可复位的任务状态、工具函数和 verifier。每次尝试拥有独立状态。</td></tr>
+<h3 id="uni-gateway" data-anchor="uni-gateway">Uni-Agent 如何接入 OpenCode?<a class="heading-link" href="#uni-gateway" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>以 <a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#session-lifecycle">Uni-Agent 的托管推理路径</a>为例. 这里把从任务开始到结束的一次交互采样称为一次 rollout. Agent Framework 为它创建 Gateway session, Runner 把该会话专用的模型地址交给 OpenCode. OpenCode 仍按 API 协议发送消息和工具定义.</p>
+<p>Gateway 按模型的 chat template 编码输入, 交给 verl 管理的推理引擎生成 token, 再把回复或工具调用返回给 OpenCode. OpenCode 在沙箱里执行命令. 只有发到这个会话地址的模型请求, 才能被对应的 Gateway session 记录.</p>
+<p>这里有两条独立的信息来源. <strong>模型请求和回复由 Gateway 记录, 环境验收结果由任务侧提供.</strong> 第二轮命令返回 0, Gateway 无法据此判断汇总表是否漏行. Runner 可以把验收分数放进 <code>TaskResult</code>, 交给 Framework 与本次采样记录关联.</p>
+
+<h3 id="uni-tito" data-anchor="uni-tito">TITO 与动作掩码<a class="heading-link" href="#uni-tito" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>模型输出的工具参数经过解析再转回文本, 空格和字段顺序都可能改变. 若在任务结束后重新编码整段对话, 第几个 token 对应哪个动作都可能变化. 此时直接套用原先记录的 logprob (对数概率), 就可能把一个 token 的概率配给另一个 token.</p>
+<p><a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#token-level-trajectories">Token-in / Token-out</a> (TITO) 在 Gateway 与推理引擎之间直接传递 token ID. 当历史可以延续时, Gateway 复用已采得的 ID, 只把新增观测等内容编码后接上. 若后端启用了采样 logprob, 还可以把概率与生成位置逐一对齐.</p>
+<figure class="concept-fig token-fig">
+  <div class="token-grid">
+    <b>来源</b><span class="gen">读文件</span><span>工具返回与模板</span><span class="gen">写文件</span>
+    <b>token ID</b><span class="gen">201 202</span><span>301 302 303</span><span class="gen">211 212</span>
+    <b>mask</b><span class="gen">1 1</span><span>0 0 0</span><span class="gen">1 1</span>
+  </div>
+  <figcaption>图 C2 · 两轮请求的 response_ids 和 response_mask 对齐示例. ID 为教学假设, 初始 prompt 单独存放. 紫色两侧由模型生成, 中间三位为轮间追加的上下文.</figcaption>
+</figure>
+<p><strong>第 3–5 位不直接计算动作损失, 却是第 6 位的生成条件.</strong> 删掉这三位, 模型就在没有读到列名的条件下学习写文件. 把掩码全设成 1, 又会让工具返回值也成为学习目标. 即使位置完全对齐, 采样分布与训练侧概率仍可能有<a href="#async-logprobs">差异</a>.</p>
+
+<h3 id="uni-rollback" data-anchor="uni-rollback">历史改写后还能沿用原轨迹吗?<a class="heading-link" href="#uni-rollback" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>同一个 session 可以产生多条轨迹链. 在 <a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/uni_agent/gateway/session/session.py#L821-L879">Uni-Agent 的 chain 实现</a>中, 能否接在原链之后, 取决于消息前缀、工具定义、调用方身份等条件. 单纯追加工具返回值通常可以延续原链. 若只改写最近的 assistant 回复, 并且满足回退条件, 可以撤下旧回复及对应掩码和概率, 重新编码替换内容. 这种 rollback 只改变记录, 不会复原沙箱.</p>
+<p>如果较早的历史被摘要替换, 又找不到可以延续的链, 就以实际的新输入开一条链. 假设模型压缩前写出了表, 压缩后才回读发现漏行, 用完整旧对话替换摘要, 就改变了模型发现错误时看到的条件. <strong>一条链的结束不一定意味着任务结束.</strong></p>
+
+<h3 id="uni-opencode-split" data-anchor="uni-opencode-split">哪些分支应当参与训练?<a class="heading-link" href="#uni-opencode-split" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>如果标题生成、摘要生成也通过同一端点, 就可能出现额外的链. <a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#trajectory-selection">轨迹选择</a>默认保留全部候选 (<code>all</code>). <code>longest</code> 优先保留模型生成 token 最多的一条, 可能漏掉短短几步的纠错. 自定义选择器可以根据请求目的区分分支. 例如只训练解题动作时, 可以过滤专门生成摘要的请求, 同时保留<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/examples/quickstart/trajectory_selectors/README.md">使用摘要继续解题的请求</a>.</p>
+<p>Gateway 整理出候选轨迹后, Agent Framework 执行筛选与可选的后处理, 按<a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#reward-flow">评分配置</a>确定奖励, 再把训练记录写入 TransferQueue. 若沿用 Runner 的终局分, 保留的「写入」和「纠错」两段可以共享一次验收结果. 即使两段都拿到 1 分, 也只观察到一次成功, 无法据此判断哪一个动作贡献更大.</p>
+<p>假设模型逐渐学会在命令成功后回读文件. 如果部署时移除了读取工具, 或把工具输出截断到只剩表头, 模型就失去了纠错所需的证据. 要判断模型学会的是特定工具的调用格式, 还是交付前主动核验的行为, 可以固定任务、验收器和预算, 换用另一套能提供等价观测的 harness, 再比较它是否仍会检查并修正结果.</p>
+</section>
+
+<section class="chapter concept" id="async">
+<h2 data-anchor="async">同步与异步 RL<a class="heading-link" href="#async" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead">一批任务同时开始, 有的读完一行文件就能交付, 有的还在等测试结束. 如果已经收到了足够的有效结果, trainer 能不能先更新? 更新期间, 其余任务还能不能继续生成 token?</p>
+<p>第一个问题取决于<strong>组批规则</strong>, 第二个问题取决于<strong>训练和推理如何使用 GPU</strong>. 即便任务及时返回, 还要单独判断当初采样的策略和现在要优化的策略是否相同.</p>
+
+<h3 id="async-policy" data-anchor="async-policy">同步是否意味着严格 on-policy?<a class="heading-link" href="#async-policy" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>同步调度在采样和更新之间设置一道屏障. 例如, 先用固定权重采完指定的整批数据, 再开始训练, 新权重发布后才采下一批. 同一批内仍然可以并发请求模型、执行工具. 等待开销来自最后几个未完成的任务, 单轮生成长度差异大时也会出现.</p>
+<p>判断 <strong>on-policy</strong> 要先指定参照策略. 若采样时实际执行的策略与本轮更新前的目标策略相同, 这批数据就是相对该策略的 on-policy 样本. 单凭权重版本相同还不够. 例如, 推理端只从概率最高的两个 token 中采样, 训练端却按完整词表计算概率, 两端的条件分布一般就不同.</p>
+<p><a href="https://arxiv.org/abs/1707.06347">PPO</a> 通常归入 on-policy 算法. 假设一批数据由 π<sub>θ₀</sub> 采得, 拆成两个 mini-batch 顺次更新. 第一次更新后参数变成 θ₁, 第二次优化的对象已经是 π<sub>θ₁</sub>, 手里的动作仍来自 π<sub>θ₀</sub>. <strong>同步能约束数据何时采集, 无法保证每一步梯度都来自更新当下的策略.</strong> 这也解释了同步 PPO 为什么仍然需要新旧策略的概率比.</p>
+
+<h3 id="async-modes" data-anchor="async-modes">共卡和分池各自能重叠什么?<a class="heading-link" href="#async-modes" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>以 <a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">verl V1</a> 为例. 同一道题的多次独立尝试构成一个 prompt group. 组内需要的 session 全部结束, 这一组才可能入选. 异步调度允许用别的已完成组凑批, 同一题只回来一半的结果仍要等.</p>
+<p>图 C3 假设每个全局步用 4 个组, 每个 mini-batch 用 2 个组, 只训练一个 epoch. U1 和 U2 分别代表两次局部更新, 各处理一个 mini-batch. 两次更新之后, 采样端才收到新权重 v1.</p>
+<figure class="concept-fig schedule">
+  <div class="fig-key"><span class="gen">生成</span><span class="opt">训练</span><span class="pub">发布权重</span><span class="idle">等待</span></div>
+  <div class="lane-title"><b>sync</b><span>等指定的 4 组</span></div>
+  <div class="lanes barrier">
+    <b>快任务</b><div><span class="gen" style="grid-column:span 4">v0</span><span class="idle" style="grid-column:span 6">等慢组</span></div>
+    <b>慢任务</b><div><span class="gen" style="grid-column:span 10">v0</span></div>
+    <div class="updates"><span class="opt">U1</span><span class="opt">U2</span><span class="pub">v1</span></div>
+  </div>
+  <div class="lane-title"><b>colocate_async</b><span>取先就绪的 4 组</span></div>
+  <div class="lanes">
+    <b>共用池</b><div><span class="gen" style="grid-column:span 6">生成 v0</span><span class="opt">U1</span><span class="opt">U2</span><span class="pub">v1</span><span class="gen" style="grid-column:span 4">生成 v1</span></div>
+    <b>慢任务</b><div><span class="gen" style="grid-column:span 6">前段</span><span class="idle" style="grid-column:span 5">暂停生成</span><span class="gen" style="grid-column:span 4">续采</span></div>
+  </div>
+  <div class="lane-title"><b>separate_async</b><span>每就绪 2 组即可更新一次</span></div>
+  <div class="lanes">
+    <b>采样池</b><div><span class="gen" style="grid-column:span 10">持续生成 v0</span><span class="pub">v1</span><span class="gen" style="grid-column:span 4">生成 v1</span></div>
+    <b>训练池</b><div><span class="idle" style="grid-column:span 5">等前 2 组</span><span class="opt">U1</span><span class="idle" style="grid-column:span 1" aria-label="等待下一批"></span><span class="opt">U2</span><span class="pub">v1</span><span class="idle" style="grid-column:span 4">等下一批</span></div>
+  </div>
+  <figcaption>图 C3 · 三种调度下的一次权重发布. 时间从左向右, 同一面板内上下对齐. 分池两行中的 v1 是同一次同步. 各面板时长独立示意, 不能据条长比较速度. 参见 <a href="https://verl.readthedocs.io/en/latest/_images/v1_trainer.svg">verl 原图</a>.</figcaption>
+</figure>
+<p><strong>共卡异步</strong> (<code>colocate_async</code>) 提前派发更多组. 即使最早派出的慢组还在生成, 在默认的过期处理策略下, 收齐 4 个可用组就可以切换到训练阶段. 此时同一池 GPU 停止生成, 已发出的外部工具调用仍可能返回. 下一次恢复生成时, 慢组就可能跨过一次权重发布. 代价是阶段切换和未完成请求的恢复开销.</p>
+<p><strong>分池异步</strong> (<code>separate_async</code>) 默认给采样单独分配 GPU. 图中前 2 组就绪便可开始训练, 同时采样池还在用 v0 生成. 另 2 组若迟迟不到, 训练池仍会等待. 此例的 <code>parameter_sync_step</code> 为 4 ÷ 2 = 2, 表示两次局部更新共用一次权重发布. 可选的混合调度还允许训练池在空闲时协助采样.</p>
+
+<h3 id="async-fully" data-anchor="async-fully">Fully Async 指哪一种异步?<a class="heading-link" href="#async-fully" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/docs/source/benchmark/rl-training.md#fully-asynchronous-rollouts">Uni-Agent 的性能对比图</a>用 Fully Async 表示采样与训练可以各自推进. 看图 C3 中绿色「U1」所在的时间段, 只有分池一例还有 GPU 在为其他请求生成新 token. 共卡异步也能让任务跨步, 但这段时间共用池在训练. 所以按这个含义, Fully Async 更接近第三行.</p>
+<p>这种独立推进也和固定错开一批的流水线有区别. 假设训练第 n 批的同时采第 n+1 批, 两边都做完才能一起进入下一轮, 那么每批仍有共同屏障. Fully Async 下, 采样端在并发与队列上限内持续补发任务, 训练端按可用数据取批, 两边无需逐批配对.</p>
+<p>名称还取决于框架版本. 在 verl 中, <a href="https://verl.readthedocs.io/en/latest/advance/fully_async.html">Fully asynchronous training</a> 也曾是一个 V0 recipe 的名字. V1 的 <code>trainer_mode</code> 只有图中的三种取值. <strong>Fully Async 仍然可以有同步点和过期限制.</strong> 权重切换时怎样接着生成, 又是独立的 <a href="#partial">partial rollout</a> 问题.</p>
+
+<h3 id="async-debugging" data-anchor="async-debugging">共卡与分池的 staleness 控制<a class="heading-link" href="#async-debugging" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>Staleness 描述采样数据相对训练进度有多旧. 假设一组任务在全局步 5 派发, 一直等到第 7 步才被选中. 中间即使没有一秒钟的训推并行, 也已经跨过两个步边界. 另一个极端是任务很早就完成, 却在队列里等了两步. 两者都可能带来旧数据.</p>
+<p>在 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/v1/streaming_dataloader.py#L1095-L1121">V1 异步采样器</a> 中, <strong>共卡和分池共用同一条组级规则</strong>. 设阈值为 K, 采样器计算的跨度包含派发步和当前步, 因而同一步派发并取用时跨度是 1. 下面把阈值设为 3, 比较同一组在不同时间的处理.</p>
+<figure class="concept-fig span-demo">
+  <div class="step-ruler"><span>步 5<b>派发</b></span><span>步 6<b>尚未取用</b></span><span>步 7<b>达到 K</b></span><span>步 8<b>超过 K</b></span></div>
+  <div class="span-line"><b>drop</b><span>若第 7 步已完成, 跨度 7 − 5 + 1 = 3, 仍可选. 若到第 8 步才尝试取用, 跨度 4 &gt; 3, 整个已完成组被剔除.</span></div>
+  <div class="span-line"><b>wait</b><span>若第 7 步仍排队或运行, 跨度 3 ≥ 3, 即使别的组已够一批, 也先等这一组结束再判断是否取批.</span></div>
+  <figcaption>图 C4 · 同一派发步下的两种策略. 上下两例独立, drop 检查已完成组, wait 检查在途组.</figcaption>
+</figure>
+<p><a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/config/ppo_trainer.yaml#L332-L345">该版本的默认配置</a>为 <code>max_off_policy_threshold=8</code> 和 <code>drop</code>, 阈值设为 <code>null</code> 会关闭这项控制. 选择 <code>wait</code> 需要 K ≥ 2. 丢弃可能让慢任务更少进入训练, 等待则会重新引入长尾延迟. 分池另有 <code>max_outstanding_batches</code> 限制已派发但还没消费的组数, 用于缓解积压.</p>
+<p>组的跨度只由派发步和当前取批步决定. 若任务在队列中等了很久才第一次调用模型, 生成的 token 完全可能都来自最新权重. 判断某个动作的概率偏差, 还得知道当时实际使用的分布.</p>
+</section>
+
+<section class="chapter concept" id="partial">
+<h2 data-anchor="partial">Partial rollout 与跨版本续采<a class="heading-link" href="#partial" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead">训练器已收齐一批可用结果, 另一个 agent 刚写完汇总表, 正在生成回读文件的工具调用. 现在要切换推理权重. 如果等它答完再切换, 新权重就得晚些才能用于采样. 直接取消, 已经完成的工作又要重做. 每次都取消最慢的请求, 需要多轮交互的任务就更难进入训练集.</p>
+<p><strong>Partial rollout 允许保留已采到的前缀, 稍后继续同一条轨迹.</strong> 调度器可以先拿其他完整样本去更新模型. 对只在终局验收的任务, 暂停本身既不表示失败, 也不产生一条可以独立评分的新样本.</p>
+
+<h3 id="async-partial-rollout" data-anchor="async-partial-rollout">什么时候需要暂停?<a class="heading-link" href="#async-partial-rollout" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><a href="https://arxiv.org/html/2501.12599v1#S2.SS6">Kimi k1.5 §2.6, 图 3(b)</a> 在外层同步交替采样和训练. 每轮给单条回答分配一段生成预算. 用完本轮预算还没答完, 就把已有前缀放入 replay buffer, 留到下一轮继续. 即使采样和训练在时间上完全错开, 一条长回答也可以跨越好几轮.</p>
+<p><a href="https://arxiv.org/html/2505.24298v1#S4.SS1">AReaL §4.1, 图 3</a> 中的触发条件不同. 训练和推理并行推进, 新权重到达时可以打断生成. 推理引擎加载权重, 重新计算前缀的 KV cache, 再接着生成. 两个例子分别因预算用完和权重到达暂停, 都保留了已经采得的动作.</p>
+
+<h3 id="partial-prefix" data-anchor="partial-prefix">第 4 个 token 由谁生成?<a class="heading-link" href="#partial-prefix" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>以 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/workers/rollout/llm_server.py#L322-L401">verl V1 的异步客户端</a>为例. 假设一次请求最多生成 8 个 token, v7 已生成 3 个, 第 4 个还没采到就收到中断信号. 客户端用原始输入加上这 3 个 token 重试, 将本次最多可新增的数量减到 5 个.</p>
+<figure class="concept-fig replay">
+  <div class="tokens"><b>v7 生成</b><span class="gen">1</span><span class="gen">2</span><span class="gen">3</span><i>中断 · 剩余 5</i></div>
+  <div class="tokens"><b>v8 重读</b><span class="idle">1</span><span class="idle">2</span><span class="idle">3</span><i>重建缓存 · 剩余 5</i></div>
+  <div class="tokens"><b>v8 续采</b><span class="idle">1</span><span class="idle">2</span><span class="idle">3</span><span class="fresh">4</span><span class="fresh">5</span><span class="fresh">6</span><i>结束</i></div>
+  <figcaption>图 C5 · 一次请求的 8 个输出位置. 省略共同的原始输入, 数字是位置, 斜线表示只读的旧前缀. v8 新采 3 个 token 后结束, 还有 2 个位置未用.</figcaption>
+</figure>
+<p>v8 读完前 3 个 token, 是为了计算第 4 个 token 的条件分布. <strong>重算前缀不会改变前 3 个动作的采样来源.</strong> 在开启 logprob 记录时, 客户端把 v7 返回的前 3 个值和 v8 返回的后 3 个值按位置拼接. 若用 v8 重算的概率覆盖前 3 个值, 就丢掉了它们当时被采到的概率.</p>
+<p><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html#partial-rollout-and-staleness">verl V1 两种异步模式</a>都支持这种续采. 请求重试时也可能使用原来的权重. 客户端会合并生成结果, 并在后端提供版本时记录首尾版本信息. 单看首尾版本, 无法反推出中间每个 token 在哪里切换了权重. 频繁打断长请求还会增加重复预填充的开销.</p>
+
+<h3 id="partial-state" data-anchor="partial-state">续上一次生成, 能否续上整个任务?<a class="heading-link" href="#partial-state" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>客户端能恢复的是一次生成. 要继续完成汇总任务, 还要保留 OpenCode 会话和工作区, 或恢复到一致的状态. 如果工具参数只生成了一半, 就应先补全请求. 如果写入已经执行但响应尚未返回, 就得核对调用记录和文件状态, 避免重复追加一行.</p>
+<p>续采成功也不保证所有位置都参与训练. <a href="https://arxiv.org/html/2501.12599v1#S2.SS6.SSS2">Kimi k1.5 §2.6.2</a> 允许排除部分片段的损失. 旧段只作上下文时, 可以把对应动作的 loss mask 置零. 新旧动作一起训练时, 则要保留各位置的行为概率. 即使任务顺利完成, 仍可能因<a href="#async-debugging">所在组过旧</a>被过滤.</p>
+<p>进程退出后<a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html#prompt-refilling-and-checkpoint-recovery">从 checkpoint 恢复</a>又有不同的边界. verl V1 保留组内已完成的会话, 从保存的 prompt 重新派发未完成的会话. 这时不能假定还会从图 C5 的第 4 个位置继续.</p>
+</section>
+
+<section class="chapter concept" id="policy">
+<h2 data-anchor="policy">策略校正与损失聚合<a class="heading-link" href="#policy" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead">一条轨迹在 v7 下开始, 在 v8 下结束. 第 3 个 token 由 v7 采得, 第 4 个则由 v8 采得. 任务最后只有一个分数, 训练器怎样决定每个动作往哪个方向更新, 又给这些动作多大权重?</p>
+<p>先看一个动作的概率, 再看同题多次尝试怎样产生优势, 最后看不同长度的序列如何合成一个损失. 这三步分别需要采样时的条件分布、同题分组和有效动作掩码.</p>
+
+<h3 id="async-logprobs" data-anchor="async-logprobs">同一个动作的三个概率<a class="heading-link" href="#async-logprobs" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>取<a href="#partial-prefix">图 C5</a> 的第 3 个 token, 记为动作 <var>a</var><sub>t</sub>. 模型当时看到的输入和前两个 token 构成历史 <var>h</var><sub>t</sub>. 以下概率都表示给定同一个历史时选中这个动作的概率. 三个数是教学假设.</p>
+<div class="scroll"><table><thead><tr><th>概率</th><th>由谁计算</th><th>示例</th></tr></thead><tbody>
+<tr><td>μ<sub>t</sub></td><td>实际采到动作的行为策略, 此位置来自 v7</td><td>0.20</td></tr>
+<tr><td>π<sub>old,t</sub></td><td>本轮优化固定的旧策略, 用作 PPO 的比较基准</td><td>0.30</td></tr>
+<tr><td>π<sub>θ,t</sub></td><td>训练器正在更新的策略, 此处已做过一次局部更新</td><td>0.33</td></tr>
 </tbody></table></div>
-<p>使用 Ray 调度 rollout 时，<code>working_dir</code> 和 <code>runtime_env</code> 可以分发训练代码及 Python 依赖。任务容器镜像仍由真正执行该 trial 的节点或远程 provider 拉取、构建和缓存。评测所需的本地容量见 <a href="#benchmarks-storage">磁盘预算</a>。</p>
-<p class="refs"><a href="https://uni-agent.readthedocs.io/en/latest/quickstart/installation.html#ray-runtime-environments">Ray Runtime Environments</a> · <a href="https://uni-agent.readthedocs.io/en/latest/quickstart/harbor-integration.html">Uni-Agent Harbor 集成</a></p>
+<p>在 <a href="https://arxiv.org/html/2505.24298v1#S5.SS2">AReaL §5.2 式 (5)</a> 的解耦 PPO 中, 重要性权重 <var>w</var><sub>t</sub> 衡量旧策略和行为策略的差异, 更新比率 <var>r</var><sub>t</sub> 衡量当前策略相对旧策略的变化. 实现中可以把两个 logprob 相减再取指数, 得到相应的概率比.</p>
+<div class="ratios">
+  <div><b>采样校正</b><span><var>w</var><sub>t</sub> = π<sub>old,t</sub> / μ<sub>t</sub> = 0.30 / 0.20 = <strong>1.5</strong></span></div>
+  <div><b>策略更新</b><span><var>r</var><sub>t</sub> = π<sub>θ,t</sub> / π<sub>old,t</sub> = 0.33 / 0.30 = <strong>1.1</strong></span></div>
+</div>
+<p>两个比值相乘得到 1.65, 恰好等于 π<sub>θ,t</sub> / μ<sub>t</sub>. 但若这个动作的优势为正, PPO 剪裁上界取 1.2, 单独对 1.1 剪裁时还没触及上界, 对乘积 1.65 剪裁时已经超过上界. <strong>先乘再剪裁和分开处理, 会给同一个动作不同的梯度.</strong> 若额外使用冻结的参考模型计算 KL 惩罚, 它又有独立的用途.</p>
+<p><a href="https://verl.readthedocs.io/en/latest/algo/rollout_corr.html">verl 的 bypass 模式</a>可以直接拿行为策略作 PPO 基准, 节省一次旧策略前向计算. 无论采用哪种路径, 都要核对记录的 logprob 对应截断前的模型分布, 还是 top-k 或 top-p 截断并重新归一化后的采样分布. 逐 token 加权只能利用已经访问的历史和采到的动作, 无法补出另一策略本会访问的环境状态, 也无法恢复被采样器排除的动作.</p>
+
+<h3 id="async-gradients" data-anchor="async-gradients">终局分数怎样落到动作上?<a class="heading-link" href="#async-gradients" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>假设同一道题独立尝试四次, 每次只保留一条序列, 终局奖励依次为 [1, 0, 0, 1]. 通过的两次高于组均值 0.5, 失败的两次低于组均值. GRPO 可以用这份相对差异作为优势, 也就是相对于同组其他尝试, 这次结果好多少或差多少.</p>
+<p>采用 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/core_algos.py#L304-L331">verl 的普通 GRPO 实现</a>并开启标准差归一化时, <a href="https://docs.pytorch.org/docs/stable/generated/torch.std.html">torch.std 默认计算样本标准差</a>. 四个偏差的平方和为 4 × 0.5² = 1, 除以 4 − 1 再开方得到约 0.577. 忽略分母中的稳定项, 四条优势约为 [+0.866, −0.866, −0.866, +0.866]. 若用总体标准差 0.5, 才会得到 [+1, −1, −1, +1].</p>
+<p>每条序列的优势广播到该条有效的模型动作位置. <a href="#uni-tito">图 C2</a> 中只有第 1、2、6、7 位承担动作损失. 若四次都得同一分数, 中心化后的优势全是零. 反过来, 即使成功轨迹中的动作共享正优势, 也无法由此判定其中每一步都对成功有贡献.</p>
+
+<h3 id="policy-reduction" data-anchor="policy-reduction">长序列一定占更大权重吗?<a class="heading-link" href="#policy-reduction" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>假设一个 batch 只有两条序列, 去掉工具返回和 padding 后, 各有 2 个和 6 个有效动作 token. 固定每个 token 的损失, 只改变<a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/core_algos.py#L1170-L1214">最后的平均方式</a>, 两条序列对均值的权重就会改变.</p>
+<figure class="concept-fig weights">
+  <b>token-mean</b><div><span class="gen" style="flex:1">短 25%</span><span class="fresh" style="flex:3">长 75%</span></div>
+  <b>seq-mean-token-mean</b><div><span class="gen">短 50%</span><span class="fresh">长 50%</span></div>
+  <figcaption>图 C6 · 两条序列在损失均值中的权重. 上图按有效 token 数分配, 2/8 与 6/8. 下图先在序列内取平均, 再对两条有效序列取平均.</figcaption>
+</figure>
+<p><strong>序列等权也不自动等于任务等权.</strong> 若一次文件汇总因上下文压缩拆成两条训练序列, 另一次只保留一条, 三条序列等权时, 前一次尝试合计占 2/3. 所以讨论一条长轨迹的权重时, 还要说明它在进入损失计算前被分成了几条序列.</p>
 </section>
 
 <section class="chapter" id="practice-overview">
