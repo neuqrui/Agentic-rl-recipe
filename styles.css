@@ -1125,9 +1125,6 @@ table.wide-first th:first-child {
 .algo-map > div { display: grid; grid-template-columns: minmax(9rem, 26%) 1fr; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid var(--line); font-size: .94rem; }
 .algo-map dt { font-weight: 640; }
 .algo-map dd { margin: 0; }
-.algo-math { overflow-x: auto; margin: .7rem 0 1rem; padding: .9rem .4rem; background: var(--surface); border-radius: .3rem; }
-.algo-math math { font-size: 1.18rem; min-width: max-content; margin: 0 auto; }
-.algo-math + .algo-math { margin-top: -.9rem; }
 .gradient-lab { margin: 1.2rem 0; border: 1px solid var(--line); padding: 1.1rem; border-radius: .42rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
 .gradient-lab input { accent-color: var(--link); cursor: pointer; }
 .grad-controls, .grad-controls div, .grad-scale { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .45rem; }
@@ -1145,12 +1142,8 @@ table.wide-first th:first-child {
   main .algorithm p:not(.tagline):not(.small):not(.refs) { text-align: left; }
   .algo-map > div { display: block; }
   .algo-map dd { margin-top: .16rem; }
-  .algo-math math { font-size: 1.02rem; }
   .gradient-lab { padding: .75rem; }
   .grad-results > div { grid-template-columns: 5.7rem 1fr 2.6rem; font-size: .8rem; gap: .35rem; }
-}
-@media (max-width: 360px) {
-  .algo-math math { font-size: .93rem; }
 }
 
 /* Chapter numbers and optimization objectives */
@@ -1172,28 +1165,57 @@ table.wide-first th:first-child {
 }
 .chapter-link[data-order][aria-current]::before { color: var(--link); }
 .algorithm .algo-notation { color: var(--muted); font-size: .91rem; }
-.algorithm .objective {
-  margin: 1.35rem 0 1.9rem;
-  padding: .85rem 1rem .78rem;
-  border: 1px solid var(--line);
-  border-radius: .42rem;
-  background: var(--surface);
-  break-inside: avoid;
+
+/* Paper-style display equations. Column width varies with both sidebars. */
+.algorithm { container-type: inline-size; }
+.algo-math {
+  overflow-x: auto;
+  margin: .85rem 0 1rem;
+  padding-block: .32rem;
+  color: var(--heading);
+  font-size: 1.16rem;
 }
-.objective-bar { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .2rem .7rem; align-items: baseline; margin-bottom: .65rem; }
-.objective-bar strong { color: var(--heading); font-size: .95rem; }
-.objective-bar a { color: var(--muted); font-size: .81rem; }
-.objective-bar a:hover { color: var(--link); }
-.objective .algo-math { background: transparent; padding: .42rem 0; margin: 0; }
-.objective .key-term { color: var(--link); }
-.objective figcaption {
-  margin-top: .75rem;
-  padding-top: .7rem;
-  border-top: 1px solid var(--line);
-  font-size: .91rem;
-  line-height: 1.7;
+.algo-math .katex { font-size: 1em; }
+.algo-math .katex-display { margin: 0 auto; width: max-content; padding-inline: .15em; }
+.algo-math + .algo-math:not(.compact) { margin-top: -.55rem; }
+.algo-math.compact { display: none; }
+.algorithm .objective { margin: 1.65rem 0 2rem; break-inside: avoid; }
+.objective-bar { display: flex; align-items: baseline; justify-content: space-between; gap: .1rem .75rem; flex-wrap: wrap; }
+.objective-bar strong { color: var(--heading); font-size: 1rem; }
+.objective-bar a { color: var(--muted); font-size: .82rem; }
+.objective-bar a:hover, .eq-number:hover, .objective .key-term { color: var(--link); }
+.main-equation {
+  display: grid;
+  grid-template-columns: 2.15rem minmax(0, 1fr) 2.15rem;
+  align-items: center;
+  margin-block: 1.25rem;
 }
-@media (max-width: 720px) {
-  .algorithm .objective { padding: .72rem; }
+.main-equation .algo-math { grid-column: 2; font-size: min(1.45rem, 3cqi); margin: 0; }
+.eq-number { grid-column: 3; color: var(--muted); font: 1.05rem KaTeX_Main, serif; text-align: right; }
+.eq-definitions {
+  display: grid;
+  gap: .55rem;
+  margin: 0 0 .9rem;
+  padding: .9rem 0;
+  border-block: 1px solid var(--line);
+}
+.eq-definitions > div { display: grid; grid-template-columns: 9rem minmax(0,1fr); align-items: center; }
+.eq-definitions dt { color: var(--muted); font-size: .88rem; }
+.eq-definitions dd { margin: 0; }
+.eq-definitions .algo-math { margin: 0; font-size: 1.12rem; }
+.eq-definitions .katex-display { margin-left: 0; }
+.objective figcaption { font-size: .96rem; line-height: 1.85; }
+@container (max-width: 41rem) {
+  .algo-math.wide { display: none; }
+  .algo-math.compact { display: block; }
+  .main-equation .algo-math { font-size: min(1.32rem, 5.05cqi); }
+  .algo-math, .eq-definitions .algo-math { font-size: min(1.08rem, 4.6cqi); }
+}
+@container (max-width: 31rem) {
+  .main-equation { display: block; margin-block: .85rem; }
+  .eq-number { display: block; font-size: .95rem; }
+  .eq-definitions > div { display: block; }
+  .eq-definitions .katex-display { margin-left: auto; }
+  .eq-definitions dt { font-size: .82rem; }
   .objective-bar a { font-size: .77rem; }
 }

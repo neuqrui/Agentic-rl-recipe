@@ -6,7 +6,8 @@
 <title>Agentic RL 学习笔记</title>
 <meta name="description" content="长程 Agent RL 的训练方法、编程、工具调用、搜索、电脑操作与专业工作五类 Agent 评测、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="./styles.css?v=15">
+<link rel="stylesheet" href="./assets/katex/katex.min.css">
+<link rel="stylesheet" href="./styles.css?v=16">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -1402,34 +1403,40 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">PPO（Proximal Policy Optimization）让策略从自己采集的轨迹中学习。我们希望模型下次更愿意采取效果好于预期的动作，同时又希望同一批数据用上几轮之后，更新仍然可靠。OpenAI 在 InstructGPT 的人类反馈强化学习阶段使用了 PPO。</p>
 <figure class="objective" id="algo-ppo-formula">
 <div class="objective-bar"><strong>联合优化目标</strong><a href="https://arxiv.org/pdf/1707.06347#page=4">PPO · 式 7、9 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><msub><mi>𝔼</mi><mi>t</mi></msub><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mrow><mstyle class="key-term"><msub><mi>C</mi><mi>t</mi></msub></mstyle></mrow><mo>&#x02212;</mo><msub><mi>c</mi><mn>1</mn></msub><msubsup><mi>L</mi><mi>t</mi><mi>V</mi></msubsup><mo>&#x0002B;</mo><msub><mi>c</mi><mn>2</mn></msub><msub><mi>H</mi><mi>t</mi></msub><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mrow><mstyle class="key-term"><msub><mi>C</mi><mi>t</mi></msub></mstyle></mrow><mo>&#x0003D;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mi>t</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mo>&#x0002C;</mo><msub><mover><mi>r</mi><mo stretchy="true">&#x000AF;</mo></mover><mi>t</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mover><mi>r</mi><mo stretchy="true">&#x000AF;</mo></mover><mi>t</mi></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mi>t</mi></msub><mo>&#x0002C;</mo><mn>1</mn><mo>&#x02212;</mo><mi>&#x003F5;</mi><mo>&#x0002C;</mo><mn>1</mn><mo>&#x0002B;</mo><mi>&#x003F5;</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\mathcal J_{\mathrm{PPO}}(\theta)=\mathbb E_t\Bigl[\allowbreak \min\bigl(r_t\hat A_t,\,\allowbreak \operatorname{clip}(r_t,\htmlClass{key-term}{1-\epsilon,1+\epsilon})\hat A_t\bigr)\allowbreak {}-c_1 L^V_t+c_2 H_t\Bigr]</div>
+<a class="eq-number" href="#algo-ppo-formula" aria-label="公式 1 的链接">(1)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>优势估计（GAE）</dt><dd><div class="algo-math">\hat A_t=\sum_{\ell=0}^{T-t}(\gamma\lambda)^\ell\delta_{t+\ell}</div></dd></div>
+<div><dt>时序差分残差</dt><dd><div class="algo-math">\delta_t=u_t+\gamma V(h_{t+1})-V(h_t)</div></dd></div>
+<div><dt>重要性采样比（IS）</dt><dd><div class="algo-math">r_t(\theta)=\frac{\pi_\theta(y_t\mid h_t)}{\pi_{\rm old}(y_t\mid h_t)}</div></dd></div>
+</dl>
 <figcaption>把普通策略梯度的 <i>rₜ Âₜ</i> 换成裁剪前后两项的较小值。<i>rₜ</i> 是当前与旧策略对同一动作的概率比，<i>Âₜ</i> 由 Critic 辅助估计。共享参数时，联合目标还会压低价值预测误差 <i>Lᵛ</i>，用熵 <i>H</i> 鼓励探索。只训练 Actor 时可单独取策略项。</figcaption>
 </figure>
 <h3 id="algo-ppo-policy" data-anchor="algo-ppo-policy">从一次生成到策略梯度<a class="heading-link" href="#algo-ppo-policy" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>把语言模型看作一个策略。第 <i>t</i> 步的状态 <i>hₜ</i> 是当前能看到的完整历史，动作 <i>yₜ</i> 是模型选中的下一个 token。一次工具调用可以跨越多个动作。工具返回改变后续状态，但那段文字由环境产生，因此不算模型动作。</p>
 <p>假设已经知道这一步的优势 <i>Âₜ</i>。策略梯度的基本形式是用优势给所选动作的对数概率梯度加权。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>g</mi><mi>t</mi></msub><mo>&#x0003D;</mo><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><msub><mo>&#x02207;</mo><mi>&#x003B8;</mi></msub><mi>log</mi><msub><mi>&#x003C0;</mi><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mi>t</mi></msub><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">g_t=\hat A_t\nabla_\theta\log\pi_\theta(y_t\mid h_t)</div>
 <p>正优势鼓励再次选择这个动作，负优势降低它的概率。优势的绝对值表示这次表现偏离预期的程度。这里说的方向是单个样本提供的信号，模型参数还会同时收到其他样本的梯度。</p>
 <h3 id="algo-ppo-gae" data-anchor="algo-ppo-gae">用 Critic 估计预期回报<a class="heading-link" href="#algo-ppo-gae" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>Actor 负责生成，Critic 用价值函数 <i>V(hₜ)</i> 预测从当前状态继续执行能得到多少折扣回报。我们把这一步实际收到的奖励 <i>uₜ</i> 与下一状态的估值相加，再减掉原来的估值，得到时序差分残差。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>&#x003B4;</mi><mi>t</mi></msub><mo>&#x0003D;</mo><msub><mi>u</mi><mi>t</mi></msub><mo>&#x0002B;</mo><mi>&#x003B3;</mi><mi>V</mi><mo stretchy="false">&#x00028;</mo><msub><mi>h</mi><mrow><mi>t</mi><mo>&#x0002B;</mo><mn>1</mn></mrow></msub><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><mi>V</mi><mo stretchy="false">&#x00028;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">\delta_t=u_t+\gamma V(h_{t+1})-V(h_t)</div>
 <p>如果一次工具调用拿到了有用证据，任务还没有结束，眼前奖励可能为零。但只要后续成功的预期上升，这一步仍能获得正反馈。真正终止的状态取零价值。若只是采样窗口结束，则要根据任务定义判断能否用后续状态的估值补足回报。</p>
 <p>广义优势估计（GAE）把未来多步残差加权累积。<i>γ</i> 控制未来奖励的折扣，<i>λ</i> 决定多大程度上依赖更远的实际结果。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mo>&#x0003D;</mo><munderover><mo>&#x02211;</mo><mrow><mi>l</mi><mo>&#x0003D;</mo><mn>0</mn></mrow><mrow><mi>T</mi><mo>&#x02212;</mo><mi>t</mi></mrow></munderover><mo stretchy="false">&#x00028;</mo><mi>&#x003B3;</mi><mi>&#x003BB;</mi><msup><mo stretchy="false">&#x00029;</mo><mi>l</mi></msup><msub><mi>&#x003B4;</mi><mrow><mi>t</mi><mo>&#x0002B;</mo><mi>l</mi></mrow></msub></mrow></math></div>
+<div class="algo-math">\hat A_t=\sum_{l=0}^{T-t}(\gamma\lambda)^l\delta_{t+l}</div>
 <p>当 λ 为 0，只看一步残差。λ 为 1 且轨迹完整终止时，中间估值逐项抵消，留下实际折扣回报减去当前估值。Critic 通过最小化预测值与回报目标之间的平方误差来更新。联合目标中的价值损失和策略熵分别为</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msubsup><mi>L</mi><mi>t</mi><mi>V</mi></msubsup><mo>&#x0003D;</mo><mo stretchy="false">&#x00028;</mo><mi>V</mi><mo stretchy="false">&#x00028;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><msubsup><mi>V</mi><mi>t</mi><mrow><mi mathvariant="normal">t</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">g</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">t</mi></mrow></msubsup><msup><mo stretchy="false">&#x00029;</mo><mn>2</mn></msup></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>H</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mo>&#x02212;</mo><munder><mo>&#x02211;</mo><mi>y</mi></munder><msub><mi>&#x003C0;</mi><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><mi>y</mi><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo><mi>log</mi><msub><mi>&#x003C0;</mi><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><mi>y</mi><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">L^V_t=(V(h_t)-V_t^{\rm target})^2</div>
+<div class="algo-math">H_t=-\sum_y\pi_\theta(y\mid h_t)\log\pi_\theta(y\mid h_t)</div>
 <p>前者让基线更准确，后者让策略在训练早期保留更多探索机会。</p>
 <h3 id="algo-ppo-ratio" data-anchor="algo-ppo-ratio">为什么同一批数据需要概率比<a class="heading-link" href="#algo-ppo-ratio" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>一批轨迹由冻结的旧策略采集。经过一次参数更新后，当前策略对同一个动作赋予的概率已经改变。PPO 保存旧策略的 logprob，再用当前策略对相同历史和动作重新打分，得到概率比。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>r</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mfrac><mrow><msub><mi>&#x003C0;</mi><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mi>t</mi></msub><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow><mrow><msub><mi>&#x003C0;</mi><mrow><mi mathvariant="normal">o</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">d</mi></mrow></msub><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mi>t</mi></msub><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></mfrac></mrow></math></div>
+<div class="algo-math">r_t=\frac{\pi_\theta(y_t\mid h_t)}{\pi_{\rm old}(y_t\mid h_t)}</div>
 <p>如果概率从 0.10 上升到 0.15，<i>rₜ</i> 就是 1.5。只要采样历史、动作和分布定义对齐，第一次更新前这个比率通常接近 1。随后在同一批数据上重复优化，它可能逐渐偏离 1。</p>
 <h3 id="algo-ppo-clip" data-anchor="algo-ppo-clip">裁剪如何改变梯度<a class="heading-link" href="#algo-ppo-clip" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>PPO-Clip 最大化下面这个目标的样本均值。其中 clip 把比率限制在给定区间内。为了看清裁剪本身，暂时省略价值损失、熵奖励与额外的 KL 约束。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>c</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mi>t</mi></msub><mo>&#x0002C;</mo><mn>1</mn><mo>&#x02212;</mo><mi>&#x003F5;</mi><mo>&#x0002C;</mo><mn>1</mn><mo>&#x0002B;</mo><mi>&#x003F5;</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>J</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mi>t</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mo>&#x0002C;</mo><msub><mi>c</mi><mi>t</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">c_t=\mathrm{clip}(r_t,1-\epsilon,1+\epsilon)</div>
+<div class="algo-math">J_t=\min(r_t\hat A_t,c_t\hat A_t)</div>
 <p>在原始目标与裁剪目标之间取较小值，意味着<strong>只有继续沿优势方向走得过远时，目标才会变平</strong>。设 ε 为 0.2，当优势为 +1、比率为 1.5，两个候选值是 1.5 和 1.2，取后者，继续增加概率已没有额外收益。把优势改成 −1，候选值变为 −1.5 和 −1.2，取前者，梯度仍会推动这个动作的概率下降。</p>
 <p>反过来，当优势为负且比率低于 0.8，继续降低概率也不会再获得收益。裁剪限制的是某一项对目标的贡献，其他样本仍能改变共享参数，最终概率比完全可能落在区间外。</p>
 <p class="algo-note">旧策略提供采样时的概率，参考策略常用于衡量模型相对固定起点的 KL 偏移。两者即使初始权重相同，训练中的职责和刷新频率也不同。</p>
@@ -1444,23 +1451,29 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">GRPO（Group Relative Policy Optimization）用同一道题上多次尝试的相对表现估计优势。DeepSeek 在 DeepSeekMath 中提出这一方法，MiMo-V2.6 和 K2-Horizon 的 RL 也采用了它的变体。</p>
 <figure class="objective" id="algo-grpo-formula">
 <div class="objective-bar"><strong>策略优化目标</strong><a href="https://arxiv.org/html/2402.03300v1#S4.E3">DeepSeekMath · 式 3、4 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>𝔼</mi><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>G</mi></mrow></mfrac><msub><mo>&#x02211;</mo><mi>i</mi></msub><mfrac><mrow><mn>1</mn></mrow><mrow><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac><msub><mo>&#x02211;</mo><mi>t</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>C</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x02212;</mo><mrow><mstyle class="key-term"><mi>&#x003B2;</mi><msub><mi>D</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mstyle></mrow><mo stretchy="false">&#x00029;</mo><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>C</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo>&#x0002C;</mo><msub><mover><mi>r</mi><mo stretchy="true">&#x000AF;</mo></mover><mrow><mi>i</mi><mi>t</mi></mrow></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mrow><mstyle class="key-term"><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub></mstyle></mrow><mo>&#x0003D;</mo><mfrac><mrow><msub><mi>R</mi><mi>i</mi></msub><mo>&#x02212;</mo><mover><mi>R</mi><mo stretchy="true">&#x000AF;</mo></mover></mrow><mrow><msub><mi>&#x003C3;</mi><mi>R</mi></msub></mrow></mfrac><mo>&#x0002C;</mo><mspace width="1em" /><msub><mover><mi>r</mi><mo stretchy="true">&#x000AF;</mo></mover><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0002C;</mo><mn>1</mn><mo>&#x02212;</mo><mi>&#x003F5;</mi><mo>&#x0002C;</mo><mn>1</mn><mo>&#x0002B;</mo><mi>&#x003F5;</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\mathcal J_{\mathrm{GRPO}}(\theta)=\mathbb E_{q\sim\mathcal D,\,y_{1:G}\sim\pi_{\mathrm{old}}(\cdot\mid q)}\allowbreak \Biggl[\frac1G\sum_{i=1}^{G}\frac1{T_i}\sum_{t=1}^{T_i}\\ \Bigl\{\min\bigl(r_{it}\hat A_i,\,\allowbreak \operatorname{clip}(r_{it},1-\epsilon,1+\epsilon)\hat A_i\bigr){}-\htmlClass{key-term}{\beta D_{it}}\Bigr\}\Biggr]</div>
+<a class="eq-number" href="#algo-grpo-formula" aria-label="公式 2 的链接">(2)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>组内优势</dt><dd><div class="algo-math">\hat A_i=\frac{R_i-\bar R}{\sigma_R},\qquad \bar R=\frac1G\sum_{j=1}^G R_j</div></dd></div>
+<div><dt>重要性采样比（IS）</dt><dd><div class="algo-math">r_{it}(\theta)=\frac{\pi_\theta(y_{it}\mid h_{it})}{\pi_{\mathrm{old}}(y_{it}\mid h_{it})}</div></dd></div>
+<div><dt>KL 估计</dt><dd><div class="algo-math">D_{it}=u_{it}-\log u_{it}-1,\quad u_{it}=\frac{\pi_{\mathrm{ref}}(y_{it}\mid h_{it})}{\pi_\theta(y_{it}\mid h_{it})}</div></dd></div>
+</dl>
 <figcaption>用同题 <i>G</i> 条轨迹的平均奖励作基线，再用组内标准差缩放优势。原始目标先在每条轨迹的 <i>Tᵢ</i> 个有效动作上平均，再让各条轨迹等权。<i>Dᵢₜ</i> 是当前策略相对固定参考策略的 KL 估计，直接从策略项中扣除。</figcaption>
 </figure>
 <h3 id="algo-grpo-group" data-anchor="algo-grpo-group">同题采样给出了什么基线<a class="heading-link" href="#algo-grpo-group" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>一道容易的题拿到 0.8 分，可能低于模型的平均水平。另一道难题拿到同样的分数，却可能是组内最好的解法。GRPO 对每个问题采样 <i>G</i> 条轨迹，分别得到奖励 <i>Rᵢ</i>。比较在同一题内进行，因此每道题都有自己的参照水平。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mover><mi>R</mi><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x0003D;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>G</mi></mrow></mfrac><munderover><mo>&#x02211;</mo><mrow><mi>i</mi><mo>&#x0003D;</mo><mn>1</mn></mrow><mrow><mi>G</mi></mrow></munderover><msub><mi>R</mi><mi>i</mi></msub></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo>&#x0003D;</mo><mfrac><mrow><msub><mi>R</mi><mi>i</mi></msub><mo>&#x02212;</mo><mover><mi>R</mi><mo stretchy="true">&#x000AF;</mo></mover></mrow><mrow><msub><mi>&#x003C3;</mi><mi>R</mi></msub></mrow></mfrac></mrow></math></div>
+<div class="algo-math">\bar R=\frac{1}{G}\sum_{i=1}^{G}R_i</div>
+<div class="algo-math">\hat A_i=\frac{R_i-\bar R}{\sigma_R}</div>
 <p>这里的 σ<sub>R</sub> 取组内总体标准差。以四次尝试的奖励 <strong>[1, 1, 0, 0]</strong> 为例，均值和标准差都是 0.5，得到优势 <strong>[+1, +1, −1, −1]</strong>。如果只有一次成功，成功轨迹的优势变成 √3，其余三条各为 −1/√3。一次少见的成功由此获得更大的相对权重。</p>
 <p>如果所有奖励相同，标准差为零，组内没有排序信息。实现可以跳过这一组，或在分母加小常数使优势为零。额外的 KL 项或过程信号仍可能提供梯度。</p>
 <h3 id="algo-grpo-objective" data-anchor="algo-grpo-objective">把轨迹分数分给模型动作<a class="heading-link" href="#algo-grpo-objective" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>在只有终局奖励的版本中，同一条轨迹的所有有效动作共享 <i>Âᵢ</i>。对每个 token 计算当前策略与旧策略的概率比 <i>rᵢₜ</i>，再使用 <a href="#algo-ppo-clip">PPO 的裁剪目标</a>。记单个动作的目标为 <i>ℓᵢₜ</i>，有效动作集合为 <i>Sᵢ</i>，数量为 <i>Tᵢ</i>。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>&#x02113;</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo>&#x0002C;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0002C;</mo><mn>1</mn><mo>&#x02212;</mo><mi>&#x003F5;</mi><mo>&#x0002C;</mo><mn>1</mn><mo>&#x0002B;</mo><mi>&#x003F5;</mi><mo stretchy="false">&#x00029;</mo><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo>&#x0003D;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>G</mi></mrow></mfrac><munder><mo>&#x02211;</mo><mi>i</mi></munder><mfrac><mrow><mn>1</mn></mrow><mrow><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac><munder><mo>&#x02211;</mo><mrow><mi>t</mi><mo>&#x02208;</mo><msub><mi>S</mi><mi>i</mi></msub></mrow></munder><msub><mi>&#x02113;</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mrow></math></div>
+<div class="algo-math">\ell_{it}=\min(r_{it}\hat A_i,\mathrm{clip}(r_{it},1-\epsilon,1+\epsilon)\hat A_i)</div>
+<div class="algo-math">J=\frac{1}{G}\sum_i\frac{1}{T_i}\sum_{t\inS_i}\ell_{it}</div>
 <p>以上只写策略项。把固定参考策略在该动作上的概率除以当前概率，记为 <i>uᵢₜ</i>。原论文在每个动作上使用下面的 KL 估计，并将它乘以 β 后从策略项中扣除。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>D</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><msub><mi>u</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x02212;</mo><mi>log</mi><msub><mi>u</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x02212;</mo><mn>1</mn></mrow></math></div>
+<div class="algo-math">D_{it}=u_{it}-\log u_{it}-1</div>
 <p>先对轨迹内的 token 取平均，再对组内轨迹取平均，意味着两条长短不同的轨迹在外层有相同的系数。把所有 token 放在一起取平均，会得到另一种权重分配。</p>
 <h3 id="algo-grpo-credit" data-anchor="algo-grpo-credit">终局奖励的归因边界<a class="heading-link" href="#algo-grpo-credit" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>假设模型先调错工具，收到报错后更换参数，最后正确完成任务。整条轨迹可能得到正优势，第一次错误调用也分到正信号。组内比较解决了整条轨迹相对其他尝试表现如何，却不能单靠终局分数定位是哪一步带来了成功。</p>
@@ -1476,29 +1489,35 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">DAPO（Decoupled Clip and Dynamic Sampling Policy Optimization）研究如何让组相对训练在长推理过程中持续获得有效梯度。字节跳动 Seed 等团队提出了完整配方，K2-Horizon 则明确借用了其中的动态采样。</p>
 <figure class="objective" id="algo-dapo-formula">
 <div class="objective-bar"><strong>带采样约束的优化目标</strong><a href="https://arxiv.org/html/2503.14476v1#S3.E8">DAPO · 式 8 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>𝔼</mi><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mrow><mstyle class="key-term"><mfrac><mrow><mn>1</mn></mrow><mrow><msub><mo>&#x02211;</mo><mi>i</mi></msub><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac></mstyle></mrow><msub><mo>&#x02211;</mo><mi>i</mi></msub><msub><mo>&#x02211;</mo><mi>t</mi></msub><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo>&#x0002C;</mo><msub><mover><mi>r</mi><mo stretchy="true">&#x000AF;</mo></mover><mrow><mi>i</mi><mi>t</mi></mrow></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mover><mi>r</mi><mo stretchy="true">&#x000AF;</mo></mover><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0002C;</mo><mrow><mstyle class="key-term"><mn>1</mn><mo>&#x02212;</mo><msub><mi>&#x003F5;</mi><mrow><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">w</mi></mrow></mrow></msub><mo>&#x0002C;</mo><mn>1</mn><mo>&#x0002B;</mo><msub><mi>&#x003F5;</mi><mrow><mrow><mi mathvariant="normal">h</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">g</mi><mi mathvariant="normal">h</mi></mrow></mrow></msub></mstyle></mrow><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mrow><mstyle class="key-term"><mn>0</mn><mo>&#x0003C;</mo><msubsup><mo>&#x02211;</mo><mrow><mi>i</mi><mo>&#x0003D;</mo><mn>1</mn></mrow><mi>G</mi></msubsup><msub><mi>b</mi><mi>i</mi></msub><mo>&#x0003C;</mo><mi>G</mi></mstyle></mrow><mo>&#x0002C;</mo><mspace width="1em" /><msub><mi>b</mi><mi>i</mi></msub><mo>&#x02208;</mo><mo stretchy="false">&#x0007B;</mo><mn>0</mn><mo>&#x0002C;</mo><mn>1</mn><mo stretchy="false">&#x0007D;</mo></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\mathcal J_{\mathrm{DAPO}}(\theta)=\mathbb E_{q\sim\mathcal D,\,y_{1:G}\sim\pi_{\mathrm{old}}(\cdot\mid q)}\allowbreak \Biggl[\htmlClass{key-term}{\frac{1}{\sum_{j=1}^G T_j}}\sum_{i=1}^G\sum_{t=1}^{T_i}\\ \min\bigl(r_{it}\hat A_i,\,\allowbreak \operatorname{clip}(r_{it},\htmlClass{key-term}{1-\epsilon_{\mathrm{low}},1+\epsilon_{\mathrm{high}}})\hat A_i\bigr)\Biggr]</div>
+<a class="eq-number" href="#algo-dapo-formula" aria-label="公式 3 的链接">(3)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>组内优势</dt><dd><div class="algo-math">\hat A_i=\frac{R_i-\bar R}{\sigma_R},\qquad \bar R=\frac1G\sum_{j=1}^G R_j</div></dd></div>
+<div><dt>重要性采样比（IS）</dt><dd><div class="algo-math">r_{it}(\theta)=\frac{\pi_\theta(y_{it}\mid h_{it})}{\pi_{\mathrm{old}}(y_{it}\mid h_{it})}</div></dd></div>
+<div><dt>采样约束</dt><dd><div class="algo-math">0&lt;\sum_{i=1}^{G}b_i&lt;G,\qquad b_i\in\{0,1\}</div></dd></div>
+</dl>
 <figcaption>去掉 GRPO 的显式 KL 项，分开设定上下界，按组内有效 token 总数归一化。<i>bᵢ</i> 表示第 <i>i</i> 次尝试是否答对，采样只保留有对有错的组。长度惩罚计入奖励，再计算组内优势 <i>Âᵢ</i>。</figcaption>
 </figure>
 <h3 id="algo-dapo-higher" data-anchor="algo-dapo-higher">Clip-Higher 给低概率动作更多增长空间<a class="heading-link" href="#algo-dapo-higher" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>在 PPO 的裁剪目标中，正优势动作只能从比率上升到上界之前的部分获得直接收益。若上界为 1.2，旧概率 0.01 的动作到 0.012 就进入平台区，旧概率 0.50 的动作到 0.60 才进入平台区。相同的相对增幅，对应的绝对概率变化相差很大。</p>
 <p>DAPO 分开设置上下界，允许扩大上界，同时保持下界不变。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>c</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0002C;</mo><mn>1</mn><mo>&#x02212;</mo><msub><mi>&#x003F5;</mi><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">w</mi></mrow></msub><mo>&#x0002C;</mo><mn>1</mn><mo>&#x0002B;</mo><msub><mi>&#x003F5;</mi><mrow><mi mathvariant="normal">h</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">g</mi><mi mathvariant="normal">h</mi></mrow></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>&#x02113;</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo>&#x0002C;</mo><msub><mi>c</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">c_{it}=\mathrm{clip}(r_{it},1-\epsilon_{\rm low},1+\epsilon_{\rm high})</div>
+<div class="algo-math">\ell_{it}=\min(r_{it}\hat A_i,c_{it}\hat A_i)</div>
 <p>较大的上界给正优势动作留下更多上升空间，尤其有助于保留偶尔带来成功的新动作。这里仍沿用 PPO 的方向性裁剪。扩大上界不会让每个低概率动作都得到奖励，优势依然决定更新方向。</p>
 <h3 id="algo-dapo-dynamic" data-anchor="algo-dapo-dynamic">Dynamic Sampling 补足有差异的题组<a class="heading-link" href="#algo-dapo-dynamic" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>对于二元验收的任务，组内全对或全错时，中心化的奖励都为零。训练先额外采集若干组，只保留至少成功一次、也至少失败一次的题，继续补采直到凑够目标批量。若 <i>k</i> 表示成功次数，筛选条件就是 0 &lt; <i>k</i> &lt; <i>G</i>。</p>
 <p>假设每次独立尝试的成功率是 <i>p</i>，一个组能被保留的概率为</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>P</mi><mrow><mi mathvariant="normal">k</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">p</mi></mrow></msub><mo>&#x0003D;</mo><mn>1</mn><mo>&#x02212;</mo><msup><mi>p</mi><mi>G</mi></msup><mo>&#x02212;</mo><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mi>p</mi><msup><mo stretchy="false">&#x00029;</mo><mi>G</mi></msup></mrow></math></div>
+<div class="algo-math">P_{\rm keep}=1-p^G-(1-p)^G</div>
 <p>当 <i>G</i> 为 4，成功率 50% 的题有 87.5% 的机会被保留，成功率 99% 的题只有约 3.94%。补采稳定了每次更新的有效组数，同时也改变了实际训练题目的分布。对连续奖励，判断是否有学习信号应看最终分数的离散程度。</p>
 <h3 id="algo-dapo-tokens" data-anchor="algo-dapo-tokens">Token-Level Loss 改变长短轨迹的相对权重<a class="heading-link" href="#algo-dapo-tokens" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>原始 GRPO 先按轨迹平均。DAPO 把整个批次的有效 token 放在一起平均。令 <i>i</i> 遍历保留的轨迹，<i>Sᵢ</i> 表示有效动作集合，<i>Tᵢ</i> 表示其大小。策略项变成</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo>&#x0003D;</mo><mfrac><mrow><msub><mo>&#x02211;</mo><mi>i</mi></msub><msub><mo>&#x02211;</mo><mrow><mi>t</mi><mo>&#x02208;</mo><msub><mi>S</mi><mi>i</mi></msub></mrow></msub><msub><mi>&#x02113;</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mrow><mrow><msub><mo>&#x02211;</mo><mi>i</mi></msub><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac></mrow></math></div>
+<div class="algo-math">J=\frac{\sum_i\sum_{t\inS_i}\ell_{it}}{\sum_i T_i}</div>
 <p>若同组只有两条轨迹，各有 100 和 900 个有效 token，按轨迹平均时两者各占一半。按 token 平均时，两者分别占 10% 和 90% 的归一化权重。这样长推理中每个动作得到的系数不再因为轨迹长而减小，长轨迹中的系统性错误也会产生更大的总影响。</p>
 <h3 id="algo-dapo-length" data-anchor="algo-dapo-length">Overlong Reward Shaping 区分超长与答错<a class="heading-link" href="#algo-dapo-length" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>一条被长度上限截断的轨迹可能尚未给出答案。直接按答错处理，会把未完成推理中的大量动作一起压低。原论文先考察屏蔽超长样本，再引入软长度惩罚。设最大长度为 <i>L</i>，缓冲区宽度为 <i>B</i>，生成长度为 <i>T</i>。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>R</mi><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi></mrow></msub><mo>&#x0003D;</mo><mo>&#x02212;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><mi>T</mi><mo>&#x02212;</mo><mo stretchy="false">&#x00028;</mo><mi>L</mi><mo>&#x02212;</mo><mi>B</mi><mo stretchy="false">&#x00029;</mo></mrow><mrow><mi>B</mi></mrow></mfrac><mo>&#x0002C;</mo><mn>0</mn><mo>&#x0002C;</mo><mn>1</mn><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
+<div class="algo-math">R_{\rm len}=-\mathrm{clip}\left(\frac{T-(L-B)}{B},0,1\right)</div>
 <p>进入最后 <i>B</i> 个 token 之前不扣分，之后随长度线性扣减，到上限时扣 1 分。这项奖励先与任务分数合并，再参与组内优势计算。它与前面改变损失分母的作用不同，一个改变轨迹的评价，另一个改变每个动作对更新的贡献。</p>
 <p class="algo-note">这四项技术可以独立使用。只开动态采样，并不能据此推断裁剪范围、长度惩罚或损失分母也采用了完整 DAPO 配方。</p>
 <p class="refs"><a href="https://arxiv.org/html/2503.14476v1#S3">DAPO §3 四项改动</a> · <a href="https://arxiv.org/html/2611.21003v1#S6.SS2">K2-Horizon §6.2 动态采样</a></p>
@@ -1510,9 +1529,15 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">GSPO（Group Sequence Policy Optimization）把衡量策略变化的单位从单个 token 提升到整条回答。阿里 Qwen 团队在 Qwen3 系列训练中使用了这一方法。</p>
 <figure class="objective" id="algo-gspo-formula">
 <div class="objective-bar"><strong>序列级优化目标</strong><a href="https://arxiv.org/html/2507.18071v1#S4.E6">GSPO · 式 6–8 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>𝔼</mi><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>G</mi></mrow></mfrac><msub><mo>&#x02211;</mo><mi>i</mi></msub><mo>min</mo><mo stretchy="false">&#x00028;</mo><mrow><mstyle class="key-term"><msub><mi>s</mi><mi>i</mi></msub></mstyle></mrow><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo>&#x0002C;</mo><msub><mover><mi>s</mi><mo stretchy="true">&#x000AF;</mo></mover><mi>i</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mrow><mstyle class="key-term"><msub><mi>s</mi><mi>i</mi></msub></mstyle></mrow><mo>&#x0003D;</mo><mi>exp</mi><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac><msub><mo>&#x02211;</mo><mi>t</mi></msub><mi>log</mi><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mover><mi>s</mi><mo stretchy="true">&#x000AF;</mo></mover><mi>i</mi></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>s</mi><mi>i</mi></msub><mo>&#x0002C;</mo><mn>1</mn><mo>&#x02212;</mo><mi>&#x003F5;</mi><mo>&#x0002C;</mo><mn>1</mn><mo>&#x0002B;</mo><mi>&#x003F5;</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\mathcal J_{\mathrm{GSPO}}(\theta)=\mathbb E_{q\sim\mathcal D,\,y_{1:G}\sim\pi_{\mathrm{old}}(\cdot\mid q)}\allowbreak \Biggl[\frac1G\sum_{i=1}^G\\ \min\bigl(\htmlClass{key-term}{s_i}\hat A_i,\,\operatorname{clip}(\htmlClass{key-term}{s_i},1-\epsilon,1+\epsilon)\hat A_i\bigr)\Biggr]</div>
+<a class="eq-number" href="#algo-gspo-formula" aria-label="公式 4 的链接">(4)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>组内优势</dt><dd><div class="algo-math">\hat A_i=\frac{R_i-\bar R}{\sigma_R},\qquad \bar R=\frac1G\sum_{j=1}^G R_j</div></dd></div>
+<div><dt>序列比率（IS）</dt><dd><div class="algo-math">s_i(\theta)=\left(\frac{\pi_\theta(y_i\mid q)}{\pi_{\mathrm{old}}(y_i\mid q)}\right)^{1/T_i}\allowbreak =\exp\left(\frac1{T_i}\sum_{t=1}^{T_i}\log r_{it}\right)</div></dd></div>
+<div><dt>Token 比率</dt><dd><div class="algo-math">r_{it}(\theta)=\frac{\pi_\theta(y_{it}\mid h_{it})}{\pi_{\mathrm{old}}(y_{it}\mid h_{it})}</div></dd></div>
+</dl>
 <figcaption>把逐 token 的概率比 <i>rᵢₜ</i> 换成整条轨迹的几何平均比率 <i>sᵢ</i>。先合并 <i>Tᵢ</i> 个动作的对数概率差，再对整条回答做一次裁剪。组内优势仍由同题的 <i>G</i> 次尝试给出。</figcaption>
 </figure>
 <h3 id="algo-gspo-sequence" data-anchor="algo-gspo-sequence">奖励和裁剪为何落在不同层级<a class="heading-link" href="#algo-gspo-sequence" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1521,18 +1546,18 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h3 id="algo-gspo-ratio" data-anchor="algo-gspo-ratio">为什么取几何平均<a class="heading-link" href="#algo-gspo-ratio" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>自回归策略给一串动作的概率是各步条件概率的乘积。把新旧策略的序列概率相除，得到所有 token 概率比的连乘。单步比率哪怕都只有 1.01，连续 1,000 步的乘积也会超过两万。直接用它做裁剪，判断结果将高度依赖长度。</p>
 <p>GSPO 对联合比率取 <i>Tᵢ</i> 次方根。实际计算时先对每个动作的新旧 logprob 作差，取平均后再求指数。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>s</mi><mi>i</mi></msub><mo>&#x0003D;</mo><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><msubsup><mo>&#x0220F;</mo><mrow><mi>t</mi><mo>&#x0003D;</mo><mn>1</mn></mrow><mrow><msub><mi>T</mi><mi>i</mi></msub></mrow></msubsup><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mrow><mn>1</mn><mo>&#x0002F;</mo><msub><mi>T</mi><mi>i</mi></msub></mrow></msup><mo>&#x0003D;</mo><mi>exp</mi><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac><msub><mo>&#x02211;</mo><mi>t</mi></msub><mi>log</mi><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
+<div class="algo-math">s_i=\left(\prod_{t=1}^{T_i} r_{it}\right)^{1/T_i}=\exp\left(\frac{1}{T_i}\sum_t\log r_{it}\right)</div>
 <p>这样，上面的 1,000 步仍得到 1.01。<i>sᵢ</i> 描述的是每步平均对数概率的变化，经过长度归一化后，它已经不同于严格的整条轨迹重要性比。多轮 Agent 轨迹中，连乘只包含模型动作，工具输出作为条件保留。</p>
 <h3 id="algo-gspo-gradient" data-anchor="algo-gspo-gradient">一次裁剪怎样作用于所有动作<a class="heading-link" href="#algo-gspo-gradient" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>把序列比率代入 PPO 的裁剪形式，整条回答只计算一次目标。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>J</mi><mi>i</mi></msub><mo>&#x0003D;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>s</mi><mi>i</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo>&#x0002C;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>s</mi><mi>i</mi></msub><mo>&#x0002C;</mo><mn>1</mn><mo>&#x02212;</mo><mi>&#x003F5;</mi><mo>&#x0002C;</mo><mn>1</mn><mo>&#x0002B;</mo><mi>&#x003F5;</mi><mo stretchy="false">&#x00029;</mo><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">J_i=\min(s_i\hat A_i,\mathrm{clip}(s_i,1-\epsilon,1+\epsilon)\hat A_i)</div>
 <p>当目标没有进入平台区，对它求导得到</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mo>&#x02207;</mo><mi>&#x003B8;</mi></msub><msub><mi>J</mi><mi>i</mi></msub><mo>&#x0003D;</mo><mfrac><mrow><msub><mi>s</mi><mi>i</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub></mrow><mrow><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac><munder><mo>&#x02211;</mo><mi>t</mi></munder><msub><mo>&#x02207;</mo><mi>&#x003B8;</mi></msub><mi>log</mi><msub><mi>&#x003C0;</mi><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x02223;</mo><msub><mi>h</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">\nabla_\theta J_i=\frac{s_i\hat A_i}{T_i}\sum_t\nabla_\theta\log\pi_\theta(y_{it}\mid h_{it})</div>
 <p>每个动作的梯度方向仍由自身的 logprob 决定，但它们共享同一个标量权重。若目标进入平台区，整条回答的这项梯度同时归零。</p>
 <p>设两个动作的概率比分别为 1.6 和 0.625，几何平均恰好为 1。若优势为正、裁剪上界为 1.2，逐 token 裁剪会让第一个动作进入平台区。GSPO 则保留两个动作。这个例子也说明，序列平均值接近 1 时，局部概率仍可能发生很大变化。</p>
 <h3 id="algo-gspo-token" data-anchor="algo-gspo-token">GSPO-token 如何保留过程信号<a class="heading-link" href="#algo-gspo-token" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>如果某次工具调用有独立的过程奖励，我们可能希望各步使用不同的优势，同时仍按序列判断偏移。GSPO-token 为每个动作构造一个数值等于 <i>sᵢ</i> 的比率，但让梯度只经过当前动作。用 <i>pᵢₜ</i> 表示当前策略对该动作的概率，sg 表示停止梯度。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>s</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>s</mi><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo><mfrac><mrow><msub><mi>p</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mrow><mrow><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>p</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="false">&#x00029;</mo></mrow></mfrac></mrow></math></div>
+<div class="algo-math">s_{it}=\mathrm{sg}(s_i)\frac{p_{it}}{\mathrm{sg}(p_{it})}</div>
 <p>前向计算时分子、分母的数值相同。反向传播时分母固定，因此每个动作可以接收自己的优势。所有 token 共享同一优势时，这一写法恢复原来的序列梯度。</p>
 <p class="algo-note">GSPO 的比率经过整条序列平均，分布通常比逐 token 比率更集中。选取裁剪范围时需要观察序列比率的分布，直接照搬逐 token 的阈值可能几乎不触发裁剪。</p>
 <p class="refs"><a href="https://arxiv.org/html/2507.18071v1#S4.SS1">GSPO §4.1 目标函数</a> · <a href="https://arxiv.org/html/2507.18071v1#S4.SS3">GSPO §4.3 GSPO-token</a> · <a href="https://arxiv.org/html/2507.18071v1#S5.SS3">GSPO §5.3 MoE 实验</a></p>
@@ -1544,20 +1569,26 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">CISPO（Clipped Importance Sampling Policy Optimization）保留逐 token 的更新粒度，把裁剪放在梯度的权重上。MiniMax 在 M1 中提出这一方法，M4 的领域 RL 和在线蒸馏也使用了它。</p>
 <figure class="objective" id="algo-cispo-formula">
 <div class="objective-bar"><strong>重要性加权目标</strong><a href="https://arxiv.org/html/2506.13585v1#S3.E4">MiniMax-M1 · 式 4、5 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>𝔼</mi><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mfrac><mrow><msub><mo>&#x02211;</mo><mi>i</mi></msub><msub><mo>&#x02211;</mo><mi>t</mi></msub><mrow><mstyle class="key-term"><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>w</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="false">&#x00029;</mo></mstyle></mrow><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mrow><mi>i</mi><mi>t</mi></mrow></msub><mi>log</mi><msub><mi>p</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mrow><mrow><msub><mo>&#x02211;</mo><mi>i</mi></msub><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>w</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0002C;</mo><mn>1</mn><mo>&#x02212;</mo><msubsup><mi>&#x003F5;</mi><mrow><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">w</mi></mrow></mrow><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">S</mi></mrow></msubsup><mo>&#x0002C;</mo><mn>1</mn><mo>&#x0002B;</mo><msubsup><mi>&#x003F5;</mi><mrow><mrow><mi mathvariant="normal">h</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">g</mi><mi mathvariant="normal">h</mi></mrow></mrow><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">S</mi></mrow></msubsup><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>p</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><msub><mi>&#x003C0;</mi><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x02223;</mo><msub><mi>h</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<figcaption>裁剪重要性权重 <i>wᵢₜ</i>，再用 sg 阻断这条分支的梯度。反向传播只经过当前动作的 logprob。因此比率高于上界时，动作仍能收到有限的更新。只设上界时，<i>wᵢₜ</i> 简化为 min(<i>rᵢₜ</i>, <i>c</i>)。</figcaption>
+<div class="main-equation">
+<div class="algo-math">\mathcal J_{\mathrm{CISPO}}(\theta)=\mathbb E_{q\sim\mathcal D,\,y_{1:G}\sim\pi_{\mathrm{old}}(\cdot\mid q)}\allowbreak \Biggl[\frac{1}{\sum_{j=1}^G T_j}\sum_{i=1}^G\sum_{t=1}^{T_i}\\ \htmlClass{key-term}{\operatorname{sg}\bigl(\operatorname{clip}(r_{it}, L,U)\bigr)}\allowbreak \,\hat A_i\log\pi_\theta(y_{it}\mid h_{it})\Biggr]</div>
+<a class="eq-number" href="#algo-cispo-formula" aria-label="公式 5 的链接">(5)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>组内优势</dt><dd><div class="algo-math">\hat A_i=\frac{R_i-\bar R}{\sigma_R},\qquad \bar R=\frac1G\sum_{j=1}^G R_j</div></dd></div>
+<div><dt>重要性采样比（IS）</dt><dd><div class="algo-math">r_{it}(\theta)=\frac{\pi_\theta(y_{it}\mid h_{it})}{\pi_{\mathrm{old}}(y_{it}\mid h_{it})}</div></dd></div>
+<div><dt>权重上下界</dt><dd><div class="algo-math">L=1-\epsilon_{\mathrm{low}}^{\mathrm{IS}},\qquad U=1+\epsilon_{\mathrm{high}}^{\mathrm{IS}}</div></dd></div>
+</dl>
+<figcaption>先将重要性采样比裁剪到区间 [<i>L</i>, <i>U</i>]，再用 sg 停止权重分支的梯度。反向传播只经过当前动作的 logprob。即使比率超过上界，正优势动作仍能获得更新。</figcaption>
 </figure>
 <h3 id="algo-cispo-slope" data-anchor="algo-cispo-slope">裁剪目标与裁剪权重<a class="heading-link" href="#algo-cispo-slope" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>先看一个正优势动作。它的旧概率为 0.01，新概率为 0.015。虽然绝对概率还很低，概率比已经达到 1.5。若 PPO 的上界是 1.2，该样本继续增加概率的直接梯度已经归零。长推理里，一个改变解题方向的罕见动作也可能遇到这种情况。</p>
 <p>我们可以先把没有裁剪的策略目标写成 <i>rₜ Âₜ</i>。把旧策略和优势看作常量，求导得到</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mo>&#x02207;</mo><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mi>t</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><msub><mi>r</mi><mi>t</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><msub><mo>&#x02207;</mo><mi>&#x003B8;</mi></msub><mi>log</mi><msub><mi>&#x003C0;</mi><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mi>t</mi></msub><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">\nabla_\theta(r_t\hat A_t)=r_t\hat A_t\nabla_\theta\log\pi_\theta(y_t\mid h_t)</div>
 <p>右边的 <i>rₜ</i> 决定这个动作的梯度放大多少。CISPO 直接限制这一乘数，并让用于求导的 logprob 继续保留在目标中。</p>
 <h3 id="algo-cispo-stop" data-anchor="algo-cispo-stop">为什么需要停止梯度<a class="heading-link" href="#algo-cispo-stop" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>以只设上界 <i>c</i> 的常用形式为例，每个 token 的权重与最大化目标为</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>w</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">g</mi></mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mi>t</mi></msub><mo>&#x0002C;</mo><mi>c</mi><mo stretchy="false">&#x00029;</mo><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>J</mi><mi>t</mi></msub><mo>&#x0003D;</mo><msub><mi>w</mi><mi>t</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mi>log</mi><msub><mi>&#x003C0;</mi><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mi>t</mi></msub><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">w_t=\mathrm{sg}\left(\min(r_t,c)\right)</div>
+<div class="algo-math">J_t=w_t\hat A_t\log\pi_\theta(y_t\mid h_t)</div>
 <p>sg 表示前向计算保留权重数值，反向传播把它视为常数。如果对权重也求导，乘积法则会多出一项，改变原先希望得到的梯度。一般形式还允许设置下界，下面的比较统一采用仅设上界的版本。</p>
 <p>当 <i>rₜ</i> 为 1.5、<i>c</i> 为 1.2、优势为 +1 时，CISPO 给 logprob 梯度的系数是 +1.2。优势变成 −1，系数就是 −1.2。PPO 在这两种情况下分别给出 0 和 −1.5。由此可见，CISPO 既保留了前一种情况下的正反馈，也限制了后一种情况下的反向更新幅度。</p>
 <h3 id="algo-cispo-tradeoff" data-anchor="algo-cispo-tradeoff">截断带来的偏差<a class="heading-link" href="#algo-cispo-tradeoff" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1573,21 +1604,27 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">IcePop 处理同一份模型权重在推理端和训练端给出不同概率的问题。智谱 GLM-5 的 Reasoning RL 将这一校正与 GRPO 结合，并去掉额外的 KL 正则。下面沿用这个版本说明计算过程。</p>
 <figure class="objective" id="algo-icepop-formula">
 <div class="objective-bar"><strong>训练与推理校正后的目标</strong><a href="https://arxiv.org/html/2602.15763v1#S3.E1">GLM-5 · 式 1、2 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>𝔼</mi><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>G</mi></mrow></mfrac><msub><mo>&#x02211;</mo><mi>i</mi></msub><mfrac><mrow><mn>1</mn></mrow><mrow><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac><msub><mo>&#x02211;</mo><mi>t</mi></msub><mrow><mstyle class="key-term"><mi>w</mi><mo stretchy="false">&#x00028;</mo><msub><mi>&#x003C1;</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="false">&#x00029;</mo></mstyle></mrow><msub><mi>C</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>w</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003C1;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mrow><mstyle class="key-term"><mi>&#x003C1;</mi><mspace width="0.167em" /><mrow><mn mathvariant="bold">1</mn></mrow><mo stretchy="false">&#x0007B;</mo><mn>1</mn><mo>&#x0002F;</mo><mi>&#x003B2;</mi><mo>&#x02264;</mo><mi>&#x003C1;</mi><mo>&#x02264;</mo><mi>&#x003B2;</mi><mo stretchy="false">&#x0007D;</mo></mstyle></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>C</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo>&#x0002C;</mo><msub><mover><mi>r</mi><mo stretchy="true">&#x000AF;</mo></mover><mrow><mi>i</mi><mi>t</mi></mrow></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>&#x003C1;</mi><mo>&#x0003D;</mo><mfrac><mrow><msub><mi>p</mi><mn>0</mn></msub></mrow><mrow><mi>&#x003BC;</mi></mrow></mfrac><mo>&#x0002C;</mo><mspace width="1em" /><mi>r</mi><mo>&#x0003D;</mo><mfrac><mrow><msub><mi>p</mi><mi>&#x003B8;</mi></msub></mrow><mrow><msub><mi>p</mi><mn>0</mn></msub></mrow></mfrac><mo>&#x0002C;</mo><mspace width="1em" /><mover><mi>r</mi><mo stretchy="true">&#x000AF;</mo></mover><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><mi>r</mi><mo>&#x0002C;</mo><mi>L</mi><mo>&#x0002C;</mo><mi>U</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\mathcal J_{\mathrm{IcePop}}(\theta)=\mathbb E_{q\sim\mathcal D,\,y_{1:G}\sim\mu(\cdot\mid q)}\allowbreak \Biggl[\frac1G\sum_{i=1}^{G}\frac1{T_i}\sum_{t=1}^{T_i}\htmlClass{key-term}{\,w(\rho_{it})}\\ {}\cdot \min\bigl(r_{it}\hat A_i,\,\operatorname{clip}(r_{it},L,U)\hat A_i\bigr)\Biggr]</div>
+<a class="eq-number" href="#algo-icepop-formula" aria-label="公式 6 的链接">(6)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>组内优势</dt><dd><div class="algo-math">\hat A_i=\frac{R_i-\bar R}{\sigma_R},\qquad \bar R=\frac1G\sum_{j=1}^G R_j</div></dd></div>
+<div><dt>策略比率（IS）</dt><dd><div class="algo-math">r_{it}(\theta)=\frac{p_{\theta,it}}{p_{0,it}},\qquad \rho_{it}=\frac{p_{0,it}}{\mu_{it}}</div></dd></div>
+<div><dt>推理校正</dt><dd><div class="algo-math">w(\rho)=\rho\,\mathbf1\{1/\beta\le\rho\le\beta\}</div></dd></div>
+<div><dt>裁剪区间</dt><dd><div class="algo-math">L=1-\epsilon_{\mathrm{low}},\qquad U=1+\epsilon_{\mathrm{high}}</div></dd></div>
+</dl>
 <figcaption>在 GRPO 裁剪项外乘以校正权重。<i>ρ</i> 比较相同旧权重在训练与推理端的概率，<i>r</i> 比较训练端新旧权重的概率。前者越界时整项归零，后者仍按优势方向裁剪。这里按最大化形式写出无额外 KL 项的版本。</figcaption>
 </figure>
 <h3 id="algo-icepop-split" data-anchor="algo-icepop-split">三个概率对应两种变化<a class="heading-link" href="#algo-icepop-split" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>一条轨迹由推理引擎采集，随后由 Trainer 重算动作概率。即便参数完全相同，数值精度、计算内核或 MoE 路由差异也可能改变分布。若把新策略概率直接除以采样概率，就会把这种差异和参数更新混在一起。</p>
 <p>固定同一段历史、同一个动作。用 <i>μ</i> 表示旧权重在推理端实际采样的概率，<i>p₀</i> 表示旧权重在训练端重算的概率，<i>pθ</i> 表示当前权重在训练端的概率。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mfrac><mrow><msub><mi>p</mi><mi>&#x003B8;</mi></msub></mrow><mrow><mi>&#x003BC;</mi></mrow></mfrac><mo>&#x0003D;</mo><munder><munder><mrow><mfrac><mrow><msub><mi>p</mi><mi>&#x003B8;</mi></msub></mrow><mrow><msub><mi>p</mi><mn>0</mn></msub></mrow></mfrac></mrow><mo>&#x23DF;</mo></munder><mrow><mi>r</mi></mrow></munder><mi>&#x000B7;</mi><munder><munder><mrow><mfrac><mrow><msub><mi>p</mi><mn>0</mn></msub></mrow><mrow><mi>&#x003BC;</mi></mrow></mfrac></mrow><mo>&#x23DF;</mo></munder><mrow><mi>&#x003C1;</mi></mrow></munder></mrow></math></div>
+<div class="algo-math">\frac{p_\theta}{\mu}=\underbrace{\frac{p_\theta}{p_0}}_{r}\cdot\underbrace{\frac{p_0}{\mu}}_{\rho}</div>
 <i>r</i> 比较同一个训练引擎中的新旧权重，反映策略更新。<i>ρ</i> 固定权重、比较两个引擎，反映训练与推理的差异。第一次更新前 <i>r</i> 可以恰好等于 1，<i>ρ</i> 仍可能偏离 1。
 <h3 id="algo-icepop-pop" data-anchor="algo-icepop-pop">一层做校正，一层做策略优化<a class="heading-link" href="#algo-icepop-pop" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>设容忍倍数为 β，且 β 大于 1。IcePop 保留区间内的校正权重，区间外直接置零。记 <i>Jclip</i> 为 <a href="#algo-ppo-clip">PPO 裁剪项</a>，该版本的策略目标为</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>w</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003C1;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>&#x003C1;</mi><mspace width="0.167em" /><mrow><mn mathvariant="bold">1</mn></mrow><mo stretchy="false">&#x0007B;</mo><mn>1</mn><mo>&#x0002F;</mo><mi>&#x003B2;</mi><mo>&#x02264;</mo><mi>&#x003C1;</mi><mo>&#x02264;</mo><mi>&#x003B2;</mi><mo stretchy="false">&#x0007D;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>J</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mi>w</mi><mo stretchy="false">&#x00028;</mo><msub><mi>&#x003C1;</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo><mspace width="0.167em" /><msub><mi>J</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow></msub><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mi>t</mi></msub><mo>&#x0002C;</mo><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">w(\rho)=\rho\,\mathbf{1}\{1/\beta\leq\rho\leq\beta\}</div>
+<div class="algo-math">J_t=w(\rho_t)\,J_{\rm clip}(r_t,\hat A_t)</div>
 <p>外层与优势符号无关。如果两个引擎对该动作的概率差异过大，正负优势都不再贡献这项梯度。对于区间内的动作，仍然乘以 <i>ρ</i> 修正相对权重。内层才根据优势方向决定策略更新是否进入裁剪平台。</p>
 <h3 id="algo-icepop-cancellation" data-anchor="algo-icepop-cancellation">两种偏差可能相互抵消<a class="heading-link" href="#algo-icepop-cancellation" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>取 <i>μ</i> = 0.10、<i>p₀</i> = 0.25、<i>pθ</i> = 0.11。直接看当前概率与采样概率之比，结果只有 1.1。拆开之后，训练与推理比率是 2.5，策略更新比率是 0.44。若 β 为 2，外层会丢弃这个动作。只看乘积就看不到两种偏差各自有多大。</p>
@@ -1601,19 +1638,24 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">直接双侧重要性采样用生成时保存的动作概率作为比较基准。智谱 GLM-5 在异步 Agent RL 中使用这一方法，省去了用历史策略重算整条轨迹概率的步骤。</p>
 <figure class="objective" id="algo-direct-is-formula">
 <div class="objective-bar"><strong>双侧筛选后的目标</strong><a href="https://arxiv.org/html/2602.15763v1#S4.SS1.SSS2.Px2">GLM-5 · 式 3–5 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><msub><mi>𝔼</mi><mi>t</mi></msub><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mrow><mstyle class="key-term"><mi>f</mi><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mstyle></mrow><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mi>log</mi><msub><mi>p</mi><mrow><mi>&#x003B8;</mi><mo>&#x0002C;</mo><mi>t</mi></mrow></msub><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>r</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mrow><mstyle class="key-term"><mfrac><mrow><msub><mi>p</mi><mrow><mi>&#x003B8;</mi><mo>&#x0002C;</mo><mi>t</mi></mrow></msub></mrow><mrow><msub><mi>&#x003BC;</mi><mi>t</mi></msub></mrow></mfrac></mstyle></mrow><mo>&#x0002C;</mo><mspace width="1em" /><mi>f</mi><mo stretchy="false">&#x00028;</mo><mi>r</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>r</mi><mspace width="0.167em" /><mrow><mn mathvariant="bold">1</mn></mrow><mo stretchy="false">&#x0007B;</mo><mi>L</mi><mo>&#x0003C;</mo><mi>r</mi><mo>&#x0003C;</mo><mi>U</mi><mo stretchy="false">&#x0007D;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>L</mi><mo>&#x0003D;</mo><mn>1</mn><mo>&#x02212;</mo><msub><mi>&#x003F5;</mi><mrow><mi>&#x02113;</mi></mrow></msub><mo>&#x0002C;</mo><mspace width="1em" /><mi>U</mi><mo>&#x0003D;</mo><mn>1</mn><mo>&#x0002B;</mo><msub><mi>&#x003F5;</mi><mi>h</mi></msub></mrow></math></div>
-<figcaption>分母直接使用采样时的概率 <i>μₜ</i>，不再单独计算旧权重在训练端的概率。比率落在开区间内时保留原值，越界时权重为零。这里沿用原式，权重是否停止梯度对求导的影响见下文。</figcaption>
+<div class="main-equation">
+<div class="algo-math">\mathcal J_{\mathrm{Direct\ IS}}(\theta)=\mathbb E_t\Bigl[\allowbreak \htmlClass{key-term}{r_t\,\mathbf1\{L&lt;r_t&lt;U\}}\allowbreak \,\hat A_t\log p_{\theta,t}\Bigr]</div>
+<a class="eq-number" href="#algo-direct-is-formula" aria-label="公式 7 的链接">(7)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>重要性采样比（IS）</dt><dd><div class="algo-math">r_t(\theta)=\frac{p_{\theta,t}}{\mu_t}=\frac{\pi_\theta(y_t\mid h_t)}{\mu_t}</div></dd></div>
+<div><dt>筛选区间</dt><dd><div class="algo-math">L=1-\epsilon_{\ell},\qquad U=1+\epsilon_h</div></dd></div>
+</dl>
+<figcaption>这里的 <i>Âₜ</i> 由上游的优势估计方法给出。分母直接使用采样时的概率 <i>μₜ</i>，省去旧权重在训练端的重算。只有比率落在开区间内的动作参与更新。这里沿用原式，权重是否停止梯度对求导的影响见下文。</figcaption>
 </figure>
 <h3 id="algo-direct-is-behavior" data-anchor="algo-direct-is-behavior">逐个动作保存采样依据<a class="heading-link" href="#algo-direct-is-behavior" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>一次 Agent 执行可能在等待工具时经历策略更新。即使整条轨迹最终只有一个分数，不同位置也可能由不同的参数版本生成。对每个动作，采样端都需要保存实际生成的 token 及其当时的 logprob。Trainer 在完全相同的历史上计算当前 logprob，两者相减后取指数。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>r</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mi>exp</mi><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>log</mi><msub><mi>p</mi><mrow><mi>&#x003B8;</mi><mo>&#x0002C;</mo><mi>t</mi></mrow></msub><mo>&#x02212;</mo><mi>log</mi><msub><mi>&#x003BC;</mi><mi>t</mi></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
+<div class="algo-math">r_t=\exp\left(\log p_{\theta,t}-\log\mu_t\right)</div>
 <p>举例来说，某个动作生成时概率是 0.10，更新后为 0.15，比率就是 1.5。即使后续动作来自更新的版本，这个动作的分母依然是 0.10。用任务结束时的模型重新打分，会改变这个比率的含义。</p>
 <h3 id="algo-direct-is-mask" data-anchor="algo-direct-is-mask">双侧筛选如何作用于目标<a class="heading-link" href="#algo-direct-is-mask" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>给定下界 <i>L</i> 与上界 <i>U</i>，只让落在开区间内的 token 参与策略项。区间内保留原始比率，两个方向越界的动作都被屏蔽。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>f</mi><mo stretchy="false">&#x00028;</mo><mi>r</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>r</mi><mspace width="0.167em" /><mrow><mn mathvariant="bold">1</mn></mrow><mo stretchy="false">&#x0007B;</mo><mi>L</mi><mo>&#x0003C;</mo><mi>r</mi><mo>&#x0003C;</mo><mi>U</mi><mo stretchy="false">&#x0007D;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>J</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mi>f</mi><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mi>log</mi><msub><mi>p</mi><mrow><mi>&#x003B8;</mi><mo>&#x0002C;</mo><mi>t</mi></mrow></msub></mrow></math></div>
+<div class="algo-math">f(r)=r\,\mathbf{1}\{L &lt; r &lt; U\}</div>
+<div class="algo-math">J_t=f(r_t)\hat A_t\log p_{\theta,t}</div>
 <p>这个筛选不看优势符号。设区间为 (0.8, 1.2)，当比率为 1.5 时，即使优势为负、降低动作概率有助于减小偏差，这一项仍被排除。PPO 在这种情况下保留纠偏梯度，CISPO 则保留有上限的权重。</p>
 <p class="algo-note">上式按公开目标写出。原式没有显式标注权重的 stop-gradient。若将 <i>f</i> 作为固定的重要性权重，梯度系数为 <i>f Â</i>。若让区间内的比率也参与求导，还会出现来自权重的导数项。两种实现的前向数值相同，梯度不同。</p>
 <h3 id="algo-direct-is-cost" data-anchor="algo-direct-is-cost">省去旧策略重算的代价<a class="heading-link" href="#algo-direct-is-cost" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1628,16 +1670,23 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">SAPO（Soft Adaptive Policy Optimization）用连续变化的权重控制策略更新。Qwen 团队在 Qwen3-VL 的强化学习中应用了这一方法。它关注一个细节，概率比非常接近的两个动作，可能恰好落在硬裁剪阈值的两侧，得到截然不同的反馈。</p>
 <figure class="objective" id="algo-sapo-formula">
 <div class="objective-bar"><strong>平滑策略目标</strong><a href="https://arxiv.org/html/2511.20347v1#S3.E5">SAPO · 式 5、6 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>𝔼</mi><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mi>G</mi></mrow></mfrac><msub><mo>&#x02211;</mo><mi>i</mi></msub><mfrac><mrow><mn>1</mn></mrow><mrow><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac><msub><mo>&#x02211;</mo><mi>t</mi></msub><mrow><mstyle class="key-term"><msub><mi>f</mi><mrow><msub><mi>&#x003C4;</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mrow></msub><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="false">&#x00029;</mo></mstyle></mrow><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>f</mi><mi>&#x003C4;</mi></msub><mo stretchy="false">&#x00028;</mo><mi>r</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mrow><mstyle class="key-term"><mfrac><mrow><mn>4</mn></mrow><mrow><mi>&#x003C4;</mi></mrow></mfrac><mi>&#x003C3;</mi><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>&#x003C4;</mi><mo stretchy="false">&#x00028;</mo><mi>r</mi><mo>&#x02212;</mo><mn>1</mn><mo stretchy="false">&#x00029;</mo><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mstyle></mrow></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\mathcal J_{\mathrm{SAPO}}(\theta)=\mathbb E_{q\sim\mathcal D,\,y_{1:G}\sim\pi_{\mathrm{old}}(\cdot\mid q)}\allowbreak \Biggl[\frac1G\sum_{i=1}^{G}\frac1{T_i}\sum_{t=1}^{T_i}\\ \htmlClass{key-term}{\frac4{\tau_{it}}\sigma\bigl(\tau_{it}(r_{it}-1)\bigr)}\,\hat A_i\Biggr]</div>
+<a class="eq-number" href="#algo-sapo-formula" aria-label="公式 8 的链接">(8)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>组内优势</dt><dd><div class="algo-math">\hat A_i=\frac{R_i-\bar R}{\sigma_R},\qquad \bar R=\frac1G\sum_{j=1}^G R_j</div></dd></div>
+<div><dt>重要性采样比（IS）</dt><dd><div class="algo-math">r_{it}(\theta)=\frac{\pi_\theta(y_{it}\mid h_{it})}{\pi_{\mathrm{old}}(y_{it}\mid h_{it})}</div></dd></div>
+<div><dt>温度参数</dt><dd><div class="algo-math">\tau_{it}=\begin{cases}\tau_{+}&amp;\hat A_i&gt;0\\\tau_{-}&amp;\hat A_i\le0\end{cases}</div></dd></div>
+</dl>
 <figcaption>用可求导的 Sigmoid 函数替代硬裁剪。正负优势分别选用不同的 <i>τ</i>，决定概率比偏离 1 后梯度衰减的速度。仍然先在轨迹内平均，再在同题组内平均。</figcaption>
 </figure>
 <h3 id="algo-sapo-gate" data-anchor="algo-sapo-gate">从硬阈值到平滑函数<a class="heading-link" href="#algo-sapo-gate" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>设 <i>r</i> 是当前动作的新旧策略概率比，<i>σ</i> 是 Sigmoid 函数。SAPO 用下面这个函数代替裁剪目标中的概率比，并按优势正负分别选择温度参数 <i>τ</i>。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>f</mi><mi>&#x003C4;</mi></msub><mo stretchy="false">&#x00028;</mo><mi>r</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mfrac><mrow><mn>4</mn></mrow><mrow><mi>&#x003C4;</mi></mrow></mfrac><mi>&#x003C3;</mi><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>&#x003C4;</mi><mo stretchy="false">&#x00028;</mo><mi>r</mi><mo>&#x02212;</mo><mn>1</mn><mo stretchy="false">&#x00029;</mo><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>J</mi><mi>t</mi></msub><mo>&#x0003D;</mo><msub><mi>f</mi><mi>&#x003C4;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>r</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub></mrow></math></div>
+<div class="algo-math">f_\tau(r)=\frac{4}{\tau}\sigma\left(\tau(r-1)\right)</div>
+<div class="algo-math">J_t=f_\tau(r_t)\hat A_t</div>
 <p>和 CISPO 不同，<i>f</i> 本身参与反向传播。理解它的效果，要看导数。令 <i>u = σ(τ(r−1))</i>，则</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mfrac><mrow><mo>&#x02202;</mo><msub><mi>J</mi><mi>t</mi></msub></mrow><mrow><mo>&#x02202;</mo><mi>log</mi><msub><mi>p</mi><mrow><mi>&#x003B8;</mi><mo>&#x0002C;</mo><mi>t</mi></mrow></msub></mrow></mfrac><mo>&#x0003D;</mo><msub><mi>r</mi><mi>t</mi></msub><msub><mover><mi>A</mi><mo stretchy="false">&#x0005E;</mo></mover><mi>t</mi></msub><mi>&#x000B7;</mi><mn>4</mn><mi>u</mi><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mi>u</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">\frac{\partial J_t}{\partial\log p_{\theta,t}}=r_t\hat A_t\cdot4u(1-u)</div>
 <p>当新旧概率相同时，<i>u</i> 等于 0.5，最后的乘数恰好等于 1。这就是原式中系数 4/τ 的作用。随着比率远离 1，乘数连续减小。动作不会因为刚越过某个固定边界就突然失去全部信号。</p>
 <h3 id="algo-sapo-temp" data-anchor="algo-sapo-temp">两个温度各控制什么<a class="heading-link" href="#algo-sapo-temp" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>这里的 τ 乘在偏移量上，因此数值越大，有效区间越窄。若给负优势设置更大的 τ，偏移较大的负反馈就会更快衰减。特别是一个失败动作的概率已经大幅上升时，普通 PPO 仍会按大比率推动其下降，SAPO 则能减弱这类高幅度更新。</p>
@@ -1651,7 +1700,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">Agentic Generative Reward Model（Agentic GRM）让评审模型先检查结果，再产生用于强化学习的反馈。Kimi K3 在难以直接验证的通用任务上，将这种评审与同题候选之间的两两比较结合。</p>
 <figure class="objective" id="algo-grm-formula">
 <div class="objective-bar"><strong>比较结果转为组内奖励</strong><a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS2">Kimi K3 · §4.1.2 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>R</mi><mi>i</mi></msub><mo>&#x0003D;</mo><mrow><mstyle class="key-term"><mfrac><mrow><mn>1</mn></mrow><mrow><msub><mi>N</mi><mi>i</mi></msub></mrow></mfrac><msub><mo>&#x02211;</mo><mi>j</mi></msub><msub><mi>b</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub></mstyle></mrow><mo>&#x0002C;</mo><mspace width="1em" /><msub><mi>A</mi><mi>i</mi></msub><mo>&#x0003D;</mo><msub><mi>R</mi><mi>i</mi></msub><mo>&#x02212;</mo><mover><mi>R</mi><mo stretchy="true">&#x000AF;</mo></mover></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">R_i=\htmlClass{key-term}{\frac{1}{N_i}\sum_j b_{ij}}</div>
+<a class="eq-number" href="#algo-grm-formula" aria-label="公式 9 的链接">(9)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>中心化优势</dt><dd><div class="algo-math">A_i=R_i-\bar R</div></dd></div>
+</dl>
 <figcaption>评审先按证据比较候选，再把比较结果交给策略优化。这里用 <i>Nᵢ</i> 场比赛的平均得分和中心化优势举例。原文描述了锦标赛式两两比较，未限定必须采用这条汇总公式。</figcaption>
 </figure>
 <h3 id="algo-grm-evidence" data-anchor="algo-grm-evidence">从交付物提取证据<a class="heading-link" href="#algo-grm-evidence" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1671,7 +1726,10 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">Groupwise Reward Synthesis（GRS）为一道题生成可复用的评分标准。MiMo-V2.6 用它处理一部分通过率很高的代码任务。当全部补丁都通过单元测试时，二元奖励已经无法区分解法，组内仍可能存在可学习的质量差异。</p>
 <figure class="objective" id="algo-grs-formula">
 <div class="objective-bar"><strong>训练奖励</strong><a href="https://arxiv.org/html/2610.11959v1#S4.E2">MiMo-V2.6 · 式 2 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>R</mi><mi>i</mi></msub><mo>&#x0003D;</mo><msubsup><mi>R</mi><mi>i</mi><mrow><mi mathvariant="normal">t</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">t</mi></mrow></msubsup><mi>&#x000B7;</mi><mrow><mstyle class="key-term"><msubsup><mi>S</mi><mi>i</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">l</mi></mrow></msubsup><mi>&#x000B7;</mi><msubsup><mi>S</mi><mi>i</mi><mrow><mi mathvariant="normal">b</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">h</mi></mrow></msubsup></mstyle></mrow></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">R_i=R_i^{\rm test}\cdot \htmlClass{key-term}{S_i^{\rm sol}\cdot S_i^{\rm beh}}</div>
+<a class="eq-number" href="#algo-grs-formula" aria-label="公式 10 的链接">(10)</a>
+</div>
 <figcaption>先用测试结果决定是否得分，再乘实现质量分与行为分。合成奖励进入组内优势计算，因此即使同组全部通过，优势也可能不同。</figcaption>
 </figure>
 <h3 id="algo-grs-offline" data-anchor="algo-grs-offline">多条尝试如何帮助制定标准<a class="heading-link" href="#algo-grs-offline" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1690,8 +1748,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">Groupwise Advantage Redistribution（GAR）在采样完成后比较同题候选，并根据质量调整成功解的训练权重。MiMo-V2.6 将它主要用于同时存在成功与失败轨迹的代码任务。</p>
 <figure class="objective" id="algo-gar-formula">
 <div class="objective-bar"><strong>最终序列优势</strong><a href="https://arxiv.org/html/2610.11959v1#S4.E3">MiMo-V2.6 · 式 3 及后处理 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mover><mi>A</mi><mo stretchy="false">&#x0007E;</mo></mover><mi>i</mi></msub><mo>&#x0003D;</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007B;</mo><mtable><mtr><mtd columnalign="left"><mrow><mstyle class="key-term"><mo>min</mo><mo stretchy="false">&#x00028;</mo><mi>&#x003BB;</mi><mo>&#x0002C;</mo><msub><mi>&#x003BB;</mi><mrow><mo>max</mo></mrow></msub><mo stretchy="false">&#x00029;</mo><msub><mi>f</mi><mi>i</mi></msub><msub><mi>A</mi><mi>i</mi></msub></mstyle></mrow></mtd><mtd columnalign="left"><mi>i</mi><mo>&#x02208;</mo><mi>P</mi></mtd></mtr><mtr><mtd columnalign="left"><msub><mi>A</mi><mi>i</mi></msub></mtd><mtd columnalign="left"><mi>i</mi><mo>&#x02209;</mo><mi>P</mi></mtd></mtr></mtable></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msubsup><mi>A</mi><mi>i</mi><mrow><mi mathvariant="normal">n</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">w</mi></mrow></msubsup><mo>&#x0003D;</mo><msub><mover><mi>A</mi><mo stretchy="false">&#x0007E;</mo></mover><mi>i</mi></msub><mo>&#x02212;</mo><mfrac><mrow><mn>1</mn></mrow><mi>G</mi></mfrac><munder><mo>&#x02211;</mo><mi>j</mi></munder><msub><mover><mi>A</mi><mo stretchy="false">&#x0007E;</mo></mover><mi>j</mi></msub></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">A_i^{\rm new}=\htmlClass{key-term}{\tilde A_i}-\frac1G\sum_j\tilde A_j</div>
+<a class="eq-number" href="#algo-gar-formula" aria-label="公式 11 的链接">(11)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>组内重分配</dt><dd><div class="algo-math">\tilde A_i=\begin{cases}\htmlClass{key-term}{\min(\lambda,\lambda_{\max}) f_i A_i} &amp; i\in P\\ A_i &amp; i\notin P\end{cases}</div></dd></div>
+</dl>
 <figcaption>只在成功集合 <i>P</i> 内用质量系数 <i>fᵢ</i> 重分配正优势。公共系数 λ 截断后，对全组重新中心化。最终的 <i>Aᵢ</i><sup>new</sup> 替换策略目标中的原始优势，广播到这条轨迹的有效动作。</figcaption>
 </figure>
 <h3 id="algo-gar-rank" data-anchor="algo-gar-rank">先确认成功，再比较质量<a class="heading-link" href="#algo-gar-rank" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1699,8 +1762,8 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>设初始优势为中心化的二元分数 <i>Aᵢ = Rᵢ − R̄</i>，通过集合为 <i>P</i>。评审给每个通过解分配一个介于 0 和 1 之间的正系数 <i>fᵢ</i>。如果直接乘上系数，所有正优势的总量都会缩小，负优势的相对影响随之增加。</p>
 <h3 id="algo-gar-rescale" data-anchor="algo-gar-rescale">重新分配正优势总量<a class="heading-link" href="#algo-gar-rescale" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>GAR 用一个公共系数恢复原有的正优势总量。下式只对成功解生效，失败解暂时保持原值。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>&#x003BB;</mi><mo>&#x0003D;</mo><mfrac><mrow><msub><mo>&#x02211;</mo><mrow><mi>j</mi><mo>&#x02208;</mo><mi>P</mi></mrow></msub><msub><mi>A</mi><mi>j</mi></msub></mrow><mrow><msub><mo>&#x02211;</mo><mrow><mi>j</mi><mo>&#x02208;</mo><mi>P</mi></mrow></msub><msub><mi>f</mi><mi>j</mi></msub><msub><mi>A</mi><mi>j</mi></msub></mrow></mfrac></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msubsup><mi>A</mi><mi>i</mi><mi>&#x02032;</mi></msubsup><mo>&#x0003D;</mo><mi>&#x003BB;</mi><msub><mi>f</mi><mi>i</mi></msub><msub><mi>A</mi><mi>i</mi></msub><mo>&#x0002C;</mo><mspace width="1em" /><mi>i</mi><mo>&#x02208;</mo><mi>P</mi></mrow></math></div>
+<div class="algo-math">\lambda=\frac{\sum_{j\in P}A_j}{\sum_{j\in P}f_j A_j}</div>
+<div class="algo-math">A'_i=\lambda f_i A_i,\quad i\in P</div>
 <p>对 [1, 1, 0, 0]，中心化优势为 [+0.5, +0.5, −0.5, −0.5]。两个通过解的质量系数分别为 1 和 0.5 时，公共系数为 4/3。最终正优势变为 2/3 和 1/3，两者之和仍为 1。</p>
 <p>实现中可以给公共系数设置上限，防止过度放大，再对整个组重新中心化。此时负优势也可能改变，上述守恒关系只对未截断的中间结果严格成立。</p>
 <p class="algo-note">与 <a href="#algo-grs">GRS</a> 的关键差异在于运算顺序。全通过组的二元优势全为零，GAR 没有可分配的正优势。GRS 在计算优势之前改变奖励，仍可能让这样的组产生信号。</p>
@@ -1713,7 +1776,10 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">分段行为惩罚针对长轨迹里可以明确定位的错误。MiMo-V2.6 用它处理参数格式错误、无效工具名等可由规则检出的行为。它在轨迹优势已经确定后，再调整相应 token 的权重。</p>
 <figure class="objective" id="algo-segment-formula">
 <div class="objective-bar"><strong>最终 token 优势</strong><a href="https://arxiv.org/html/2610.11959v1#S4.E5">MiMo-V2.6 · 式 5 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mover><mi>A</mi><mo stretchy="false">&#x0007E;</mo></mover><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><msub><mi>A</mi><mi>i</mi></msub><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007B;</mo><mtable><mtr><mtd columnalign="left"><mi>&#x003B1;</mi><mrow><mstyle class="key-term"><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><msub><mi>h</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="false">&#x00029;</mo></mstyle></mrow></mtd><mtd columnalign="left"><msub><mi>A</mi><mi>i</mi></msub><mo>&#x0003E;</mo><mn>0</mn></mtd></mtr><mtr><mtd columnalign="left"><mi>&#x003B2;</mi><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><msub><mi>h</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002B;</mo><mrow><mstyle class="key-term"><mi>&#x003BA;</mi><msub><mi>h</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mstyle></mrow></mtd><mtd columnalign="left"><msub><mi>A</mi><mi>i</mi></msub><mo>&#x0003C;</mo><mn>0</mn></mtd></mtr><mtr><mtd columnalign="left"><mn>0</mn></mtd><mtd columnalign="left"><msub><mi>A</mi><mi>i</mi></msub><mo>&#x0003D;</mo><mn>0</mn></mtd></mtr></mtable></mrow></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\tilde A_{it}=A_i\begin{cases}\alpha\htmlClass{key-term}{(1-h_{it})} &amp; A_i&gt;0\\ \beta(1-h_{it})+\htmlClass{key-term}{\kappa h_{it}} &amp; A_i&lt;0\\0 &amp; A_i=0\end{cases}</div>
+<a class="eq-number" href="#algo-segment-formula" aria-label="公式 12 的链接">(12)</a>
+</div>
 <figcaption>用逐 token 优势替代整条轨迹共享的优势。标记为错误的动作（<i>hᵢₜ</i> = 1）失去正反馈，负反馈放大 κ 倍。其余位置用 α、β 调整，减少批次内正负反馈总量的变化。</figcaption>
 </figure>
 <h3 id="algo-segment-local" data-anchor="algo-segment-local">标记错误片段<a class="heading-link" href="#algo-segment-local" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1732,8 +1798,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">组相对长度惩罚使用同一道题的成功轨迹来估计合理的生成长度。MiMo-V2.6 采用这种方法控制长输出增长，同时为尚未解决的难题保留探索空间。</p>
 <figure class="objective" id="algo-length-formula">
 <div class="objective-bar"><strong>长度修正后的奖励</strong><a href="https://arxiv.org/html/2610.11959v1#S4.E4">MiMo-V2.6 · 式 4 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msubsup><mi>R</mi><mi>i</mi><mi>&#x02032;</mi></msubsup><mo>&#x0003D;</mo><msub><mi>R</mi><mi>i</mi></msub><mo>&#x02212;</mo><mrow><mstyle class="key-term"><mrow><mn mathvariant="bold">1</mn></mrow><mo stretchy="false">&#x0007B;</mo><mi>p</mi><mo>&#x0003E;</mo><mi>a</mi><mo>&#x0002C;</mo><mtext>&#x000A0;</mtext><mi>i</mi><mo>&#x02208;</mo><mi>P</mi><mo stretchy="false">&#x0007D;</mo><mi>X</mi><msubsup><mi>z</mi><mi>i</mi><mi>&#x003B3;</mi></msubsup></mstyle></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>z</mi><mi>i</mi></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><msub><mi>L</mi><mi>i</mi></msub><mo>&#x0002F;</mo><msup><mi>L</mi><mo>&#x0002A;</mo></msup><mo>&#x02212;</mo><mn>1</mn><mo>&#x02212;</mo><mi>&#x003B4;</mi></mrow><mrow><mi>s</mi><mo>&#x02212;</mo><mi>&#x003B4;</mi></mrow></mfrac><mo>&#x0002C;</mo><mn>0</mn><mo>&#x0002C;</mo><mn>1</mn><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">R'_i=R_i-\htmlClass{key-term}{\mathbf 1\{p&gt;a,\ i\in P\}Xz_i^\gamma}</div>
+<a class="eq-number" href="#algo-length-formula" aria-label="公式 13 的链接">(13)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>相对超长程度</dt><dd><div class="algo-math">z_i=\mathrm{clip}\left(\frac{L_i/L^*-1-\delta}{s-\delta},0,1\right)</div></dd></div>
+</dl>
 <figcaption>仅当组通过率 <i>p</i> 超过门槛 <i>a</i>，才对成功集合 <i>P</i> 中的超长轨迹扣分。参考长度 <i>L*</i> 从同题成功轨迹中计算，最大扣分为 <i>X</i>。用修正后的奖励计算组内优势。</figcaption>
 </figure>
 <h3 id="algo-length-quantile" data-anchor="algo-length-quantile">先判断这道题能否稳定解出<a class="heading-link" href="#algo-length-quantile" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1751,8 +1822,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">推理预算控制让同一个问题在不同资源约束下产生不同的解题策略。Kimi K3 先训练宽预算专家，再收紧每道题的可用预算，得到更重视效率的专家。</p>
 <figure class="objective" id="algo-effort-formula">
 <div class="objective-bar"><strong>预算约束下的任务奖励</strong><a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS2">Kimi K3 · §4.1.2 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msup><mi>R</mi><mi>&#x02032;</mi></msup><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo>&#x0002C;</mo><mi>y</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007B;</mo><mtable><mtr><mtd columnalign="left"><mi>R</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo>&#x0002C;</mo><mi>y</mi><mo stretchy="false">&#x00029;</mo></mtd><mtd columnalign="left"><mi>T</mi><mo stretchy="false">&#x00028;</mo><mi>y</mi><mo stretchy="false">&#x00029;</mo><mo>&#x02264;</mo><mi>B</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo></mtd></mtr><mtr><mtd columnalign="left"><mrow><mstyle class="key-term"><mo>&#x02212;</mo><mn>1</mn></mstyle></mrow></mtd><mtd columnalign="left"><mi>T</mi><mo stretchy="false">&#x00028;</mo><mi>y</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003E;</mo><mi>B</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo></mtd></mtr></mtable></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>B</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mrow><mstyle class="key-term"><mi>&#x003C4;</mi><msub><mi>b</mi><mn>0</mn></msub><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo></mstyle></mrow></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">R'(x,y)=\begin{cases}R(x,y)&amp;T(y)\le B(x)\\ \htmlClass{key-term}{-1} &amp; T(y)&gt;B(x)\end{cases}</div>
+<a class="eq-number" href="#algo-effort-formula" aria-label="公式 14 的链接">(14)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>任务预算</dt><dd><div class="algo-math">B(x)=\htmlClass{key-term}{\tau b_0(x)}</div></dd></div>
+</dl>
 <figcaption>对每道题单独估计基准开销 <i>b₀(x)</i>。用量 <i>T(y)</i> 超过预算时，直接覆盖任务奖励。减小 τ 就能用同一批任务训练更节省输出的策略。</figcaption>
 </figure>
 <h3 id="algo-effort-baseline" data-anchor="algo-effort-baseline">为每道题估计基准<a class="heading-link" href="#algo-effort-baseline" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1770,8 +1846,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">联合成本惩罚同时衡量推理 token 数和交互轮数。MiniMax-M4 使用这种方法训练多档推理强度。只压缩单轮思考时，模型仍可能增加工具调用次数，靠反复试错完成任务。</p>
 <figure class="objective" id="algo-turns-formula">
 <div class="objective-bar"><strong>效率约束下的任务奖励</strong><a href="https://arxiv.org/html/2612.11484v1#S6.E28">MiniMax-M4 · 式 28–31 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msup><mi>R</mi><mi>&#x02032;</mi></msup><mo>&#x0003D;</mo><mi>R</mi><mo>&#x02212;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>C</mi><mrow><mo>max</mo></mrow></msub><mo>&#x0002C;</mo><mi>k</mi><mo stretchy="false">&#x00028;</mo><mi>b</mi><mo stretchy="false">&#x00029;</mo><mi>d</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>d</mi><mo>&#x0003D;</mo><mfrac><mrow><mo stretchy="false">[</mo><mi>&#x02113;</mi><mo>&#x02212;</mo><msub><mi>q</mi><mi>&#x02113;</mi></msub><msub><mo stretchy="false">]</mo><mo>&#x0002B;</mo></msub></mrow><mrow><msub><mi>L</mi><mn>0</mn></msub></mrow></mfrac><mo>&#x0002B;</mo><mrow><mstyle class="key-term"><mi>&#x003B3;</mi><mfrac><mrow><mo stretchy="false">[</mo><mi>n</mi><mo>&#x02212;</mo><msub><mi>q</mi><mi>n</mi></msub><msub><mo stretchy="false">]</mo><mo>&#x0002B;</mo></msub></mrow><mrow><msub><mi>N</mi><mn>0</mn></msub></mrow></mfrac></mstyle></mrow></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">R'=R-\min(C_{\max},k(b)\htmlClass{key-term}{d})</div>
+<a class="eq-number" href="#algo-turns-formula" aria-label="公式 15 的链接">(15)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>超额开销</dt><dd><div class="algo-math">d=\frac{[\ell-q_\ell]_+}{L_0}+\htmlClass{key-term}{\gamma\frac{[n-q_n]_+}{N_0}}</div></dd></div>
+</dl>
 <figcaption>在推理长度成本之外加入交互轮数成本。两项都只惩罚超过同题同档位基准的部分。先从任务奖励中扣除总成本，再在子组内计算优势，供 CISPO 更新。</figcaption>
 </figure>
 <h3 id="algo-turns-subgroup" data-anchor="algo-turns-subgroup">只比较同题同预算的尝试<a class="heading-link" href="#algo-turns-subgroup" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1789,7 +1870,10 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">监督微调（SFT）用已经记录好的示范训练模型。IQuest-Q1 在 RL 之前用它建立初始策略，K2-Horizon 旗舰则在专家合并后用它补充交互行为。两种安排使用的基本目标相同。</p>
 <figure class="objective" id="algo-sft-formula">
 <div class="objective-bar"><strong>监督微调损失</strong><a href="https://arxiv.org/html/2610.30949v1#S4.SS3">IQuest-Q1 · §4.3 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>L</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mo>&#x02212;</mo><mfrac><mrow><msub><mo>&#x02211;</mo><mrow><mi>i</mi><mo>&#x0002C;</mo><mi>t</mi></mrow></msub><mrow><mstyle class="key-term"><msub><mi>m</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mstyle></mrow><mi>log</mi><msub><mi>&#x003C0;</mi><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x02223;</mo><msub><mi>h</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo stretchy="false">&#x00029;</mo></mrow><mrow><msub><mo>&#x02211;</mo><mrow><mi>i</mi><mo>&#x0002C;</mo><mi>t</mi></mrow></msub><msub><mi>m</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mrow></mfrac></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\mathcal L_{\mathrm{SFT}}(\theta)=-\frac{\sum_{i,t}\htmlClass{key-term}{m_{it}}\log\pi_\theta(y_{it}\mid h_{it})}{\sum_{i,t}m_{it}}</div>
+<a class="eq-number" href="#algo-sft-formula" aria-label="公式 16 的链接">(16)</a>
+</div>
 <figcaption>最小化示范动作的平均负对数似然。掩码 <i>mᵢₜ</i> 只在需要监督的 token 上取 1。工具返回进入历史，既不贡献损失，也不计入分母。</figcaption>
 </figure>
 <h3 id="algo-sft-mask" data-anchor="algo-sft-mask">历史与监督目标<a class="heading-link" href="#algo-sft-mask" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1806,18 +1890,23 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">FTPO 将偏好监督定位到给定前缀后的一个预测位置。K2-Horizon 的 3.7B 和 7B 模型从自身重复输出中挖掘偏好对，用这个方法减少长生成中的循环。这里的 Final 指截取样本的最后一个预测位置，可以位于原始长轨迹中间。</p>
 <figure class="objective" id="algo-ftpo-formula">
 <div class="objective-bar"><strong>偏好优化总损失</strong><a href="https://arxiv.org/html/2510.15061v1#S5.SS2">Antislop · §5.2 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>L</mi><mo>&#x0003D;</mo><msub><mi>L</mi><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msub><mo>&#x0002B;</mo><mrow><mstyle class="key-term"><msub><mi>&#x003BB;</mi><mi>T</mi></msub><msub><mi>L</mi><mi>T</mi></msub><mo>&#x0002B;</mo><msub><mi>&#x003BB;</mi><mi>N</mi></msub><msub><mi>L</mi><mi>N</mi></msub></mstyle></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>L</mi><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msub><mo>&#x0003D;</mo><mfrac><mrow><msub><mo>&#x02211;</mo><mrow><mi>c</mi><mo>&#x02208;</mo><mi>C</mi></mrow></msub><msub><mi>w</mi><mi>c</mi></msub><msub><mi>&#x02113;</mi><mi>c</mi></msub></mrow><mrow><msub><mo>&#x02211;</mo><mrow><mi>c</mi><mo>&#x02208;</mo><mi>C</mi></mrow></msub><msub><mi>w</mi><mi>c</mi></msub></mrow></mfrac></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>L</mi><mi>T</mi></msub><mo>&#x0003D;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mo stretchy="false">&#x0007C;</mo><mi>T</mi><mo stretchy="false">&#x0007C;</mo></mrow></mfrac><munder><mo>&#x02211;</mo><mrow><mi>j</mi><mo>&#x02208;</mo><mi>T</mi></mrow></munder><mo stretchy="false">[</mo><mo stretchy="false">&#x0007C;</mo><msub><mi>d</mi><mi>j</mi></msub><mo stretchy="false">&#x0007C;</mo><mo>&#x02212;</mo><msub><mi>&#x003C4;</mi><mi>T</mi></msub><msubsup><mo stretchy="false">]</mo><mo>&#x0002B;</mo><mn>2</mn></msubsup></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>L</mi><mi>N</mi></msub><mo>&#x0003D;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mo stretchy="false">&#x0007C;</mo><mi>N</mi><mo stretchy="false">&#x0007C;</mo></mrow></mfrac><munder><mo>&#x02211;</mo><mrow><mi>j</mi><mo>&#x02208;</mo><mi>N</mi></mrow></munder><msubsup><mi>d</mi><mi>j</mi><mn>2</mn></msubsup></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\mathcal L_{\mathrm{FTPO}}=L_{\rm pref}+\htmlClass{key-term}{\lambda_T L_T+\lambda_N L_N}</div>
+<a class="eq-number" href="#algo-ftpo-formula" aria-label="公式 17 的链接">(17)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>偏好损失</dt><dd><div class="algo-math">L_{\rm pref}=\frac{\sum_{c\in C}w_c\ell_c}{\sum_{c\in C}w_c}</div></dd></div>
+<div><dt>目标词正则</dt><dd><div class="algo-math">L_T=\frac{1}{|T|}\sum_{j\in T}[|d_j|-\tau_T]_+^2</div></dd></div>
+<div><dt>其余词正则</dt><dd><div class="algo-math">L_N=\frac1{|N|}\sum_{j\in N}d_j^2</div></dd></div>
+</dl>
 <figcaption>最小化末位偏好损失与两项正则之和。<i>dⱼ</i> 是当前与参考模型的 logit 差。目标词集合 <i>T</i> 有免罚区间，其余词集合 <i>N</i> 直接惩罚平方偏移。若所有候选权重都为零，偏好项取零。</figcaption>
 </figure>
 <h3 id="algo-ftpo-margin" data-anchor="algo-ftpo-margin">对比同一位置的候选 token<a class="heading-link" href="#algo-ftpo-margin" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>固定发生问题之前的前缀，将不希望继续生成的 token 记为 <i>r</i>，把合适的替代项放入集合 <i>C</i>。模型在这个位置给出一组 logits。对每个候选 <i>c</i>，比较它与被拒绝项的分数差。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>&#x00394;</mi><mi>c</mi></msub><mo>&#x0003D;</mo><msub><mi>z</mi><mi>c</mi></msub><mo>&#x02212;</mo><msub><mi>z</mi><mi>r</mi></msub></mrow></math></div>
+<div class="algo-math">\Delta_c=z_c-z_r</div>
 <p>设目标间隔为正数 <i>m</i>。偏好项对间隔不足的候选施加更大压力，原算法将下面的单项损失按权重做加权平均。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>&#x02113;</mi><mi>c</mi></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">f</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">s</mi></mrow><mo stretchy="false">&#x00028;</mo><mo stretchy="false">&#x00028;</mo><mi>m</mi><mo>&#x02212;</mo><msub><mi>&#x00394;</mi><mi>c</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002F;</mo><mi>&#x003C4;</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>w</mi><mi>c</mi></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><mo stretchy="false">&#x00028;</mo><mi>m</mi><mo>&#x02212;</mo><msub><mi>&#x00394;</mi><mi>c</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002F;</mo><mi>m</mi><mo>&#x0002C;</mo><mn>0</mn><mo>&#x0002C;</mo><mn>1</mn><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">\ell_c=\mathrm{softplus}((m-\Delta_c)/\tau)</div>
+<div class="algo-math">w_c=\mathrm{clip}((m-\Delta_c)/m,0,1)</div>
 <p>其中 τ 控制偏好损失对间隔的敏感度。候选已经领先至少 <i>m</i> 时，权重降到零。所有候选都满足间隔时，这个位置就不再需要偏好推动。</p>
 <h3 id="algo-ftpo-anchor" data-anchor="algo-ftpo-anchor">保留其他词的相对关系<a class="heading-link" href="#algo-ftpo-anchor" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>如果只要求扩大分数差，模型也可能大幅改动其他词的分布。FTPO 还对照冻结参考模型的 logits，对目标词与其余词分别施加偏移约束。目标词在容许范围内有调整空间，其他词则尽量接近原来的分数。这样一次更新可以同时鼓励多种合理的后续选择，又把干预集中在已定位的问题上。</p>
@@ -1830,19 +1919,24 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">在线策略蒸馏（OPD）先由学生生成轨迹，再让教师评价学生实际做出的选择。Kimi K3、IQuest-Q1 与 MiniMax-M4 都使用了基于采样 token 的蒸馏信号。</p>
 <figure class="objective" id="algo-opd-formula">
 <div class="objective-bar"><strong>在线蒸馏损失</strong><a href="https://arxiv.org/html/2610.30949v1#S4.E4">IQuest-Q1 · 式 4、5 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>L</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mo>&#x02212;</mo><mfrac><mrow><mn>1</mn></mrow><mi>B</mi></mfrac><munder><mo>&#x02211;</mo><mi>i</mi></munder><mfrac><mrow><msub><mi>m</mi><mi>i</mi></msub></mrow><mrow><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac><munder><mo>&#x02211;</mo><mi>t</mi></munder><mrow><mstyle class="key-term"><msubsup><mi>A</mi><mrow><mi>i</mi><mi>t</mi></mrow><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">t</mi></mrow></msubsup></mstyle></mrow><mi>log</mi><msub><mi>p</mi><mrow><mi>&#x003B8;</mi><mo>&#x0002C;</mo><mi>i</mi><mi>t</mi></mrow></msub></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msubsup><mi>A</mi><mrow><mi>i</mi><mi>t</mi></mrow><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">t</mi></mrow></msubsup><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">g</mi></mrow><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>log</mi><mfrac><mrow><msub><mi>q</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mrow><mrow><msub><mi>&#x003BC;</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mrow></mfrac><mo>&#x0002C;</mo><mo>&#x02212;</mo><mi>c</mi><mo>&#x0002C;</mo><mi>c</mi><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\mathcal L_{\mathrm{OPD}}(\theta)=-\frac1B\sum_{i=1}^B\frac{m_i}{T_i}\allowbreak \sum_{t=1}^{T_i} \htmlClass{key-term}{A_{it}^{\rm dist}}\log p_{\theta,it}</div>
+<a class="eq-number" href="#algo-opd-formula" aria-label="公式 18 的链接">(18)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>蒸馏优势</dt><dd><div class="algo-math">A_{it}^{\rm dist}=\mathrm{sg}\left[\mathrm{clip}\left(\log\frac{q_{it}}{\mu_{it}},-c,c\right)\right]</div></dd></div>
+</dl>
 <figcaption>教师 <i>q</i> 与采样学生 <i>μ</i> 对同一动作的对数概率差提供逐 token 监督。这里把原式写成单教师版本。<i>B</i> 是批量，<i>mᵢ</i> 决定是否保留轨迹，每条轨迹按有效长度 <i>Tᵢ</i> 归一化。</figcaption>
 </figure>
 <h3 id="algo-opd-gap" data-anchor="algo-opd-gap">从采样概率得到局部反馈<a class="heading-link" href="#algo-opd-gap" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>设 <i>μ</i> 为采样时的学生策略，<i>q</i> 为冻结教师。固定学生已经到达的历史和所选动作，计算教师与学生对同一 token 的对数概率差。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>&#x00394;</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mi>log</mi><mi>q</mi><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mi>t</mi></msub><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><mi>log</mi><mi>&#x003BC;</mi><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mi>t</mi></msub><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">\Delta_t=\log q(y_t\mid h_t)-\log\mu(y_t\mid h_t)</div>
 <p>教师给该动作的概率若为 0.4，学生给 0.2，差值为 log 2。若交换两者，差值变为 −log 2。它描述教师相对学生更偏好哪些动作，并不能证明这一步一定正确。</p>
 <h3 id="algo-opd-kl" data-anchor="algo-opd-kl">它与反向 KL 的关系<a class="heading-link" href="#algo-opd-kl" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>固定历史并对学生动作取期望，对数概率差的期望等于负的反向 KL。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi mathvariant="double-struck">E</mi><mrow><mi>y</mi><mi>&#x0007E;</mi><mi>&#x003BC;</mi></mrow></msub><mo stretchy="false">[</mo><mi>log</mi><mi>q</mi><mo stretchy="false">&#x00028;</mo><mi>y</mi><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><mi>log</mi><mi>&#x003BC;</mi><mo stretchy="false">&#x00028;</mo><mi>y</mi><mo stretchy="false">&#x00029;</mo><mo stretchy="false">]</mo><mo>&#x0003D;</mo><mo>&#x02212;</mo><msub><mi>D</mi><mrow><mi mathvariant="normal">K</mi><mi mathvariant="normal">L</mi></mrow></msub><mo stretchy="false">&#x00028;</mo><mi>&#x003BC;</mi><mi>&#x02016;</mi><mi>q</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">\mathbb E_{y\sim\mu}[\log q(y)-\log\mu(y)]=-D_{\rm KL}(\mu\Vert q)</div>
 <p>这里的期望只针对同一段历史下的下一个动作，尚未比较两条完整轨迹的状态分布。训练时可先把差值截断并停止梯度，再乘以当前学生的 logprob，构造需要最大化的代理目标。截断降低极端差值的影响，也会改变原本的梯度估计。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>J</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">&#x00028;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>&#x00394;</mi><mi>t</mi></msub><mo>&#x0002C;</mo><mo>&#x02212;</mo><mi>c</mi><mo>&#x0002C;</mo><mi>c</mi><mo stretchy="false">&#x00029;</mo><mo stretchy="false">&#x00029;</mo><mi>log</mi><msub><mi>&#x003C0;</mi><mi>&#x003B8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mi>t</mi></msub><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="algo-math">J_t=\mathrm{sg}(\mathrm{clip}(\Delta_t,-c,c))\log\pi_\theta(y_t\mid h_t)</div>
 <p>这里只需要每个已采样动作的教师 logprob，训练端无需接收整份词表分布。教师仍需在同一套 token 和历史上正确打分。跨轮工具观测保留为条件，只有学生生成的动作接收反馈。</p>
 <p class="refs"><a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS3">Kimi K3 §4.1.3 式 15</a> · <a href="https://arxiv.org/html/2610.30949v1#S4.SS5">IQuest-Q1 §4.5 式 4–5</a></p>
 </section>
@@ -1853,14 +1947,19 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">多教师在线蒸馏（MOPD）把 <a href="#algo-opd">OPD</a> 中的固定教师替换成一组各有所长的专家。Kimi K3 按领域和推理档位路由，IQuest-Q1 与 MiniMax-M4 也按任务选择相应专家。</p>
 <figure class="objective" id="algo-mopd-formula">
 <div class="objective-bar"><strong>多教师蒸馏目标</strong><a href="https://arxiv.org/html/2612.11484v1#S6.E32">MiniMax-M4 · 式 32–34 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>𝔼</mi><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mfrac><mrow><msub><mo>&#x02211;</mo><mrow><mi>i</mi><mo>&#x0002C;</mo><mi>t</mi></mrow></msub><msub><mi>w</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mrow><mstyle class="key-term"><msubsup><mi>A</mi><mrow><mi>i</mi><mi>t</mi></mrow><mrow><mo stretchy="false">&#x00028;</mo><msub><mi>d</mi><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></msubsup></mstyle></mrow><mi>log</mi><msub><mi>p</mi><mrow><mi>&#x003B8;</mi><mo>&#x0002C;</mo><mi>i</mi><mi>t</mi></mrow></msub></mrow><mrow><msub><mo>&#x02211;</mo><mi>i</mi></msub><msub><mi>T</mi><mi>i</mi></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">]</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msubsup><mi>A</mi><mrow><mi>i</mi><mi>t</mi></mrow><mrow><mo stretchy="false">&#x00028;</mo><msub><mi>d</mi><mi>i</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></msubsup><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>log</mi><mfrac><mrow><mrow><mstyle class="key-term"><msub><mi>q</mi><mrow><msub><mi>d</mi><mi>i</mi></msub><mo>&#x0002C;</mo><mi>i</mi><mi>t</mi></mrow></msub></mstyle></mrow></mrow><mrow><msub><mi>&#x003BC;</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub></mrow></mfrac><mo>&#x0002C;</mo><mo>&#x02212;</mo><msub><mi>c</mi><mo>&#x02212;</mo></msub><mo>&#x0002C;</mo><msub><mi>c</mi><mo>&#x0002B;</mo></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>w</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">[</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>p</mi><mrow><mi>&#x003B8;</mi><mo>&#x0002C;</mo><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0002F;</mo><msub><mi>&#x003BC;</mi><mrow><mi>i</mi><mi>t</mi></mrow></msub><mo>&#x0002C;</mo><mi>c</mi><mo stretchy="false">&#x00029;</mo><mo stretchy="false">]</mo></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">\mathcal J_{\mathrm{MOPD}}(\theta)=\mathbb E\allowbreak \left[\frac{\sum_{i,t} w_{it}\htmlClass{key-term}{A_{it}^{(d_i)}}\log p_{\theta,it}}{\sum_i T_i}\right]</div>
+<a class="eq-number" href="#algo-mopd-formula" aria-label="公式 19 的链接">(19)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>蒸馏优势</dt><dd><div class="algo-math">A_{it}^{(d_i)}=\mathrm{clip}\left(\log\frac{\htmlClass{key-term}{q_{d_i,it}}}{\mu_{it}},-c_-,c_+\right)</div></dd></div>
+<div><dt>IS 权重</dt><dd><div class="algo-math">w_{it}=\mathrm{sg}[\min(p_{\theta,it}/\mu_{it},c)]</div></dd></div>
+</dl>
 <figcaption>这里采用 CISPO 版本。按领域 <i>dᵢ</i> 选择冻结教师，以截断的师生对数概率差替代任务优势。它在采样后固定，只有当前学生的 logprob 参与求导。按轨迹归一化的版本见 <a href="#algo-opd">OPD</a>。</figcaption>
 </figure>
 <h3 id="algo-mopd-route" data-anchor="algo-mopd-route">教师选择先于打分<a class="heading-link" href="#algo-mopd-route" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>先从训练分布采样一道题及其预算档位。学生在指定条件下与环境交互，保存每一步的历史、动作和采样概率。路由函数根据任务领域 <i>d</i> 与档位 <i>b</i> 选择教师 <i>q</i>，后者沿着学生的轨迹打分。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>A</mi><mi>t</mi></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">p</mi></mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>log</mi><mfrac><mrow><msub><mi>q</mi><mrow><mi>d</mi><mo>&#x0002C;</mo><mi>b</mi></mrow></msub><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mi>t</mi></msub><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow><mrow><mi>&#x003BC;</mi><mo stretchy="false">&#x00028;</mo><msub><mi>y</mi><mi>t</mi></msub><mo>&#x02223;</mo><msub><mi>h</mi><mi>t</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></mfrac><mo>&#x0002C;</mo><mo>&#x02212;</mo><mi>c</mi><mo>&#x0002C;</mo><mi>c</mi><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
+<div class="algo-math">A_t=\mathrm{clip}\left(\log\frac{q_{d,b}(y_t\mid h_t)}{\mu(y_t\mid h_t)},-c,c\right)</div>
 <p>在这种单教师路由的实现中，一个动作接收一个专家的反馈。教师不用各自生成一遍答案，学生也不必平均多个可能互相矛盾的分布。若学生在某个状态犯错，后续反馈仍然基于它实际到达的错误状态。</p>
 <h3 id="algo-mopd-weighting" data-anchor="algo-mopd-weighting">题目比例与更新权重<a class="heading-link" href="#algo-mopd-weighting" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>即使两个领域采样题数相同，环境失败率、教师打分失败率、过滤率和生成长度也会改变进入训练的有效 token 数。按 token 平均时，长轨迹领域可能占据更大的份额。按轨迹平均则会缩小这部分长度差异。</p>
@@ -1874,8 +1973,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">MOPD² 在多教师蒸馏中引入多前缀采样。MiMo-V2.6 将它与完整学生 rollout 配合，让学生直接练习长任务后半段的决策，尤其适用于难以从头复现的状态。</p>
 <figure class="objective" id="algo-mopd2-formula">
 <div class="objective-bar"><strong>前缀条件下的蒸馏目标</strong><a href="https://arxiv.org/html/2610.11959v1#S5.SS6">MiMo-V2.6 · §5.6 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mrow><mstyle class="key-term"><msub><mi>𝔼</mi><mrow><mi>h</mi><mi>&#x0007E;</mi><mi>D</mi><mo>&#x0002C;</mo><mtext>&#x000A0;</mtext><mi>y</mi><mi>&#x0007E;</mi><mi>&#x003BC;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x000B7;</mi><mo>&#x02223;</mo><mi>h</mi><mo stretchy="false">&#x00029;</mo></mrow></msub></mstyle></mrow><mo stretchy="false">[</mo><msub><mi>J</mi><mrow><mi mathvariant="normal">O</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">D</mi></mrow></msub><mo stretchy="false">&#x00028;</mo><mi>h</mi><mo>&#x0002C;</mo><mi>y</mi><mo stretchy="false">&#x00029;</mo><mo stretchy="false">]</mo></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>D</mi><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">M</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">x</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>D</mi><mrow><mi mathvariant="normal">t</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">h</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">r</mi></mrow></msub><mo>&#x0002C;</mo><msub><mi>D</mi><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">F</mi><mi mathvariant="normal">T</mi></mrow></msub><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">J(\theta)=\htmlClass{key-term}{\mathbb E_{h\sim D,\ y\sim\mu(\cdot\mid h)}}\allowbreak [J_{\rm OPD}(h,y)]</div>
+<a class="eq-number" href="#algo-mopd2-formula" aria-label="公式 20 的链接">(20)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>前缀分布</dt><dd><div class="algo-math">D=\mathrm{Mix}(D_{\rm teacher},D_{\rm SFT})</div></dd></div>
+</dl>
 <figcaption>这里用期望形式概括前缀分支。先从教师轨迹或示范中抽取完整历史 <i>h</i>，再由学生生成一轮 <i>y</i>。<i>J</i><sub>OPD</sub> 只计算这一轮的蒸馏目标。完整学生轨迹仍可参与训练，原文未指定统一的混合权重。</figcaption>
 </figure>
 <h3 id="algo-mopd2-prefix" data-anchor="algo-mopd2-prefix">从一条轨迹取出多个起点<a class="heading-link" href="#algo-mopd2-prefix" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1893,8 +1997,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">分阶段延长轨迹控制的是学生每次从起点向后连续执行多远。MiniMax-M4 将它用于长程 MOPD，先训练早期决策，再把采样与教师评分的范围扩展到更晚的位置。</p>
 <figure class="objective" id="algo-horizon-formula">
 <div class="objective-bar"><strong>分阶段蒸馏目标</strong><a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS4">MiniMax-M4 · §6.3.4 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>J</mi><mi>s</mi></msub><mo stretchy="false">&#x00028;</mo><mi>&#x003B8;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><msub><mi>J</mi><mrow><mi mathvariant="normal">M</mi><mi mathvariant="normal">O</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">D</mi></mrow></msub><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mo stretchy="false">&#x0007B;</mo><msub><mi>y</mi><mrow><mi>i</mi><mo>&#x0002C;</mo><mn>1</mn><mi>:</mi><mrow><mstyle class="key-term"><msubsup><mi>T</mi><mi>i</mi><mrow><mo stretchy="false">&#x00028;</mo><mi>s</mi><mo stretchy="false">&#x00029;</mo></mrow></msubsup></mstyle></mrow></mrow></msub><msub><mo stretchy="false">&#x0007D;</mo><mi>i</mi></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msubsup><mi>T</mi><mi>i</mi><mrow><mo stretchy="false">&#x00028;</mo><mi>s</mi><mo stretchy="false">&#x00029;</mo></mrow></msubsup><mo>&#x0003D;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><msub><mi>T</mi><mi>i</mi></msub><mo>&#x0002C;</mo><msub><mi>H</mi><mi>s</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002C;</mo><mspace width="1em" /><msub><mi>H</mi><mrow><mi>s</mi><mo>&#x0002B;</mo><mn>1</mn></mrow></msub><mo>&#x02265;</mo><msub><mi>H</mi><mi>s</mi></msub></mrow></math></div>
+<div class="main-equation">
+<div class="algo-math">J_s(\theta)=J_{\rm MOPD}\left(\{y_{i,1\mathbin{:}\htmlClass{key-term}{T_i^{(s)}}}\}_i\right)</div>
+<a class="eq-number" href="#algo-horizon-formula" aria-label="公式 21 的链接">(21)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>有效长度</dt><dd><div class="algo-math">T_i^{(s)}=\min(T_i,H_s),\quad H_{s+1}\ge H_s</div></dd></div>
+</dl>
 <figcaption>沿用 <a href="#algo-mopd">MOPD 目标</a>，只改变参与采样和评分的前段长度。这里以阶段上限 <i>Hₛ</i> 表示训练日程。分子和归一化分母都只统计当前阶段实际保留的动作。</figcaption>
 </figure>
 <h3 id="algo-horizon-truncated" data-anchor="algo-horizon-truncated">为什么可以提前结束<a class="heading-link" href="#algo-horizon-truncated" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1912,13 +2021,18 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">残差合并把模型在一次训练中发生的参数变化当作能力迁移的载体。IQuest-Q1 将它穿插在多个训练阶段，K2-Horizon 的小模型也使用了任务向量相加的方法。</p>
 <figure class="objective" id="algo-residual-formula">
 <div class="objective-bar"><strong>参数合并规则</strong><a href="https://arxiv.org/html/2610.30949v1#S4.SS6">IQuest-Q1 · §4.6 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>&#x00394;</mi><mo>&#x0003D;</mo><munder><mo>&#x02211;</mo><mi>i</mi></munder><msub><mi>a</mi><mi>i</mi></msub><mrow><mstyle class="key-term"><mo stretchy="false">&#x00028;</mo><msub><mi>W</mi><mi>i</mi></msub><mo>&#x02212;</mo><msub><mi>W</mi><mn>0</mn></msub><mo stretchy="false">&#x00029;</mo></mstyle></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>W</mi><mo>&#x0002A;</mo></msub><mo>&#x0003D;</mo><msub><mi>W</mi><mn>0</mn></msub><mo>&#x0002B;</mo><mrow><mstyle class="key-term"><mfrac><mrow><mi>&#x003B7;</mi></mrow><mrow><mo fence="false" stretchy="false">&#x02016;</mo><mi>&#x00394;</mi><msub><mo fence="false" stretchy="false">&#x02016;</mo><mn>2</mn></msub></mrow></mfrac></mstyle></mrow><mi>&#x00394;</mi></mrow></math></div>
-<figcaption>固定参考权重 <i>W₀</i>，组合各分支相对它的增量。第二行示意把非零合成增量校准到目标范数 η 的写法。直接相加时省略缩放。参数合并不需要额外定义策略损失。</figcaption>
+<div class="main-equation">
+<div class="algo-math">W_*=W_0+\htmlClass{key-term}{\frac{\eta}{\|\Delta\|_2}}\Delta</div>
+<a class="eq-number" href="#algo-residual-formula" aria-label="公式 22 的链接">(22)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>合成增量</dt><dd><div class="algo-math">\Delta=\sum_i a_i\htmlClass{key-term}{(W_i-W_0)}</div></dd></div>
+</dl>
+<figcaption>固定参考权重 <i>W₀</i>，组合各分支相对它的增量。当合成增量非零时，上式将它的范数调整到 η。直接相加时省略缩放。参数合并不需要额外定义策略损失。</figcaption>
 </figure>
 <h3 id="algo-residual-delta" data-anchor="algo-residual-delta">从权重中分离训练增量<a class="heading-link" href="#algo-residual-delta" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>选定参考 checkpoint <i>W₀</i>，将第 <i>i</i> 个分支的权重减去参考值，得到任务向量。最简单的合并方式是对增量加权求和，再加回参考权重。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>&#x00394;</mi><mi>i</mi></msub><mo>&#x0003D;</mo><msub><mi>W</mi><mi>i</mi></msub><mo>&#x02212;</mo><msub><mi>W</mi><mn>0</mn></msub><mo>&#x0002C;</mo><mspace width="1em" /><msub><mi>W</mi><mo>&#x0002A;</mo></msub><mo>&#x0003D;</mo><msub><mi>W</mi><mn>0</mn></msub><mo>&#x0002B;</mo><munder><mo>&#x02211;</mo><mi>i</mi></munder><msub><mi>a</mi><mi>i</mi></msub><msub><mi>&#x00394;</mi><mi>i</mi></msub></mrow></math></div>
+<div class="algo-math">\Delta_i=W_i-W_0,\quad W_*=W_0+\sum_i a_i\Delta_i</div>
 <p>如果两个专家都从相同基座出发，同时学到方向相近的更新，直接相加可能把共同变化放大。如果两个方向相反，它们又可能互相抵消。合并时既要选择各分支的相对权重，也要控制最终增量的整体尺度。</p>
 <h3 id="algo-residual-norm" data-anchor="algo-residual-norm">范数校准能解决什么<a class="heading-link" href="#algo-residual-norm" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>一种做法是先合成更新向量，再把它的全局 L₂ 范数缩放到预定量级。它能调节整体步幅，但无法恢复已经在相加时被抵消的方向。若合成向量接近零，按固定范数强行放大还可能把噪声放大。</p>
@@ -1932,19 +2046,23 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead">ISO-RAM 将两种参数合并规则用于模型的不同部分。K2-Horizon 在 Attention 和共享专家矩阵上使用 ISO-merger，在路由专家、Router 及归一化参数上使用 RAM。选择依据是这些权重在不同训练分支中被更新的方式。</p>
 <figure class="objective" id="algo-iso-ram-formula">
 <div class="objective-bar"><strong>分块参数合并规则</strong><a href="https://arxiv.org/html/2611.21003v1#S6.SS4">K2-Horizon · 式 16、17 ↗</a></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>W</mi><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">S</mi><mi mathvariant="normal">O</mi></mrow></msub><mo>&#x0003D;</mo><msub><mi>U</mi><mo>&#x0002A;</mo></msub><mrow><mstyle class="key-term"><msub><mi>&#x003A3;</mi><mn>0</mn></msub></mstyle></mrow><msubsup><mi>V</mi><mo>&#x0002A;</mo><mo>&#x022A4;</mo></msubsup></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>U</mi><mo>&#x0002A;</mo></msub><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">r</mi></mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><msub><mi>U</mi><mn>0</mn></msub><mo>&#x0002B;</mo><msub><mo>&#x02211;</mo><mi>i</mi></msub><msub><mi>c</mi><mi>i</mi></msub><mi>&#x00394;</mi><msub><mi>U</mi><mi>i</mi></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow></math></div>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>W</mi><mrow><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">A</mi><mi mathvariant="normal">M</mi></mrow><mo>&#x0002C;</mo><mi>j</mi></mrow></msub><mo>&#x0003D;</mo><msub><mi>W</mi><mrow><mn>0</mn><mo>&#x0002C;</mo><mi>j</mi></mrow></msub><mo>&#x0002B;</mo><mrow><mstyle class="key-term"><mfrac><mrow><msub><mo>&#x02211;</mo><mrow><mi>i</mi><mo>&#x02208;</mo><msub><mi>S</mi><mi>j</mi></msub></mrow></msub><msub><mi>&#x00394;</mi><mrow><mi>i</mi><mo>&#x0002C;</mo><mi>j</mi></mrow></msub></mrow><mrow><mo stretchy="false">&#x0007C;</mo><msub><mi>S</mi><mi>j</mi></msub><mo stretchy="false">&#x0007C;</mo></mrow></mfrac></mstyle></mrow></mrow></math></div>
-<figcaption>ISO 固定基座奇异值，左右奇异向量分别按第二行的方式重建。RAM 只平均位置 <i>j</i> 上实际发生的更新，集合为空时保留基座值。两条规则分别用于不同参数块。</figcaption>
+<div class="main-equation">
+<div class="algo-math">\begin{gathered}W_{\rm ISO}=U_*\htmlClass{key-term}{\Sigma_0}V_*^\top\\[.5em]W_{{\rm RAM},j}=W_{0,j}+\htmlClass{key-term}{\frac{\sum_{i\in S_j}\Delta_{i,j}}{|S_j|}}\end{gathered}</div>
+<a class="eq-number" href="#algo-iso-ram-formula" aria-label="公式 23 的链接">(23)</a>
+</div>
+<dl class="eq-definitions">
+<div><dt>方向重建</dt><dd><div class="algo-math">U_*=\mathrm{polar}\left(U_0+\sum_i c_i\Delta U_i\right)</div></dd></div>
+</dl>
+<figcaption>ISO 固定基座奇异值，左右奇异向量分别通过极分解重建。RAM 只平均位置 <i>j</i> 上实际发生的更新，集合为空时保留基座值。两条规则分别用于不同参数块。</figcaption>
 </figure>
 <h3 id="algo-iso-ram-iso" data-anchor="algo-iso-ram-iso">ISO-merger 保留基座的奇异值<a class="heading-link" href="#algo-iso-ram-iso" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>对一个权重矩阵做奇异值分解。基座矩阵写作 <i>W₀ = U₀ Σ₀ V₀ᵀ</i>。各专家可以改变奇异值，也可以改变左右奇异向量的方向。ISO-merger 固定基座的奇异值，主要合并方向上的变化。</p>
 <p>具体地，先对齐奇异向量的符号，将方向改动投影到基座的切空间并保留主要模式。再根据不同专家更新之间的内积计算组合系数，减轻相同方向被重复叠加的问题。组合后通过极分解恢复正交性，最终重构矩阵。</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>W</mi><mo>&#x0002A;</mo></msub><mo>&#x0003D;</mo><msub><mi>U</mi><mo>&#x0002A;</mo></msub><msub><mi>&#x003A3;</mi><mn>0</mn></msub><msubsup><mi>V</mi><mo>&#x0002A;</mo><mo>&#x022A4;</mo></msubsup></mrow></math></div>
+<div class="algo-math">W_*=U_*\Sigma_0 V_*^\top</div>
 <p>这种处理适合多个分支都会密集更新的矩阵。代价是专家对奇异值本身的改变不会被直接保留。</p>
 <h3 id="algo-iso-ram-ram" data-anchor="algo-iso-ram-ram">RAM 只平均发生过的更新<a class="heading-link" href="#algo-iso-ram-ram" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>对稀疏更新，可以按参数位置处理。记第 <i>i</i> 个专家相对基座的改动为 <i>Δᵢ</i>。对每个位置 <i>j</i>，只选取改动绝对值超过阈值的专家，组成集合 <i>Sⱼ</i>。当集合非空时，</p>
-<div class="algo-math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>W</mi><mrow><mo>&#x0002A;</mo><mo>&#x0002C;</mo><mi>j</mi></mrow></msub><mo>&#x0003D;</mo><msub><mi>W</mi><mrow><mn>0</mn><mo>&#x0002C;</mo><mi>j</mi></mrow></msub><mo>&#x0002B;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><mo stretchy="false">&#x0007C;</mo><msub><mi>S</mi><mi>j</mi></msub><mo stretchy="false">&#x0007C;</mo></mrow></mfrac><munder><mo>&#x02211;</mo><mrow><mi>i</mi><mo>&#x02208;</mo><msub><mi>S</mi><mi>j</mi></msub></mrow></munder><msub><mi>&#x00394;</mi><mrow><mi>i</mi><mo>&#x0002C;</mo><mi>j</mi></mrow></msub></mrow></math></div>
+<div class="algo-math">W_{*,j}=W_{0,j}+\frac{1}{|S_j|}\sum_{i\in S_j}\Delta_{i,j}</div>
 <p>若集合为空就保留原值。五个专家中如果只有一个修改了这个位置，普通平均会把改动缩小到五分之一，RAM 完整保留这次改动。若五个都修改了它，结果就退化为普通平均。阈值决定哪些微小变化应当视为噪声。</p>
 <p class="refs"><a href="https://arxiv.org/html/2611.21003v1#S6.SS4">K2-Horizon §6.4 式 16–17</a></p>
 </section>
@@ -2913,6 +3031,7 @@ python3 -B pipeline.py generate \
   <p class="search-status" role="status" id="search-status">搜索标题、正文、案例和代码。</p>
   <ul class="search-results" aria-label="搜索结果" id="search-results"></ul>
 </dialog>
-<script src="./script.js?v=7"></script>
+<script src="./assets/katex/katex.min.js"></script>
+<script src="./script.js?v=8"></script>
 </body>
 </html>

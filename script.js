@@ -120,6 +120,38 @@
     if (!frame) frame = requestAnimationFrame(updateToc);
   }
 
+  // TeX line breaks separate the main terms. Narrow columns use the additional
+  // breakpoints marked with \allowbreak, without changing the equation.
+  function renderEquations(page) {
+    if (!window.katex || !page.classList.contains("algorithm") || page.dataset.typeset) return;
+    const options = {
+      displayMode: true,
+      throwOnError: false,
+      strict: "ignore",
+      trust: context => context.command === "\\htmlClass" && context.class === "key-term"
+    };
+    for (const box of page.querySelectorAll(".algo-math")) {
+      const tex = box.textContent.trim();
+      const parts = tex.split("\\allowbreak");
+      function display(source, indent) {
+        if (source.includes("\\begin") || !source.includes("\\\\")) return source;
+        const rows = source.split("\\\\");
+        return "\\begin{aligned}&" + rows.join("\\\\&" + indent) + "\\end{aligned}";
+      }
+      katex.render(display(parts.join(""), "\\qquad\\qquad\\quad "), box, options);
+      if (parts.length > 1) {
+        const compact = document.createElement("div");
+        compact.className = "algo-math compact";
+        katex.render(display(parts.join("\\\\"), "\\quad "), compact, options);
+        box.classList.add("wide");
+        box.after(compact);
+      }
+    }
+    page.dataset.typeset = "true";
+  }
+
+  window.addEventListener("beforeprint", () => pages.forEach(renderEquations));
+
   function route(focus = false) {
     const id = fragment();
     const target = id ? document.getElementById(id) : null;
@@ -129,6 +161,7 @@
       const index = pages.indexOf(page);
       currentPage = page;
       pages.forEach(section => { section.hidden = section !== page; });
+      renderEquations(page);
       homeTop.hidden = page.id !== "sources";
       chapterLinks.forEach(link => {
         if (link.hash === "#" + page.id) {
@@ -201,7 +234,7 @@
       const pageTitle = titleByPage.get(page.id);
       let record = {id: page.id, label: pageTitle, pageTitle, text: ""};
       records.push(record);
-      for (const node of page.querySelectorAll("h3[data-anchor], h4[data-anchor], p, pre, li, dd, td, th, summary, figcaption")) {
+      for (const node of page.querySelectorAll("h3[data-anchor], h4[data-anchor], p, pre, li, dd:not(.eq-definitions dd), .eq-definitions dt, td, th, summary, figcaption")) {
         if (node.matches("h3,h4")) {
           record = {id: node.dataset.anchor, label: headingText(node), pageTitle, text: ""};
           records.push(record);
