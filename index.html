@@ -6,7 +6,7 @@
 <title>Agentic RL 学习笔记</title>
 <meta name="description" content="长程 Agent RL 的训练方法、Agentic Coding 与 General Agent 评测集、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="./styles.css?v=6">
+<link rel="stylesheet" href="./styles.css?v=7">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -40,10 +40,10 @@
 <a class="chapter-link" href="#benchmarks">Agent Benchmarks</a>
 </div>
 <div class="nav-group"><h2>Concepts</h2>
-<a class="chapter-link" href="#harness">Harness 与多轮交互</a>
+<a class="chapter-link" href="#harness">Agent Harness 与多轮交互</a>
 <a class="chapter-link" href="#uni">Harness RL</a>
 <a class="chapter-link" href="#async">同步与异步 RL</a>
-<a class="chapter-link" href="#partial">Partial rollout 与跨版本续采</a>
+<a class="chapter-link" href="#partial">Partial Rollout 与跨版本续采</a>
 <a class="chapter-link" href="#policy">策略校正与损失聚合</a>
 </div>
 <div class="nav-group"><h2>Agentic post training 实践</h2>
@@ -578,80 +578,208 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 </section>
 
 <section class="chapter concept" id="harness">
-<h2 data-anchor="harness">Harness 与多轮交互<a class="heading-link" href="#harness" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">给模型一道题, 「按地区汇总 <code>sales.csv</code> 里的销售额, 写入 <code>totals.csv</code>」. 模型第一轮只生成了一条读取请求. 谁去读这个文件? 如果文件有几万行, 下一轮该把哪些行交给模型?</p>
-<p>本文把组织多轮交互的程序称为 <strong>agent harness</strong>. 每一轮, 它把指令、可用工具和会话历史整理成模型输入, 处理模型返回的动作, 根据权限调用工具, 再决定是继续请求模型还是结束. 评测文献里的 evaluation harness 则侧重组织试验和计分. 同一道题里可以同时出现这两种角色.</p>
+<h2 data-anchor="harness">Agent Harness 与多轮交互<a class="heading-link" href="#harness" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead">模型生成一次工具调用后，推理服务就可以返回。对代码修复任务来说，这通常只完成了第一步。模型先读失败日志，找到出错的函数，改动几行代码，再根据下一轮测试的结果决定保留还是撤销修改。把这些请求组织成一次连续执行的程序，通常称为 <strong>agent harness</strong>。</p>
 
-<h3 id="harness-opencode" data-anchor="harness-opencode">OpenCode 如何执行一次工具调用?<a class="heading-link" href="#harness-opencode" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>假设 <a href="https://opencode.ai/docs/tools/">OpenCode</a> 可以读取文件、运行命令, 沙箱里装有 Python. 输入恰好只有三笔销售记录, 华东两笔分别为 12 元和 8 元, 华南一笔为 7 元. 图 C1 从第一轮读文件开始, 每行左侧是模型提出的动作, 右侧是 OpenCode 处理后交给下一轮模型的观测.</p>
-<figure class="concept-fig turns">
-  <div class="turn"><b>01</b><div><strong>查看文件头</strong><code>read sales.csv</code></div><span aria-hidden="true">→</span><div><strong>返回列名和样例行</strong>地区, 金额 · 华东 12, 华东 8, 华南 7</div></div>
-  <div class="turn"><b>02</b><div><strong>用 Python 汇总全表</strong>分组求和, 写入 totals.csv</div><span aria-hidden="true">→</span><div><strong>命令执行完成</strong>退出码为 0, 尚未核对文件内容</div></div>
-  <div class="turn"><b>03</b><div><strong>回读交付文件</strong><code>read totals.csv</code></div><span aria-hidden="true">→</span><div><strong>返回实际汇总值</strong>华东 20, 华南 7</div></div>
-  <figcaption>图 C1 · 一次尝试中的三次工具调用. 箭头表示由请求得到观测, 下一行以此前的观测为条件. 工具参数已简写, 第三次回读后模型可以汇报结果并结束.</figcaption>
+<p>在长程任务里，模型只能根据当前输入选择动作。它能看到哪些文件、一个动作能改动多大范围、执行失败后还能否重试，都取决于 harness 与环境的约定。同一个模型搭配不同的 harness，既可能走出不同的解题路径，也可能因缺少某个必要的操作而无法完成任务。</p>
+
+<h3 id="harness-opencode" data-anchor="harness-opencode"><span class="sec-index">01</span> OpenCode 的执行循环<a class="heading-link" href="#harness-opencode" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>考虑一个代码修复任务。某服务根据事件流计算订单净收入，金额以分为单位。消息系统有时会重复投递，同一 <code>event_id</code> 的内容保证相同，只能计入一次。一次下单和后续退款可以有同一个 <code>order_id</code>，但它们是不同事件，必须分别计入。公开用例按顺序投递一笔 1200 分的收款、这笔收款的副本和一笔 200 分的退款。已有函数直接累加金额，测试报告 <code>expected 1000, got 2200</code>。</p>
+
+<p>直接累加会得到 2200，按订单去重会得到 1200。两种错误分别多计了一笔收款和漏计了一笔退款。按事件去重则保留收款和退款，得到 1200 − 200 = 1000。模型要发现这个差别，需要取得输入记录、理解字段语义，并能观察修改后的程序行为。</p>
+<figure class="concept-fig">
+  <div class="fig-title"><b>一次工具调用中的控制与反馈</b><span>单轮展开</span></div>
+  <div class="flow-stack">
+    <div class="gen"><b>语言模型</b><span>根据本轮上下文生成回复或工具调用</span></div>
+    <small>↓ 请求执行测试　　　 ↑ 下一轮输入</small>
+    <div><b>OpenCode</b><span>组织消息、解析动作、检查权限、管理会话与预算</span></div>
+    <small>↓ 启动测试进程　　　 ↑ 退出码与失败日志</small>
+    <div class="opt"><b>沙箱环境</b><span>保存仓库和补丁，在当前文件状态下执行测试</span></div>
+  </div>
+  <figcaption>图 C1　沿左侧向下读执行路径，沿右侧向上读观测路径。模型生成的是动作描述，执行发生在环境中。对话继续时，上一轮观测成为下一次生成的条件。</figcaption>
 </figure>
-<p>若换成几万行的表, 只看返回的样例行就无法算出总额. 第二轮让 Python 读取完整文件, 即使模型只看过文件头, 也能汇总全表. 反过来, 如果 <a href="https://opencode.ai/docs/permissions/">权限</a>禁止执行该命令, 同样的模型输出就不会写出文件.</p>
-<p><strong>Harness 会改变模型可选的动作及下一轮可见的证据.</strong> 固定模型权重, 换一套工具、权限或输出截断规则, 任务成功率就可能变化. 因此比较两个模型的工具能力时, 还需要固定 harness 及其版本、工具配置和预算.</p>
 
-<h3 id="harness-sandbox" data-anchor="harness-sandbox">沙箱里的文件与模型看到的历史<a class="heading-link" href="#harness-sandbox" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在第二轮与第三轮之间, 假设对话已经很长, OpenCode 做了一次<a href="https://opencode.ai/docs/compaction/">上下文压缩</a>. 新请求可以同时包含早期工作的摘要和近期消息原文. 模型可能知道「已写出汇总表」, 却看不到最初的列名. 再读一次文件就能补回这些信息.</p>
-<p><strong>沙箱保存执行结果, harness 决定哪些结果进入上下文.</strong> 压缩历史不会撤销写文件的动作. 反过来, 把完整的聊天记录交给一个全新沙箱, 也不会让输出文件随之出现. 在模拟业务环境中, 这种独立变化的状态也可能是数据库记录或工单.</p>
+<p>以 <a href="https://opencode.ai/docs/tools/">OpenCode</a> 为例，模型在一次请求中看到项目指令、用户任务、可用工具的名称和参数结构，以及此前的交互记录。它可以生成一个读取文件的请求。OpenCode 解析请求、检查权限、调用读取工具，再把结果和对应的调用 ID 放入下一轮消息。下一轮模型才能据此生成补丁。若生成的是普通结束回复，且没有待执行的动作，执行循环就可以终止。</p>
 
-<h3 id="harness-task" data-anchor="harness-task">Harbor 的 task 规定了什么?<a class="heading-link" href="#harness-task" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p><a href="https://docs.harborframework.com/tasks/overview">Harbor 任务包</a>把题面、初始环境和验收规则放在一起. 例如, <code>instruction.md</code> 约定按地区求和及交付路径, <code>task.toml</code> 描述资源和超时, <code>environment/</code> 下的 Dockerfile 把输入文件复制进工作区.</p>
-<p>这道题的验收器 (verifier) 可以读取实际交付的 CSV, 同时核对地区集合和每个地区的金额. 若只检查总额是否为 27 元, 即使模型把华南的 7 元也计入华东, 仍会得满分. <strong>验收器的检查范围决定了一个通过分数能证明什么.</strong></p>
+<p>下图把一次可能的求解过程按因果顺序展开。为便于跟踪，假设每轮只有一个工具调用，测试命令返回退出码和精简后的失败信息。真实的工具调用还可能并行执行，或因权限、超时和参数错误而失败。</p>
+<figure class="concept-fig">
+  <div class="trace">
+    <div class="trace-head"><b>模型动作</b><b>环境变化与下一轮观测</b></div>
+    <div><span><em>01</em>读实现与测试</span><span>发现函数直接累加，测试同时含重复收款与退款</span></div>
+    <div><span><em>02</em>按订单去重</span><span>代码已改写，工具报告编辑成功</span></div>
+    <div><span><em>03</em>运行目标测试</span><span><strong class="warn">1200 ≠ 1000</strong>　少计了一笔 −200 的退款</span></div>
+    <div><span><em>04</em>改用事件 ID</span><span>支付和退款可分别入账，同一事件重投只计一次</span></div>
+    <div><span><em>05</em>重新运行测试</span><span><strong class="good">1000 = 1000</strong>　公开用例通过，模型提交修改</span></div>
+  </div>
+  <figcaption>图 C2　OpenCode 中一次修复的简化轨迹。沿左列读动作，沿右列读下一轮决策的依据。测试框架实际返回数值差异，退款漏算是根据输入推断出的原因。</figcaption>
+</figure>
 
-<h3 id="harness-trial-lifecycle" data-anchor="harness-trial-lifecycle">从 task 到 trial<a class="heading-link" href="#harness-trial-lifecycle" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在 <a href="https://docs.harborframework.com/core-concepts">Harbor 的术语</a>中, 一道任务称为 task, 某个 agent 对它的一次尝试称为 trial. Harbor 准备环境、启动指定 agent, 等待执行结束, 再运行验收器并收集结果. 例如, 单步任务中的 <code>tests/test.sh</code> 可以把检查结果写入 <code>/logs/verifier/reward.txt</code>.</p>
-<p>图 C1 的三次工具调用都属于同一次 trial. 若想得到同题的四次独立尝试, 就要从相同的干净初态分别运行四次. 否则第二次尝试可能直接读到第一次交付的文件, 得到的分数也就不能反映它独立完成任务的能力.</p>
+<p>第三轮是这条轨迹的转折点。编辑工具的成功只表明补丁能应用到当前文件，无法说明业务语义正确。训练信号如果只奖励第一次编辑成功，第二轮就已经达成目标。只有允许继续运行测试并把差异送回模型，才有机会观察模型能否利用反馈修正自己的决策。</p>
+
+<h3 id="harness-state" data-anchor="harness-state"><span class="sec-index">02</span> 环境状态、会话历史与策略输入<a class="heading-link" href="#harness-state" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>把第 t 轮工具执行前的环境记作 sₜ，包括文件、进程和数据等实际状态。hₜ 是 harness 持有的会话状态，包括消息、待完成的工具请求、权限和剩余预算。调用模型之前，harness 从中构造本轮输入 xₜ。一次串行交互可以写成下面四步。</p>
+<div class="math-lines" aria-label="多轮交互的状态转移">
+  <div><span>组织输入</span><i>xₜ = C<sub>H</sub>(hₜ)</i></div>
+  <div><span>模型生成</span><i>yₜ ∼ π<sub>θ</sub>( · | xₜ )</i></div>
+  <div><span>解析与执行</span><i>aₜ = D<sub>H</sub>(yₜ, hₜ)　　(sₜ₊₁, oₜ₊₁) ∼ P( · | sₜ, aₜ )</i></div>
+  <div><span>更新历史</span><i>hₜ₊₁ = U<sub>H</sub>(hₜ, yₜ, oₜ₊₁)</i></div>
+</div>
+<p>H 表示给定的 harness。C 选择并编码上下文，D 把输出转换成许可范围内的动作，P 描述环境怎样变化以及返回什么观测，U 把结果写进会话。这里把一次完整回复记作 yₜ，内部可以有很多 token。解析失败或权限拒绝可以视为一次不改变文件的动作，返回的错误信息仍会改变下一轮输入。</p>
+
+<p>若第三轮只保留退出码，模型知道修复失败，却不知道差额是 200 还是 1200。若返回完整日志但将其截断在关键断言之前，效果可能相同。两种情况里，文件和测试结果都没变，<strong>变化发生在从环境观测到模型输入的映射上</strong>。仅凭最终成功率，无法区分模型没有利用证据，还是证据根本没送到模型。</p>
+
+<h3 id="harness-sandbox" data-anchor="harness-sandbox"><span class="sec-index">03</span> 动作空间与上下文管理<a class="heading-link" href="#harness-sandbox" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><a href="https://opencode.ai/docs/tools/">工具定义</a>决定模型能够表达哪些动作，<a href="https://opencode.ai/docs/permissions/">权限规则</a>决定其中哪些能执行。在只读检查阶段，开放文件搜索和读取就足以定位求和函数。进入修复阶段，模型还需要编辑和运行测试的能力。若命令需要人工批准，交互式使用时一次确认即可继续，无人值守的任务则可能一直等到超时。此时记录终止原因比把所有失败归成错误补丁更有解释力。</p>
+
+<p>动作粒度也会影响学习。一次执行整段脚本，可以把读取、编辑和验证合并成一个动作，节约模型调用；代价是脚本执行到一半出错时，下一轮要先判断前几步有没有生效。细粒度工具能在每次操作后提供反馈，却让中间观测不断占用上下文。相同的「最多十轮」在两套工具下对应的工作量并不相等。</p>
+
+<p>长会话还会遇到另一种信息损失。OpenCode 的 <a href="https://opencode.ai/docs/compaction/">compaction</a> 可以用摘要概括已有会话，同时保留近期消息原文。假设摘要只写了「做过一次去重，测试未过」，而精确的失败数值已经不在保留区，模型仍可重新运行测试找回证据。代码文件会保留先前修改，摘要却未必完整记录这次修改。<strong>环境中的事实、harness 保存的记录和模型本轮可见的内容可以各不相同。</strong></p>
+
+<h3 id="harness-task" data-anchor="harness-task"><span class="sec-index">04</span> Harbor 的任务边界与独立验收<a class="heading-link" href="#harness-task" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>在这道题里，OpenCode 负责求解，Harbor 可以负责准备题目、启动执行和收集验收结果。一个 <a href="https://docs.harborframework.com/tasks/overview">Harbor task</a> 将指令、初始环境和验收逻辑固定下来。以订单任务为例，题面声明重复投递的语义，初始镜像包含有缺陷的函数和公开回归测试。独立验收器在尝试结束后读取最终补丁，在受控环境中检查目标行为与原有功能。参考解用于验证题目可解，求解时不应出现在模型能读取的工作区里。</p>
+
+<div class="scroll"><table><thead><tr><th scope="col">验收场景</th><th scope="col">预期行为</th><th scope="col">能识别的错误</th></tr></thead><tbody>
+<tr><td>两次投递之间插入退款</td><td>同一收款只计一次</td><td>只合并相邻重复记录</td></tr>
+<tr><td>金额相同的两笔独立收款</td><td>保留两笔收入</td><td>按金额去重</td></tr>
+<tr><td>重复投递同一退款</td><td>只扣除一次</td><td>只对正数去重</td></tr>
+</tbody></table></div>
+<p>对这类任务，原始仓库应至少有一项关键测试失败，参考补丁应当通过，错误补丁应当以预期原因失败。否则即使验收器每次都返回确定的 0 或 1，奖励也可能无法区分目标行为。</p>
+
+<h3 id="harness-trial-lifecycle" data-anchor="harness-trial-lifecycle"><span class="sec-index">05</span> 一次尝试与一次评测<a class="heading-link" href="#harness-trial-lifecycle" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>同一个 agent 对一道 task 的一次执行称为 <a href="https://docs.harborframework.com/core-concepts">trial</a>。每次 trial 从独立初态开始，可以包含许多模型请求和工具调用。图 C2 对应一次尝试，第三轮失败和第五轮成功都是这一次尝试中的观测。最终分数来自任务结束后的独立验收。</p>
+
+<p>若同一模型在两套 harness 上得分不同，先固定题目、初始镜像、验收器和采样预算，再比较实际的工具权限、错误返回、截断规则与终止原因。可以把失败拆成未生成有效动作、执行被拒绝、修改后未验证、验证失败但未修正、公开通过但隐藏验收失败。这样的划分能把一次得分变化定位到交互循环中的具体环节，也为后面选择哪些动作参与训练提供依据。</p>
 </section>
 
 <section class="chapter concept" id="uni">
 <h2 data-anchor="uni">Harness RL<a class="heading-link" href="#uni" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">验收汇总表, 打开文件就能检查金额. 用这次尝试训练模型, 还要知道模型在哪一轮看到了哪些证据, 以及哪些 token 是它自己生成的. 工具返回的「华东 20」和模型自己写的「华东 20」, 对应的训练位置不同.</p>
-<p>在 <strong>Harness RL</strong> 中, 待训练的模型在给定的 harness 中反复尝试任务. 训练器根据这些尝试的结果更新模型参数, 再把新权重交给推理端, 让模型继续采样. Harness 决定模型如何与环境交互, PPO、GRPO 等算法决定怎样利用反馈更新参数.</p>
+<p class="lead">长程 Agent 的交互轨迹由模型、harness 和环境共同产生。训练时若把交互简化成从题面直接生成最终补丁，模型就失去了根据测试反馈修正错误的机会。Harness RL 将实际的多轮执行程序放进采样环节，让待训练策略在与部署时相近的工具接口、历史管理和停止规则下探索。</p>
 
-<h3 id="uni-gateway" data-anchor="uni-gateway">Uni-Agent 如何接入 OpenCode?<a class="heading-link" href="#uni-gateway" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以 <a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#session-lifecycle">Uni-Agent 的托管推理路径</a>为例. 这里把从任务开始到结束的一次交互采样称为一次 rollout. Agent Framework 为它创建 Gateway session, Runner 把该会话专用的模型地址交给 OpenCode. OpenCode 仍按 API 协议发送消息和工具定义.</p>
-<p>Gateway 按模型的 chat template 编码输入, 交给 verl 管理的推理引擎生成 token, 再把回复或工具调用返回给 OpenCode. OpenCode 在沙箱里执行命令. 只有发到这个会话地址的模型请求, 才能被对应的 Gateway session 记录.</p>
-<p>这里有两条独立的信息来源. <strong>模型请求和回复由 Gateway 记录, 环境验收结果由任务侧提供.</strong> 第二轮命令返回 0, Gateway 无法据此判断汇总表是否漏行. Runner 可以把验收分数放进 <code>TaskResult</code>, 交给 Framework 与本次采样记录关联.</p>
+<p>设任务 q 来自分布 D，给定 harness H 和环境 E，模型策略 π<sub>θ</sub> 通过交互产生轨迹 τ。验收器根据最终状态或交互记录返回奖励 R。固定 H 和 E 时，优化目标可写为</p>
+<div class="equation">J(θ | H, E) = 𝔼<sub>q ∼ D</sub> 𝔼<sub>τ ∼ p<sub>θ</sub>(· | q, H, E)</sub> [ R(q, τ) ]</div>
+<p>前一章的测试日志说明了把 H 写进目标的意义。模型只有先运行测试、收到足够详细的错误信息，才有机会学习依据错误修正补丁。换掉工具集或者改变日志裁剪规则，模型访问到的历史分布也会随之变化。即使初始化权重和奖励函数相同，训练数据也可能完全不同。</p>
 
-<h3 id="uni-tito" data-anchor="uni-tito">TITO 与动作掩码<a class="heading-link" href="#uni-tito" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>模型输出的工具参数经过解析再转回文本, 空格和字段顺序都可能改变. 若在任务结束后重新编码整段对话, 第几个 token 对应哪个动作都可能变化. 此时直接套用原先记录的 logprob (对数概率), 就可能把一个 token 的概率配给另一个 token.</p>
-<p><a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#token-level-trajectories">Token-in / Token-out</a> (TITO) 在 Gateway 与推理引擎之间直接传递 token ID. 当历史可以延续时, Gateway 复用已采得的 ID, 只把新增观测等内容编码后接上. 若后端启用了采样 logprob, 还可以把概率与生成位置逐一对齐.</p>
-<figure class="concept-fig token-fig">
-  <div class="token-grid">
-    <b>来源</b><span class="gen">读文件</span><span>工具返回与模板</span><span class="gen">写文件</span>
-    <b>token ID</b><span class="gen">201 202</span><span>301 302 303</span><span class="gen">211 212</span>
-    <b>mask</b><span class="gen">1 1</span><span>0 0 0</span><span class="gen">1 1</span>
+<h3 id="uni-factor" data-anchor="uni-factor"><span class="sec-index">01</span> 交互轨迹的概率分解与策略梯度<a class="heading-link" href="#uni-factor" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>把一次交互分成多轮。第 t 轮，策略在输入 xₜ 下生成 yₜ，harness 和环境据此产生下一轮状态。将后者合并记为转移核 K，在任务和初始状态固定的条件下，整条轨迹的概率可以分解为</p>
+<div class="equation">p<sub>θ</sub>(τ | q) = ∏<sub>t</sub> [ π<sub>θ</sub>(y<sub>t</sub> | x<sub>t</sub>) · K(s<sub>t+1</sub>, h<sub>t+1</sub> | s<sub>t</sub>, h<sub>t</sub>, y<sub>t</sub>) ]</div>
+<p>这里假设工具执行、权限判断和环境转移在给定动作后不再显式依赖 θ。对轨迹概率取对数再求导，转移项的直接导数为零，剩下各轮模型生成的对数概率梯度之和。进一步将 yₜ 展开为 token，就得到训练器需要保留的动作位置。</p>
+<div class="equation">∇<sub>θ</sub> log p<sub>θ</sub>(τ | q) = ∑<sub>t</sub> ∑<sub>j</sub> ∇<sub>θ</sub> log π<sub>θ</sub>(y<sub>t,j</sub> | x<sub>t</sub>, y<sub>t,&lt;j</sub>)</div>
+<p>其中 j 是一轮内的 token 位置。若奖励在给定轨迹后不显式依赖模型参数，且轨迹由当前策略采样，就可以用对数导数恒等式将期望奖励的梯度写成</p>
+<div class="equation">∇<sub>θ</sub> J = 𝔼 [ R(q, τ) · ∇<sub>θ</sub> log p<sub>θ</sub>(τ | q) ]</div>
+<p>这给出了动作掩码的依据。工具输出出现在后续策略调用的条件 xₜ 中，影响之后每个动作的概率，但它本身不贡献一个由策略生成的对数概率项。如果摘要或子任务也由同一个待训练策略生成，是否把这些调用纳入目标就需要显式决定。只训练主任务分支时，其他调用被当作外部过程处理。若其中有受 θ 影响的生成步骤，这种选择就省略了完整轨迹梯度中的对应项。</p>
+
+<h3 id="uni-gateway" data-anchor="uni-gateway"><span class="sec-index">02</span> 从一个生成函数到一组模型请求<a class="heading-link" href="#uni-gateway" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>在单轮生成中，数据集给出 prompt，推理引擎返回 response，训练端天然知道输入和输出的分界。换成 OpenCode，后续调用取决于已有的执行结果、当前上下文和剩余预算。外部 harness 可以在一次尝试中发出数量不定的请求，还可能启动多个分支。</p>
+
+<p>一种做法是把 agent 的整个循环写进训练框架。这样，每次调用的输入和输出都在采样器里，记录轨迹很方便。代价是外部工具更新了权限逻辑、消息格式或压缩策略以后，训练代码也得跟着改。</p>
+<p>另一种做法是让现成的 harness 继续运行，把原本发往模型服务的请求交给一个可以记录采样过程的代理。下面以 <a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#session-lifecycle">Uni-Agent 的托管路径</a>为例。</p>
+
+<figure class="concept-fig">
+  <div class="fig-title"><b>一次 rollout 的数据流</b><span>Uni-Agent × OpenCode × verl</span></div>
+  <div class="flow-stack">
+    <div><b>OpenCode</b><span>在沙箱中读仓库、执行测试，决定下一轮请求</span></div>
+    <small>↓ 消息、工具定义　　　 ↑ 回复、工具调用</small>
+    <div class="gen"><b>Gateway session</b><span>匹配历史，编码新增输入，保存生成记录</span></div>
+    <small>↓ 输入 token ID　　　 ↑ 生成 ID、采样 logprob</small>
+    <div><b>Rollout engine</b><span>用已发布的策略权重执行 prefill 和 decode</span></div>
   </div>
-  <figcaption>图 C2 · 两轮请求的 response_ids 和 response_mask 对齐示例. ID 为教学假设, 初始 prompt 单独存放. 紫色两侧由模型生成, 中间三位为轮间追加的上下文.</figcaption>
+  <div class="flow-end"><b>任务结束</b><span>Gateway 的候选轨迹 ＋ Runner 的验收结果</span><span>↓ Agent Framework 选择轨迹、处理奖励</span><strong>TransferQueue　→　verl trainer</strong></div>
+  <figcaption>图 C3　上半部分在每次模型调用时重复，下半部分在会话结束后执行。采样 logprob 需后端支持并开启记录。模型请求不会把独立验收器的内部状态自动带给 Gateway。</figcaption>
 </figure>
-<p><strong>第 3–5 位不直接计算动作损失, 却是第 6 位的生成条件.</strong> 删掉这三位, 模型就在没有读到列名的条件下学习写文件. 把掩码全设成 1, 又会让工具返回值也成为学习目标. 即使位置完全对齐, 采样分布与训练侧概率仍可能有<a href="#async-logprobs">差异</a>.</p>
 
-<h3 id="uni-rollback" data-anchor="uni-rollback">历史改写后还能沿用原轨迹吗?<a class="heading-link" href="#uni-rollback" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>同一个 session 可以产生多条轨迹链. 在 <a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/uni_agent/gateway/session/session.py#L821-L879">Uni-Agent 的 chain 实现</a>中, 能否接在原链之后, 取决于消息前缀、工具定义、调用方身份等条件. 单纯追加工具返回值通常可以延续原链. 若只改写最近的 assistant 回复, 并且满足回退条件, 可以撤下旧回复及对应掩码和概率, 重新编码替换内容. 这种 rollback 只改变记录, 不会复原沙箱.</p>
-<p>如果较早的历史被摘要替换, 又找不到可以延续的链, 就以实际的新输入开一条链. 假设模型压缩前写出了表, 压缩后才回读发现漏行, 用完整旧对话替换摘要, 就改变了模型发现错误时看到的条件. <strong>一条链的结束不一定意味着任务结束.</strong></p>
+<p>这里把从干净的任务初态出发，由模型与环境交互直至终止的采样过程称为一次 rollout。在 Uni-Agent 中，它对应一个 session。Agent Framework 申请会话地址，Runner 将它注入 OpenCode 的模型配置。以 Chat Completions 为例，发往 <code>/sessions/{session_id}/v1/chat/completions</code> 的多次请求归入同一次尝试。Gateway 负责协议转换与记录，真正生成 token 的是后面的推理引擎。OpenCode 执行测试时不需要让模型生成一遍测试日志。</p>
 
-<h3 id="uni-opencode-split" data-anchor="uni-opencode-split">哪些分支应当参与训练?<a class="heading-link" href="#uni-opencode-split" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>如果标题生成、摘要生成也通过同一端点, 就可能出现额外的链. <a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#trajectory-selection">轨迹选择</a>默认保留全部候选 (<code>all</code>). <code>longest</code> 优先保留模型生成 token 最多的一条, 可能漏掉短短几步的纠错. 自定义选择器可以根据请求目的区分分支. 例如只训练解题动作时, 可以过滤专门生成摘要的请求, 同时保留<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/examples/quickstart/trajectory_selectors/README.md">使用摘要继续解题的请求</a>.</p>
-<p>Gateway 整理出候选轨迹后, Agent Framework 执行筛选与可选的后处理, 按<a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#reward-flow">评分配置</a>确定奖励, 再把训练记录写入 TransferQueue. 若沿用 Runner 的终局分, 保留的「写入」和「纠错」两段可以共享一次验收结果. 即使两段都拿到 1 分, 也只观察到一次成功, 无法据此判断哪一个动作贡献更大.</p>
-<p>假设模型逐渐学会在命令成功后回读文件. 如果部署时移除了读取工具, 或把工具输出截断到只剩表头, 模型就失去了纠错所需的证据. 要判断模型学会的是特定工具的调用格式, 还是交付前主动核验的行为, 可以固定任务、验收器和预算, 换用另一套能提供等价观测的 harness, 再比较它是否仍会检查并修正结果.</p>
+<p>同一道题采四次，框架会创建四个 session。为了应对传输重试，Uni-Agent 默认可以合并同一 session 内内容相同且仍在处理的并发请求。如果把四次独立采样写成对同一个会话地址并发发送四次相同请求，就可能只得到一个生成结果的四份副本。<a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#multiple-turns-and-chains">独立会话</a>既隔离执行状态，也给后续的同题比较划定了样本边界。</p>
+
+<h3 id="uni-tito" data-anchor="uni-tito"><span class="sec-index">03</span> 从消息到训练张量<a class="heading-link" href="#uni-tito" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>回到那次失败的测试。先把调用测试的动作缩写成两个 token，把工具返回和轮间模板缩写成三个 token，再把修正补丁的动作缩写成两个 token。下图使用假设的整数 ID，只展示两次请求之间发生了什么。初始 prompt 也压缩成了两位。</p>
+
+<figure class="concept-fig">
+  <div class="fig-title"><b>两轮请求，一条连续序列</b><span>从 0 开始编号</span></div>
+  <div class="matrix">
+    <b></b><strong style="grid-column:span 2">输入</strong><strong class="gen" style="grid-column:span 2">测试</strong><strong style="grid-column:span 3">工具返回</strong><strong class="gen" style="grid-column:span 2">修改</strong>
+    <b>位置</b><i>0</i><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i><i>8</i>
+    <b>token ID</b><i>10</i><i>11</i><i class="gen">21</i><i class="gen">22</i><i>31</i><i>32</i><i>33</i><i class="gen">41</i><i class="gen">42</i>
+    <b>可见</b><i>1</i><i>1</i><i>1</i><i>1</i><i>1</i><i>1</i><i>1</i><i>1</i><i>1</i>
+    <b>动作</b><i>0</i><i>0</i><i class="gen">1</i><i class="gen">1</i><i>0</i><i>0</i><i>0</i><i class="gen">1</i><i class="gen">1</i>
+  </div>
+  <figcaption>图 C4　可见行表示非 padding 位置，因果注意力仍只允许看到当前位置及其历史。动作行画的是补齐 prompt 后的完整掩码。Uni-Agent 的 response_mask 从 ID 21 开始，实际长度为 7。</figcaption>
+</figure>
+
+<p>第一次请求的输入是 <code>[10, 11]</code>。引擎生成 <code>[21, 22]</code>，OpenCode 解析出测试命令，执行后带着日志再次请求模型。这时历史仍然可以延续，Gateway 复用前四个 ID，追加 <code>[31, 32, 33]</code>，把这七个 ID 一起交给推理端。第二轮从这个前缀采得 <code>[41, 42]</code>。</p>
+
+<p>这就是 <a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#token-level-trajectories">Token-in / Token-out（TITO）</a>在这里的作用。假设第一轮模型生成了一段 JSON，OpenCode 把它解析成对象，再序列化时去掉一个空格。人看到的是同一个命令，重新分词后，原有 ID 序列的长度和内容都可能改变。事后重建文本再套用旧的 logprob，连第几个概率属于哪个动作都可能对不上。</p>
+
+<h3 id="uni-shift" data-anchor="uni-shift"><span class="sec-index">04</span> 从 logits 中取出四个动作的概率<a class="heading-link" href="#uni-shift" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>图 C4 中，ID 41 是第二次修改的第一个 token。自回归模型用读完 ID 33 后的输出预测它。训练端先对位置 6 的 logits 在词表维上做 log-softmax，再取索引 41 上的值。<strong>位置 6 的输入来自工具，它产生的下一词预测却要参与训练。</strong> 如果在切分输入和标签之前把工具位置从序列里删掉，这个对应关系也会被破坏。</p>
+
+<p>图中整条输入有 9 个位置。因果语言模型给出的第 i 行 logits 用于预测第 i + 1 个 token。因此先将标签和掩码向左对齐一位，再选择动作位置，得到四对索引。</p>
+<div class="scroll"><table><thead><tr><th scope="col">生成阶段</th><th scope="col">预测位置</th><th scope="col">目标 token ID</th><th scope="col">此前最后可见内容</th></tr></thead><tbody>
+<tr><td>测试调用</td><td>1、2</td><td>21、22</td><td>初始输入，随后是调用前缀</td></tr>
+<tr><td>修改补丁</td><td>6、7</td><td>41、42</td><td>工具返回，随后是补丁前缀</td></tr>
+</tbody></table></div>
+<p>根据这四对索引取得的是训练端在指定权重下重新计算的 logprob。采样当时的概率需要另外记录。即使 ID 全部对齐，权重、数值精度和采样变换也可能让两组概率不同。我们会在<a href="#policy">策略校正</a>里用到这个差别。</p>
+
+<h3 id="uni-rollback" data-anchor="uni-rollback"><span class="sec-index">05</span> 上下文压缩改变了训练样本的边界<a class="heading-link" href="#uni-rollback" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>上面的拼接依赖一个条件，第二次输入能够延续第一次调用的历史。考虑长会话中的另一种情况。模型先读了大量代码，做了错误修改，运行测试，随后 OpenCode 压缩了对话。模型拿到摘要和近期失败日志，才开始第二次修改。此时把所有原始消息平铺成一条长序列，会让后半段在训练时读到采样时已经看不到的原文。</p>
+
+<figure class="concept-fig branches">
+  <div class="fig-title"><b>同一个工作区里的两段上下文</b><span>紫色为本段动作</span></div>
+  <div><b>链 A</b><span>题面与代码</span><span class="gen">按订单去重</span><span class="gen">运行测试</span></div>
+  <small>历史压缩，工作区保留第一次补丁</small>
+  <div><b>链 B</b><span>摘要与近期消息</span><span>失败日志</span><span class="gen">按事件去重</span></div>
+  <figcaption>图 C5　只画解题主线。链 B 的 prompt 可以包含链 A 的内容，但先前的动作作为历史被读入时，不再作为 B 的新动作计分。若摘要调用也经过同一端点，还可能额外产生一条链。</figcaption>
+</figure>
+
+<p><a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/uni_agent/gateway/session/session.py#L821-L879">Uni-Agent 的链匹配</a>会考虑消息前缀、工具定义与调用方身份。若仅重写最近的 assistant 消息，且能定位允许回退的链，可以回到那次生成之前，撤下旧回复对应的 ID、掩码与概率，再编码替换内容。这只会回退采样记录。已经写进仓库的文件不会自动复原。</p>
+
+<p>若早期消息已经被摘要替换，找不到可延续的链，就需要以本次实际请求为起点另存一段。存在并行子任务时，还可用 <a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#multiple-turns-and-trees">TreeGatewaySession</a> 共享前缀。树中不同分支可以读取同一段历史，但同一次生成的训练归属只分配给原来的链，避免公共前缀被每个叶子重复强化。</p>
+
+<h3 id="uni-opencode-split" data-anchor="uni-opencode-split"><span class="sec-index">06</span> 四次尝试，五条序列，一组奖励<a class="heading-link" href="#uni-opencode-split" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>假设第 0 次尝试经历压缩后成功，第 1 次停在按订单去重，第 2 次未修改原函数，第 3 次直接按事件去重。独立测试给出的四个分数依次是 <code>[1, 0, 0, 1]</code>。去掉纯辅助请求后，第一次尝试留下两条解题链，另外三次各留一条。</p>
+<div class="scroll"><table><thead><tr><th scope="col">同题尝试</th><th scope="col">保留序列</th><th scope="col">最终补丁</th><th scope="col">验收分</th></tr></thead><tbody>
+<tr><td>session 0</td><td>A、B</td><td>第二次修改后正确</td><td>1</td></tr>
+<tr><td>session 1</td><td>C</td><td>误删退款</td><td>0</td></tr>
+<tr><td>session 2</td><td>D</td><td>重复入账</td><td>0</td></tr>
+<tr><td>session 3</td><td>E</td><td>一次修好</td><td>1</td></tr>
+</tbody></table></div>
+<p><a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#trajectory-selection">轨迹选择</a>发生在每个 session 结束后。默认 <code>all</code> 保留全部候选，<code>longest</code> 按模型生成的 token 数优先挑一条。如果 A 很长、B 很短，只留 A 可能恰好丢掉真正的纠错动作。自定义筛选也要区分「生成摘要」和「拿摘要继续解题」，它们都可能含有相同的摘要文字。</p>
+
+<p>再看奖励如何进入训练。Runner 可以通过 <code>TaskResult</code> 返回验收分数和完成状态。Framework 对候选序列做选择与后处理，再按<a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#reward-flow">评分路径</a>写入记录。以直接采用 Runner 分数为例，稀疏的 <code>rm_scores</code> 可以只在最后一个响应位置放一个 1。若后续启用共卡的 TransferQueue 评分流程，后者还可以覆盖这个字段。判断优化目标要看训练器实际读到的值。</p>
+
+<p>这里最容易出错的是把五行训练数据当成五次独立采样。第 0 次尝试会因此多投一票，把平均奖励从 0.5 抬到 0.6。<a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/v1/utils.py#L150-L219">verl V1 的多轨迹 GRPO</a>先按题目和 session 选末条记录算优势，再将结果分回同一次尝试的所有序列。下一章讨论的调度也以这些边界为基础。完成一条序列、完成一次尝试、攒够一组可训练样本，发生在不同的时刻。</p>
 </section>
 
 <section class="chapter concept" id="async">
 <h2 data-anchor="async">同步与异步 RL<a class="heading-link" href="#async" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">一批任务同时开始, 有的读完一行文件就能交付, 有的还在等测试结束. 如果已经收到了足够的有效结果, trainer 能不能先更新? 更新期间, 其余任务还能不能继续生成 token?</p>
-<p>第一个问题取决于<strong>组批规则</strong>, 第二个问题取决于<strong>训练和推理如何使用 GPU</strong>. 即便任务及时返回, 还要单独判断当初采样的策略和现在要优化的策略是否相同.</p>
+<p class="lead">沿用上一章的设定，每道题独立采 4 次，一次尝试可能分成多条训练序列。现在同时派发 4 道题，共 16 次尝试。前 15 次都结束了，最后一个 agent 还在跑测试。此时部分推理资源已经空闲，训练器却未必能拿到一批数据。</p>
 
-<h3 id="async-policy" data-anchor="async-policy">同步是否意味着严格 on-policy?<a class="heading-link" href="#async-policy" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>同步调度在采样和更新之间设置一道屏障. 例如, 先用固定权重采完指定的整批数据, 再开始训练, 新权重发布后才采下一批. 同一批内仍然可以并发请求模型、执行工具. 等待开销来自最后几个未完成的任务, 单轮生成长度差异大时也会出现.</p>
-<p>判断 <strong>on-policy</strong> 要先指定参照策略. 若采样时实际执行的策略与本轮更新前的目标策略相同, 这批数据就是相对该策略的 on-policy 样本. 单凭权重版本相同还不够. 例如, 推理端只从概率最高的两个 token 中采样, 训练端却按完整词表计算概率, 两端的条件分布一般就不同.</p>
-<p><a href="https://arxiv.org/abs/1707.06347">PPO</a> 通常归入 on-policy 算法. 假设一批数据由 π<sub>θ₀</sub> 采得, 拆成两个 mini-batch 顺次更新. 第一次更新后参数变成 θ₁, 第二次优化的对象已经是 π<sub>θ₁</sub>, 手里的动作仍来自 π<sub>θ₀</sub>. <strong>同步能约束数据何时采集, 无法保证每一步梯度都来自更新当下的策略.</strong> 这也解释了同步 PPO 为什么仍然需要新旧策略的概率比.</p>
+<p>这段空闲到底能不能利用，取决于两件事。第一，训练器必须等指定的 4 道题，还是任意 4 个完整组就能更新。第二，训练正在占用 GPU 时，采样端有没有资源继续推理。把两者分开，就能看清共卡异步和分池异步各自节省的是哪段时间。</p>
 
-<h3 id="async-modes" data-anchor="async-modes">共卡和分池各自能重叠什么?<a class="heading-link" href="#async-modes" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以 <a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">verl V1</a> 为例. 同一道题的多次独立尝试构成一个 prompt group. 组内需要的 session 全部结束, 这一组才可能入选. 异步调度允许用别的已完成组凑批, 同一题只回来一半的结果仍要等.</p>
-<p>图 C3 假设每个全局步用 4 个组, 每个 mini-batch 用 2 个组, 只训练一个 epoch. U1 和 U2 分别代表两次局部更新, 各处理一个 mini-batch. 两次更新之后, 采样端才收到新权重 v1.</p>
+<h3 id="async-cohort" data-anchor="async-cohort"><span class="sec-index">01</span> 从 16 次尝试到一个训练批次<a class="heading-link" href="#async-cohort" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>我们先把模型、GPU 和网络都拿掉，只留一个时间表。下面每个数字是一次尝试从派发到拿到验收结果的时间，已经包括生成、工具执行和评分。所有任务从时刻 0 开始，时间单位任意。先假设没有运行故障，也没有组被过滤。</p>
+<div class="scroll"><table><thead><tr><th scope="col">任务组</th><th scope="col">四次尝试的完成时刻</th><th scope="col">整组就绪</th></tr></thead><tbody>
+<tr><td>一</td><td>2、3、3、4</td><td>4</td></tr>
+<tr><td>二</td><td>2、3、4、5</td><td>5</td></tr>
+<tr><td>三</td><td>1、2、3、7</td><td>7</td></tr>
+<tr><td>四</td><td>3、5、8、20</td><td>20</td></tr>
+</tbody></table></div>
+<p>GRPO 需要同题其他尝试的结果作为比较基准。第四组在时刻 8 已经拿到三个分数，最后一个分数要等到时刻 20。假设三个早到的结果都是 0，晚到的是 1。提前按三个 0 算优势会把这一整组判成没有学习信号。等第四个结果到达，就能区分出唯一的成功轨迹。这也是 <a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html#prompt-refilling-and-checkpoint-recovery">verl V1</a> 按完整 prompt group 取样的原因之一。</p>
+
+<p>设每个训练批次有 4 个组，每个 mini-batch 用 2 个组，只训练一个 epoch。一次局部更新耗时 3。同步方式在时刻 20 开始训练，两个 mini-batch 依次执行，到 26 结束。若有独立训练池，在 5 就能启动第一次更新，8 结束。第二次更新仍要等到 20，结束时刻为 23。</p>
+<figure class="concept-fig">
+  <div class="fig-title"><b>固定四组任务的完成时间</b><span>横轴为时间</span></div>
+  <div class="clock-axis"><i>0</i><i>5</i><i>8</i><i>20</i><i>23</i><i>26</i></div>
+  <div class="clock-row"><b>同步训练</b><div><span class="idle" style="grid-column:span 20">等齐四组</span><span class="opt">U1</span><span class="opt">U2</span></div></div>
+  <div class="clock-row"><b>分池训练</b><div><span class="idle" style="grid-column:span 5">等组</span><span class="opt">U1</span><span class="idle" style="grid-column:span 12">等余下两组</span><span class="opt">U2</span></div></div>
+  <figcaption>图 C6　只画训练侧。U1、U2 各消耗两个完整组。分池把 U1 放进了原有的等待时间，U2 仍然受慢任务约束。图中未计通信、引擎切换和资源重新分配。</figcaption>
+</figure>
+<p>这里特意不允许用第 5 道题替换慢组，以便单独观察训推重叠的收益。固定总卡数时，拆一部分卡给训练还可能拖慢采样，这里节省的 3 个时间单位不能直接换算成真实集群的加速比。</p>
+
+<h3 id="async-modes" data-anchor="async-modes"><span class="sec-index">02</span> 三种调度下的一次权重发布<a class="heading-link" href="#async-modes" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>现在让采样器从更大的题库持续补入任务。上例的第四组还在等测试时，第五组可能已经完成。训练器可以先取第一、二、三、五组，把第四组留到后面。这一步改变了组批规则，即使训练和推理共用一池 GPU 也能做到。</p>
+
+<p>下图对照 <a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">verl V1 的三种 trainer_mode</a>。仍然每步取 4 个组，分两次更新。U1 和 U2 表示训练端局部更新，v0、v1 表示采样端收到的权重版本。中间那次局部更新不会立刻向采样端发布新权重。</p>
 <figure class="concept-fig schedule">
   <div class="fig-key"><span class="gen">生成</span><span class="opt">训练</span><span class="pub">发布权重</span><span class="idle">等待</span></div>
   <div class="lane-title"><b>sync</b><span>等指定的 4 组</span></div>
@@ -670,88 +798,217 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
     <b>采样池</b><div><span class="gen" style="grid-column:span 10">持续生成 v0</span><span class="pub">v1</span><span class="gen" style="grid-column:span 4">生成 v1</span></div>
     <b>训练池</b><div><span class="idle" style="grid-column:span 5">等前 2 组</span><span class="opt">U1</span><span class="idle" style="grid-column:span 1" aria-label="等待下一批"></span><span class="opt">U2</span><span class="pub">v1</span><span class="idle" style="grid-column:span 4">等下一批</span></div>
   </div>
-  <figcaption>图 C3 · 三种调度下的一次权重发布. 时间从左向右, 同一面板内上下对齐. 分池两行中的 v1 是同一次同步. 各面板时长独立示意, 不能据条长比较速度. 参见 <a href="https://verl.readthedocs.io/en/latest/_images/v1_trainer.svg">verl 原图</a>.</figcaption>
+  <figcaption>图 C7　三种调度下的一次权重发布。各行从左向右读，同一面板内上下对齐。分池两行中的 v1 是同一次同步。不同面板的时长独立示意，不能据条长比较速度。参见 <a href="https://verl.readthedocs.io/en/latest/_images/v1_trainer.svg">verl V1 原图</a>。</figcaption>
 </figure>
-<p><strong>共卡异步</strong> (<code>colocate_async</code>) 提前派发更多组. 即使最早派出的慢组还在生成, 在默认的过期处理策略下, 收齐 4 个可用组就可以切换到训练阶段. 此时同一池 GPU 停止生成, 已发出的外部工具调用仍可能返回. 下一次恢复生成时, 慢组就可能跨过一次权重发布. 代价是阶段切换和未完成请求的恢复开销.</p>
-<p><strong>分池异步</strong> (<code>separate_async</code>) 默认给采样单独分配 GPU. 图中前 2 组就绪便可开始训练, 同时采样池还在用 v0 生成. 另 2 组若迟迟不到, 训练池仍会等待. 此例的 <code>parameter_sync_step</code> 为 4 ÷ 2 = 2, 表示两次局部更新共用一次权重发布. 可选的混合调度还允许训练池在空闲时协助采样.</p>
+<p><strong>同步调度（sync）。</strong> 先确定本步的任务集合，等整批结束再开始训练。批内的模型请求和工具调用可以并发。造成长尾等待的是批次边界。即便执行端使用异步 HTTP 客户端，只要训练器仍然等待这批指定任务全部返回，外层训练就是同步的。</p>
 
-<h3 id="async-fully" data-anchor="async-fully">Fully Async 指哪一种异步?<a class="heading-link" href="#async-fully" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p><a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/docs/source/benchmark/rl-training.md#fully-asynchronous-rollouts">Uni-Agent 的性能对比图</a>用 Fully Async 表示采样与训练可以各自推进. 看图 C3 中绿色「U1」所在的时间段, 只有分池一例还有 GPU 在为其他请求生成新 token. 共卡异步也能让任务跨步, 但这段时间共用池在训练. 所以按这个含义, Fully Async 更接近第三行.</p>
-<p>这种独立推进也和固定错开一批的流水线有区别. 假设训练第 n 批的同时采第 n+1 批, 两边都做完才能一起进入下一轮, 那么每批仍有共同屏障. Fully Async 下, 采样端在并发与队列上限内持续补发任务, 训练端按可用数据取批, 两边无需逐批配对.</p>
-<p>名称还取决于框架版本. 在 verl 中, <a href="https://verl.readthedocs.io/en/latest/advance/fully_async.html">Fully asynchronous training</a> 也曾是一个 V0 recipe 的名字. V1 的 <code>trainer_mode</code> 只有图中的三种取值. <strong>Fully Async 仍然可以有同步点和过期限制.</strong> 权重切换时怎样接着生成, 又是独立的 <a href="#partial">partial rollout</a> 问题.</p>
+<p><strong>共卡异步（colocate_async）。</strong> 执行任务可以跨过训练步。攒够一个 train batch 后，共用池暂停生成、切换到训练，完成更新再恢复采样。外部进程可能在训练期间跑完测试，但如果下一步需要模型读日志，它仍要等推理引擎恢复。这里节约的是等待原来那一批任务全部完成的时间，代价包括引擎切换与恢复未完成请求。</p>
 
-<h3 id="async-debugging" data-anchor="async-debugging">共卡与分池的 staleness 控制<a class="heading-link" href="#async-debugging" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>Staleness 描述采样数据相对训练进度有多旧. 假设一组任务在全局步 5 派发, 一直等到第 7 步才被选中. 中间即使没有一秒钟的训推并行, 也已经跨过两个步边界. 另一个极端是任务很早就完成, 却在队列里等了两步. 两者都可能带来旧数据.</p>
-<p>在 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/v1/streaming_dataloader.py#L1095-L1121">V1 异步采样器</a> 中, <strong>共卡和分池共用同一条组级规则</strong>. 设阈值为 K, 采样器计算的跨度包含派发步和当前步, 因而同一步派发并取用时跨度是 1. 下面把阈值设为 3, 比较同一组在不同时间的处理.</p>
-<figure class="concept-fig span-demo">
-  <div class="step-ruler"><span>步 5<b>派发</b></span><span>步 6<b>尚未取用</b></span><span>步 7<b>达到 K</b></span><span>步 8<b>超过 K</b></span></div>
-  <div class="span-line"><b>drop</b><span>若第 7 步已完成, 跨度 7 − 5 + 1 = 3, 仍可选. 若到第 8 步才尝试取用, 跨度 4 &gt; 3, 整个已完成组被剔除.</span></div>
-  <div class="span-line"><b>wait</b><span>若第 7 步仍排队或运行, 跨度 3 ≥ 3, 即使别的组已够一批, 也先等这一组结束再判断是否取批.</span></div>
-  <figcaption>图 C4 · 同一派发步下的两种策略. 上下两例独立, drop 检查已完成组, wait 检查在途组.</figcaption>
-</figure>
-<p><a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/config/ppo_trainer.yaml#L332-L345">该版本的默认配置</a>为 <code>max_off_policy_threshold=8</code> 和 <code>drop</code>, 阈值设为 <code>null</code> 会关闭这项控制. 选择 <code>wait</code> 需要 K ≥ 2. 丢弃可能让慢任务更少进入训练, 等待则会重新引入长尾延迟. 分池另有 <code>max_outstanding_batches</code> 限制已派发但还没消费的组数, 用于缓解积压.</p>
-<p>组的跨度只由派发步和当前取批步决定. 若任务在队列中等了很久才第一次调用模型, 生成的 token 完全可能都来自最新权重. 判断某个动作的概率偏差, 还得知道当时实际使用的分布.</p>
+<p><strong>分池异步（separate_async）。</strong> 默认保留一组专用 rollout GPU。每当凑够一个 PPO mini-batch，训练池就能执行一次本地更新，采样池同时继续解题。按 V1 的约束，<code>train_batch_size = parameter_sync_step × ppo_mini_batch_size</code>。本例取 4 ÷ 2 = 2，第二次局部更新结束才发布权重。可选的 hybrid switch 还能在训练池等数据时借出部分算力协助生成。</p>
+
+<h3 id="async-fully" data-anchor="async-fully"><span class="sec-index">03</span> Fully Async 与固定流水线<a class="heading-link" href="#async-fully" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>有些系统也让训练和采样并行，但始终只让采样领先一个批次。例如采样器生产第 n+1 批时，训练器消费第 n 批。两边都做完，交换权重和数据，再一起进入下一轮。假设一侧耗时 12 秒，另一侧只需 5 秒，即使忽略通信开销，快的一侧每轮仍要等待 7 秒。</p>
+
+<p><a href="https://arxiv.org/html/2505.24298v1#S4">AReaL</a> 与 <a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/docs/source/benchmark/rl-training.md#fully-asynchronous-rollouts">Uni-Agent 报告</a>所说的 <strong>Fully Async</strong> 强调采样端和训练端各自推进。采样槽位释放后就可以派新任务，训练端按就绪数据取批，两个循环不再逐批配对。训练端可能消费到几次发布以前就开始的任务，如何限制积压随之成为调度的一部分。</p>
+
+<div class="scroll"><table><thead><tr><th scope="col">观察点</th><th scope="col">共卡异步</th><th scope="col">默认分池异步</th></tr></thead><tbody>
+<tr><td>本步需要多少组才开训</td><td>一个 train batch</td><td>一个 PPO mini-batch</td></tr>
+<tr><td>训练占用 GPU 时</td><td>同池暂停生成，环境可继续</td><td>独立采样池仍可生成</td></tr>
+<tr><td>任务能否跨过权重发布</td><td>可以</td><td>可以</td></tr>
+<tr><td>旧数据约束</td><td>组级跨度控制</td><td>同一控制，另有限制积压的选项</td></tr>
+</tbody></table></div>
+<p>Fully Async 按这一用法更接近上表右列。它也曾是 <a href="https://verl.readthedocs.io/en/latest/advance/fully_async.html">verl 旧版 V0 recipe</a> 的名字，因此读不同报告时不能直接把实验图例当作 V1 的配置值。还有一个独立选择是权重发布时怎样处理生成到一半的请求。两列都可以采用下一章的 partial rollout。</p>
+
+<h3 id="async-queue" data-anchor="async-queue"><span class="sec-index">04</span> 采样器的两种容量限制<a class="heading-link" href="#async-queue" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>在 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/v1/streaming_dataloader.py#L1144-L1185">StreamingDataloaderAsync</a> 中，维持采样并发和限制积压使用不同的计数。可以直接用上面的 16 次尝试来理解。</p>
+
+<p>假设在途目标是 16 个 session，每组需要 4 个。在某一时刻，四个组各完成了 1 个 session。已经释放了 4 个槽位，够再发一个完整组，但当前可训练的完整组数仍然是 0。反过来，若 16 个 session 同时结束，4 个组全部在队列里等待训练，在途计数已经降到了 0。</p>
+
+<p>因此，单靠在途水位 <code>watermark_batches</code> 无法限制已完成样本的堆积。分池下如果每秒能生产 3 组、训练只能消耗 2 组，又没有额外限制，理想化的队列每秒就会多 1 组。<code>max_outstanding_batches</code> 把已派发但未消费的组也纳入限制，达到上限后暂停补发。这样可以在生成之前抑制积压，减少先花算力解题、之后又因过旧丢掉的浪费。</p>
+
+<h3 id="async-debugging" data-anchor="async-debugging"><span class="sec-index">05</span> Staleness 的控制与度量<a class="heading-link" href="#async-debugging" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>共卡模式即使没有同一时刻的训推并行，也会出现 staleness。一个 session 在等待测试，其余组足够训练两轮，等测试返回时，第一轮动作已经是两次权重发布前生成的了。</p>
+
+<p><a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/v1/streaming_dataloader.py#L1095-L1121">两种异步模式共用的采样器</a>按组计算跨度。记派发步为 d、当前取批步为 g，跨度等于 <strong>g − d + 1</strong>，包含首尾。同一步派发并取用，跨度就是 1。以 d = 5、阈值 K = 3 为例。</p>
+<div class="scroll"><table><thead><tr><th scope="col">当前步</th><th scope="col">组跨度</th><th scope="col">drop，若组已完成</th><th scope="col">wait，若组仍在途</th></tr></thead><tbody>
+<tr><td>步 6</td><td>2</td><td>可选</td><td>不因本组阻塞</td></tr>
+<tr><td>步 7</td><td>3</td><td>仍可选</td><td>等待它结束</td></tr>
+<tr><td>步 8</td><td>4</td><td>剔除整组</td><td>若仍在途则阻塞</td></tr>
+</tbody></table></div>
+<p>两列是独立判断。<code>drop</code> 对已完成组检查跨度是否大于 K。<code>wait</code> 对排队中或运行中的组检查是否达到 K，达到就不再取新批。正常等待的例子在步 7 就会停下，不会任由同一在途组继续老化到步 8。该版本的<a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/config/ppo_trainer.yaml#L332-L345">配置默认值</a>是 <code>max_off_policy_threshold=8</code>、<code>max_off_policy_strategy=drop</code>。阈值设为 <code>null</code> 关闭这项限制，选择 wait 时 K 至少为 2。</p>
+
+<p>训练日志的<a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/v1/trainer_base.py#L2015-L2027">轨迹版本指标</a>还有另一层含义。假设取批步为 8，当前已发布 v7。一条轨迹在 v5 生成了前半段，等测试期间跳过 v6，恢复时已经用上 v7。</p>
+<div class="scroll"><table><thead><tr><th scope="col">指标</th><th scope="col">代入版本</th><th scope="col">数值</th></tr></thead><tbody>
+<tr><td>轨迹跨度 trajectory_spans</td><td>7 − 5 + 1</td><td>3</td></tr>
+<tr><td>最新动作滞后 trajectory_staleness</td><td>7 − 7</td><td>0</td></tr>
+<tr><td>最早动作滞后 trajectory_staleness_worst</td><td>7 − 5</td><td>2</td></tr>
+</tbody></table></div>
+<p>跨度为 3 并不意味着用过三个版本。最新动作滞后为 0，也不能推出整条轨迹都来自最新策略。更极端一点，某组可能因为等待沙箱而很早就被派发，却在 v7 才第一次调用模型。派发跨度能控制队列年龄，不能替代动作概率本身。</p>
+
+<h3 id="async-policy" data-anchor="async-policy"><span class="sec-index">06</span> 同步采样与 on-policy 的参照策略<a class="heading-link" href="#async-policy" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>同步控制的是采样和更新的先后次序。on-policy 则要求明确参照策略，并比较采样分布与这份策略的分布。假设关闭所有异步机制，用 θ₀ 采一批数据，训练端先处理一个 mini-batch，得到 θ₁。第二个 mini-batch 中的动作仍然来自 θ₀，但求梯度时评估的已经是 θ₁。这是 <a href="https://arxiv.org/abs/1707.06347">PPO</a> 能在同一批数据上执行多次优化的常见情形。PPO 通常归入 on-policy 算法，指的是每轮按当前策略重新采集数据的方式，并不保证每个优化器步都使用刚刚由更新后策略产生的数据。</p>
+
+<p>甚至在第一次更新之前，权重版本相同也不足以保证条件分布相同。假设三个候选 token 的概率是 [0.6, 0.3, 0.1]，采样器只保留前两个再归一化，实际采样概率就是 [2/3, 1/3, 0]。如果训练端仍然按完整分布打分，第一个 token 上的比值为 0.6 ÷ (2/3) = 0.9。此时版本滞后为零，概率比仍然偏离 1。要解释一次更新，必须把调度记录和概率记录结合起来。</p>
 </section>
 
 <section class="chapter concept" id="partial">
-<h2 data-anchor="partial">Partial rollout 与跨版本续采<a class="heading-link" href="#partial" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">训练器已收齐一批可用结果, 另一个 agent 刚写完汇总表, 正在生成回读文件的工具调用. 现在要切换推理权重. 如果等它答完再切换, 新权重就得晚些才能用于采样. 直接取消, 已经完成的工作又要重做. 每次都取消最慢的请求, 需要多轮交互的任务就更难进入训练集.</p>
-<p><strong>Partial rollout 允许保留已采到的前缀, 稍后继续同一条轨迹.</strong> 调度器可以先拿其他完整样本去更新模型. 对只在终局验收的任务, 暂停本身既不表示失败, 也不产生一条可以独立评分的新样本.</p>
+<h2 data-anchor="partial">Partial Rollout 与跨版本续采<a class="heading-link" href="#partial" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead">长程推理有两种时间尺度。训练器按批次更新，生成请求按任务进展结束。训练器可能已经收齐一批数据，某个请求却还要生成几千个 token。如果权重发布必须等待这个请求完成，整次更新的延迟就会受它影响。若每次发布都丢弃未完成的请求，长轨迹又会系统性地减少。</p>
 
-<h3 id="async-partial-rollout" data-anchor="async-partial-rollout">什么时候需要暂停?<a class="heading-link" href="#async-partial-rollout" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p><a href="https://arxiv.org/html/2501.12599v1#S2.SS6">Kimi k1.5 §2.6, 图 3(b)</a> 在外层同步交替采样和训练. 每轮给单条回答分配一段生成预算. 用完本轮预算还没答完, 就把已有前缀放入 replay buffer, 留到下一轮继续. 即使采样和训练在时间上完全错开, 一条长回答也可以跨越好几轮.</p>
-<p><a href="https://arxiv.org/html/2505.24298v1#S4.SS1">AReaL §4.1, 图 3</a> 中的触发条件不同. 训练和推理并行推进, 新权重到达时可以打断生成. 推理引擎加载权重, 重新计算前缀的 KV cache, 再接着生成. 两个例子分别因预算用完和权重到达暂停, 都保留了已经采得的动作.</p>
+<p><strong>Partial rollout 将一次生成的生命周期与一次训练迭代分开。</strong> 系统允许一条尚未结束的轨迹暂时退出当前采样阶段，保留已生成的内容，在后续阶段继续。它改变的是计算可以在哪里暂停和恢复。终局奖励仍然可以在整个任务结束后才给出。</p>
 
-<h3 id="partial-prefix" data-anchor="partial-prefix">第 4 个 token 由谁生成?<a class="heading-link" href="#partial-prefix" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/workers/rollout/llm_server.py#L322-L401">verl V1 的异步客户端</a>为例. 假设一次请求最多生成 8 个 token, v7 已生成 3 个, 第 4 个还没采到就收到中断信号. 客户端用原始输入加上这 3 个 token 重试, 将本次最多可新增的数量减到 5 个.</p>
+<h3 id="async-partial-rollout" data-anchor="async-partial-rollout"><span class="sec-index">01</span> 长尾开销与样本选择偏差<a class="heading-link" href="#async-partial-rollout" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>先考虑一个简化情形。每隔固定时间发布一次权重，间隔记为 T。生成请求在这个周期内均匀到达，剩余时间不足时就被取消，也不能续采。一个需要连续运行 d 个时间单位的请求，只有在周期的前 T − d 个时间单位内启动，才有机会完成。它被保留下来的概率是</p>
+<div class="equation">P（完成 | d）= max(0, 1 − d / T)</div>
+<p>当 d 分别等于周期的 20% 和 80% 时，完成概率分别为 80% 和 20%。如果这两类题派发量相同，最终完成的样本中，短任务占比会从一半升到 80%。这个例子假设执行时长固定、到达时刻独立，仅用于说明截断造成的选择偏差。</p>
+
+<p>长程 Agent 的时长又和模型行为相关。一个模型直接提交未经验证的补丁，另一个模型多跑一轮回归测试。若后者更常在权重切换时被取消，训练集会偏向提前停止的轨迹，即使评分函数从未显式惩罚测试耗时。<strong>调度器可以通过改变哪些样本被观察到，间接改变训练分布。</strong></p>
+
+<h3 id="partial-methods" data-anchor="partial-methods"><span class="sec-index">02</span> 两种续采机制<a class="heading-link" href="#partial-methods" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><a href="https://arxiv.org/html/2501.12599v1#S2.SS6">Kimi k1.5 §2.6</a> 在外层交替执行采样与训练。长回答先用完本轮分配的生成预算，前缀进入 replay buffer，下一轮再继续。短回答可以在一轮内结束，长回答跨多轮完成。单轮预算控制了每个活跃请求在这轮占用的生成长度。</p>
+
+<p><a href="https://arxiv.org/html/2505.24298v1#S4.SS1">AReaL §4.1</a> 采用可中断生成。采样器持续生产数据，训练器独立更新。新权重准备好时，推理端可以暂停尚在解码的请求，切换权重，再从已保留的 token 接着生成。中断时刻由权重发布决定，因此每段的长度会随训练和推理的相对速度变化。</p>
+
+<div class="scroll"><table><thead><tr><th scope="col">机制</th><th scope="col">Kimi k1.5 的分段生成</th><th scope="col">AReaL 的可中断生成</th></tr></thead><tbody>
+<tr><td>调度边界</td><td>每轮为请求分配生成预算</td><td>训练端发布新权重</td></tr>
+<tr><td>保留内容</td><td>此前迭代积累的回答前缀</td><td>中断前已完成的生成前缀</td></tr>
+<tr><td>直接控制的量</td><td>单轮单个请求的生成长度</td><td>新权重生效前等待长请求的时间</td></tr>
+<tr><td>新增开销</td><td>跨轮保存与重新处理历史</td><td>切换权重、重建缓存、处理版本差</td></tr>
+</tbody></table></div>
+<p>前一种设计说明外层同步也能采用 partial rollout。后一种设计说明 Fully Async 仍然需要处理权重切换。二者都允许前缀复用，但都不能单凭「支持续采」推断旧动作一定会进入下一轮损失。</p>
+
+<h3 id="partial-prefix" data-anchor="partial-prefix"><span class="sec-index">03</span> 从前缀恢复生成<a class="heading-link" href="#partial-prefix" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>以 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/workers/rollout/llm_server.py#L322-L401">verl V1 异步客户端</a>为例。一次请求的生成上限为 8 个 token，v7 生成 3 个后被中断。客户端把原始 prompt 和已生成的 3 个 ID 拼成新的输入，剩余生成预算为 5。假设续采时引擎已切换到 v8，又生成 3 个 token 后自然结束。</p>
+
 <figure class="concept-fig replay">
-  <div class="tokens"><b>v7 生成</b><span class="gen">1</span><span class="gen">2</span><span class="gen">3</span><i>中断 · 剩余 5</i></div>
-  <div class="tokens"><b>v8 重读</b><span class="idle">1</span><span class="idle">2</span><span class="idle">3</span><i>重建缓存 · 剩余 5</i></div>
+  <div class="fig-title"><b>同一条回答的两次解码</b><span>总预算 8 个 token</span></div>
+  <div class="tokens"><b>v7 采样</b><span class="gen">1</span><span class="gen">2</span><span class="gen">3</span><i>中断，剩余 5</i></div>
+  <div class="tokens"><b>v8 预填充</b><span class="idle">1</span><span class="idle">2</span><span class="idle">3</span><i>重建 KV，剩余 5</i></div>
   <div class="tokens"><b>v8 续采</b><span class="idle">1</span><span class="idle">2</span><span class="idle">3</span><span class="fresh">4</span><span class="fresh">5</span><span class="fresh">6</span><i>结束</i></div>
-  <figcaption>图 C5 · 一次请求的 8 个输出位置. 省略共同的原始输入, 数字是位置, 斜线表示只读的旧前缀. v8 新采 3 个 token 后结束, 还有 2 个位置未用.</figcaption>
+  <div class="tokens"><b>采样来源</b><span class="gen">v7</span><span class="gen">v7</span><span class="gen">v7</span><span class="fresh">v8</span><span class="fresh">v8</span><span class="fresh">v8</span><i>余 2</i></div>
+  <figcaption>图 C8　数字是输出位置，共同的 prompt 已省略。斜线表示重读的前缀。第 4 个 token 由 v8 生成，条件包括此前由 v7 生成的三个 token。</figcaption>
 </figure>
-<p>v8 读完前 3 个 token, 是为了计算第 4 个 token 的条件分布. <strong>重算前缀不会改变前 3 个动作的采样来源.</strong> 在开启 logprob 记录时, 客户端把 v7 返回的前 3 个值和 v8 返回的后 3 个值按位置拼接. 若用 v8 重算的概率覆盖前 3 个值, 就丢掉了它们当时被采到的概率.</p>
-<p><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html#partial-rollout-and-staleness">verl V1 两种异步模式</a>都支持这种续采. 请求重试时也可能使用原来的权重. 客户端会合并生成结果, 并在后端提供版本时记录首尾版本信息. 单看首尾版本, 无法反推出中间每个 token 在哪里切换了权重. 频繁打断长请求还会增加重复预填充的开销.</p>
 
-<h3 id="partial-state" data-anchor="partial-state">续上一次生成, 能否续上整个任务?<a class="heading-link" href="#partial-state" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>客户端能恢复的是一次生成. 要继续完成汇总任务, 还要保留 OpenCode 会话和工作区, 或恢复到一致的状态. 如果工具参数只生成了一半, 就应先补全请求. 如果写入已经执行但响应尚未返回, 就得核对调用记录和文件状态, 避免重复追加一行.</p>
-<p>续采成功也不保证所有位置都参与训练. <a href="https://arxiv.org/html/2501.12599v1#S2.SS6.SSS2">Kimi k1.5 §2.6.2</a> 允许排除部分片段的损失. 旧段只作上下文时, 可以把对应动作的 loss mask 置零. 新旧动作一起训练时, 则要保留各位置的行为概率. 即使任务顺利完成, 仍可能因<a href="#async-debugging">所在组过旧</a>被过滤.</p>
-<p>进程退出后<a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html#prompt-refilling-and-checkpoint-recovery">从 checkpoint 恢复</a>又有不同的边界. verl V1 保留组内已完成的会话, 从保存的 prompt 重新派发未完成的会话. 这时不能假定还会从图 C5 的第 4 个位置继续.</p>
+<p>这里有三类数据，随版本变化的方式各不相同。</p>
+
+<p><strong>Token ID 是已经发生的动作。</strong> 只要分词与模型接口兼容，就可以将它们原样放回输入。续采的长度按原请求累计。把每次重试都当成一次全新请求，会让频繁被中断的样本获得更大的生成预算。</p>
+
+<p><strong>KV cache 是模型对前缀的计算结果。</strong> Transformer 每层缓存的 key 和 value 依赖那一层的投影权重和此前的隐藏状态。换权重后，同一段文本的 KV 也可能不同。为了让第 4 个 token 服从新策略在该前缀下的分布，通常需要用新权重重新预填充。重读会消耗算力，但不会再次扣减输出预算。</p>
+
+<p><strong>行为概率记录了当时怎样采到这个动作。</strong> 若第 3 个 token 在 v7 下的概率是 0.20，在 v8 下重算得到 0.30，前者仍是解释该动作来源时需要的数值。启用 logprob 记录后，客户端把新旧两段的采样 logprob 按位置合并。首尾版本号只能说明版本范围，无法重建每个中断点，也无法替代实际的采样概率。</p>
+
+<h3 id="partial-cost" data-anchor="partial-cost"><span class="sec-index">04</span> 续采的计算代价<a class="heading-link" href="#partial-cost" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>假设原始输入长 P，每轮新生成 m 个 token，完整回答分成 k 段。若每次更换权重都需要完整预填充，此前生成的回答会反复被读入。第一次恢复读 P + m 个位置，第二次恢复读 P + 2m 个位置。相对于不中断的一次生成，额外读入的位置总数为</p>
+<div class="equation">Σ<sub>j = 1 … k−1</sub> (P + jm) = (k − 1)P + mk(k − 1) / 2</div>
+<p>例如输入 4K，每段生成 2K，共 4 段，三次恢复分别读 6K、8K、10K，合计多处理 24K 个前缀位置。这里统计输入位置数，实际耗时还受注意力计算、批处理、前缀缓存以及设备利用率影响。若只是暂停而权重没有改变，缓存又能复用，代价会小得多。</p>
+
+<p>因此，权重发布得越频繁，旧策略继续生成的时间通常越短，但长前缀重建次数也可能越多。只看新生成的 tokens/s 容易忽略这部分成本。更有解释力的是同时观察一次回答的中断次数、重复预填充量、长任务完成率和真正进入更新的有效动作数。</p>
+
+<h3 id="partial-state" data-anchor="partial-state"><span class="sec-index">05</span> 从生成请求到完整 Agent 任务<a class="heading-link" href="#partial-state" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>图 C8 只包含一次模型生成。把它放回代码修复任务，一次中断可能出现在不同位置。若模型还在生成工具参数，工具请求尚未成立，续采只需补齐剩余输出。若测试已经启动，模型此刻可能根本没有待恢复的生成请求。此时需要保留进程、文件、调用 ID 以及等待结果的会话。</p>
+
+<p>更棘手的是补丁已经写入、工具响应却还没返回。若恢复过程把最后一个工具调用无条件重放，追加操作就可能执行两次。恢复时需要依据调用记录或环境状态区分尚未执行、执行中和已完成。模型前缀能够恢复一次生成，沙箱与会话才能恢复一次交互。</p>
+
+<p>训练端还需独立决定旧段的归属。旧段若仅用于提供条件，就保留输入并屏蔽相应动作损失。若需要对整条轨迹学习，则要用各个位置对应的行为概率做校正。最后，完成的轨迹仍可能因所在组过旧被过滤。运行中断点续采也不同于<a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html#prompt-refilling-and-checkpoint-recovery">训练 checkpoint 恢复</a>，后者在该版 verl 中会保留已完成会话、重新派发缺失会话，并不保证从中断的那个 token 继续。</p>
 </section>
 
 <section class="chapter concept" id="policy">
 <h2 data-anchor="policy">策略校正与损失聚合<a class="heading-link" href="#policy" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">一条轨迹在 v7 下开始, 在 v8 下结束. 第 3 个 token 由 v7 采得, 第 4 个则由 v8 采得. 任务最后只有一个分数, 训练器怎样决定每个动作往哪个方向更新, 又给这些动作多大权重?</p>
-<p>先看一个动作的概率, 再看同题多次尝试怎样产生优势, 最后看不同长度的序列如何合成一个损失. 这三步分别需要采样时的条件分布、同题分组和有效动作掩码.</p>
+<p class="lead">一次代码修复可以持续几十轮，最终只有一个测试分数。与此同时，生成早期动作和后期动作的模型可能已经不同。训练器拿到这样一条轨迹，需要把任务级的结果转化为每个动作位置上的梯度。</p>
 
-<h3 id="async-logprobs" data-anchor="async-logprobs">同一个动作的三个概率<a class="heading-link" href="#async-logprobs" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>取<a href="#partial-prefix">图 C5</a> 的第 3 个 token, 记为动作 <var>a</var><sub>t</sub>. 模型当时看到的输入和前两个 token 构成历史 <var>h</var><sub>t</sub>. 以下概率都表示给定同一个历史时选中这个动作的概率. 三个数是教学假设.</p>
-<div class="scroll"><table><thead><tr><th>概率</th><th>由谁计算</th><th>示例</th></tr></thead><tbody>
-<tr><td>μ<sub>t</sub></td><td>实际采到动作的行为策略, 此位置来自 v7</td><td>0.20</td></tr>
-<tr><td>π<sub>old,t</sub></td><td>本轮优化固定的旧策略, 用作 PPO 的比较基准</td><td>0.30</td></tr>
-<tr><td>π<sub>θ,t</sub></td><td>训练器正在更新的策略, 此处已做过一次局部更新</td><td>0.33</td></tr>
-</tbody></table></div>
-<p>在 <a href="https://arxiv.org/html/2505.24298v1#S5.SS2">AReaL §5.2 式 (5)</a> 的解耦 PPO 中, 重要性权重 <var>w</var><sub>t</sub> 衡量旧策略和行为策略的差异, 更新比率 <var>r</var><sub>t</sub> 衡量当前策略相对旧策略的变化. 实现中可以把两个 logprob 相减再取指数, 得到相应的概率比.</p>
-<div class="ratios">
-  <div><b>采样校正</b><span><var>w</var><sub>t</sub> = π<sub>old,t</sub> / μ<sub>t</sub> = 0.30 / 0.20 = <strong>1.5</strong></span></div>
-  <div><b>策略更新</b><span><var>r</var><sub>t</sub> = π<sub>θ,t</sub> / π<sub>old,t</sub> = 0.33 / 0.30 = <strong>1.1</strong></span></div>
-</div>
-<p>两个比值相乘得到 1.65, 恰好等于 π<sub>θ,t</sub> / μ<sub>t</sub>. 但若这个动作的优势为正, PPO 剪裁上界取 1.2, 单独对 1.1 剪裁时还没触及上界, 对乘积 1.65 剪裁时已经超过上界. <strong>先乘再剪裁和分开处理, 会给同一个动作不同的梯度.</strong> 若额外使用冻结的参考模型计算 KL 惩罚, 它又有独立的用途.</p>
-<p><a href="https://verl.readthedocs.io/en/latest/algo/rollout_corr.html">verl 的 bypass 模式</a>可以直接拿行为策略作 PPO 基准, 节省一次旧策略前向计算. 无论采用哪种路径, 都要核对记录的 logprob 对应截断前的模型分布, 还是 top-k 或 top-p 截断并重新归一化后的采样分布. 逐 token 加权只能利用已经访问的历史和采到的动作, 无法补出另一策略本会访问的环境状态, 也无法恢复被采样器排除的动作.</p>
+<p><strong>优势估计决定相对于同题其他尝试，这次结果好多少。概率比决定如何使用由另一个策略采得的动作。损失归一化决定这些动作在整个 batch 中占多大分量。</strong> 任何一项改变，都可能在奖励完全相同的情况下改变模型更新。</p>
 
-<h3 id="async-gradients" data-anchor="async-gradients">终局分数怎样落到动作上?<a class="heading-link" href="#async-gradients" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>假设同一道题独立尝试四次, 每次只保留一条序列, 终局奖励依次为 [1, 0, 0, 1]. 通过的两次高于组均值 0.5, 失败的两次低于组均值. GRPO 可以用这份相对差异作为优势, 也就是相对于同组其他尝试, 这次结果好多少或差多少.</p>
-<p>采用 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/core_algos.py#L304-L331">verl 的普通 GRPO 实现</a>并开启标准差归一化时, <a href="https://docs.pytorch.org/docs/stable/generated/torch.std.html">torch.std 默认计算样本标准差</a>. 四个偏差的平方和为 4 × 0.5² = 1, 除以 4 − 1 再开方得到约 0.577. 忽略分母中的稳定项, 四条优势约为 [+0.866, −0.866, −0.866, +0.866]. 若用总体标准差 0.5, 才会得到 [+1, −1, −1, +1].</p>
-<p>每条序列的优势广播到该条有效的模型动作位置. <a href="#uni-tito">图 C2</a> 中只有第 1、2、6、7 位承担动作损失. 若四次都得同一分数, 中心化后的优势全是零. 反过来, 即使成功轨迹中的动作共享正优势, 也无法由此判定其中每一步都对成功有贡献.</p>
+<h3 id="async-gradients" data-anchor="async-gradients"><span class="sec-index">01</span> 从终局奖励到组内优势<a class="heading-link" href="#async-gradients" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>先把策略版本固定下来，只考虑同一道题的四次独立尝试。第 0 次先出错、再根据失败日志修正，第 3 次直接做对，其余两次都未通过。只用终局验收时，这一组的结果是 [1, 0, 0, 1]。</p>
 
-<h3 id="policy-reduction" data-anchor="policy-reduction">长序列一定占更大权重吗?<a class="heading-link" href="#policy-reduction" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>假设一个 batch 只有两条序列, 去掉工具返回和 padding 后, 各有 2 个和 6 个有效动作 token. 固定每个 token 的损失, 只改变<a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/core_algos.py#L1170-L1214">最后的平均方式</a>, 两条序列对均值的权重就会改变.</p>
-<figure class="concept-fig weights">
-  <b>token-mean</b><div><span class="gen" style="flex:1">短 25%</span><span class="fresh" style="flex:3">长 75%</span></div>
-  <b>seq-mean-token-mean</b><div><span class="gen">短 50%</span><span class="fresh">长 50%</span></div>
-  <figcaption>图 C6 · 两条序列在损失均值中的权重. 上图按有效 token 数分配, 2/8 与 6/8. 下图先在序列内取平均, 再对两条有效序列取平均.</figcaption>
+<p><a href="https://arxiv.org/abs/2402.03300">GRPO</a> 用组内结果构造相对基准。记一组有 G 次尝试，第 i 次的奖励为 Rᵢ，均值为 R̄，标准差为 s。采用标准差归一化时，第 i 次尝试的优势为</p>
+<div class="equation">Aᵢ = (Rᵢ − R̄) / (s + ε)</div>
+<p>ε 是避免分母为零的小量。这里沿用 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/core_algos.py#L304-L331">verl 普通 GRPO</a> 的<a href="https://docs.pytorch.org/docs/stable/generated/torch.std.html">样本标准差</a>。组均值为 0.5，四项离均差的平方和为 1，除以 G − 1 = 3 后开方，s 约为 0.577。忽略 ε，成功和失败的优势分别约为 +0.866 和 −0.866。如果采用总体标准差，才会得到 ±1。</p>
+
+<figure class="concept-fig">
+  <div class="fig-title"><b>四次独立尝试，五条训练序列</b><span>同题 GRPO</span></div>
+  <div class="adv-grid">
+    <b>尝试</b><b>奖励</b><b>优势</b><b>接收优势的序列</b>
+    <span>0</span><span>1</span><strong class="good">+0.866</strong><div><i class="opt">A　初次修改</i><i class="opt">B　纠错</i></div>
+    <span>1</span><span>0</span><strong class="warn">−0.866</strong><div><i class="bad">C　漏计退款</i></div>
+    <span>2</span><span>0</span><strong class="warn">−0.866</strong><div><i class="bad">D　重复计入</i></div>
+    <span>3</span><span>1</span><strong class="good">+0.866</strong><div><i class="opt">E　一次修好</i></div>
+  </div>
+  <figcaption>图 C9　先按 session 比较终局结果，再将优势广播到本次尝试的各段。每一段仍受自己的动作掩码约束，工具输出位置的优势为零。</figcaption>
 </figure>
-<p><strong>序列等权也不自动等于任务等权.</strong> 若一次文件汇总因上下文压缩拆成两条训练序列, 另一次只保留一条, 三条序列等权时, 前一次尝试合计占 2/3. 所以讨论一条长轨迹的权重时, 还要说明它在进入损失计算前被分成了几条序列.</p>
+
+<p>图中有一个看似反常的结果。A 段按订单去重，恰好犯了和 C 段相同的错误，却得到了正优势。原因是终局反馈只观察到「先犯错再纠正」这条完整路径成功了。它无法单独证明第一次修改值得鼓励。这就是长程任务中的<strong>信用分配</strong>问题。增加采样次数能改善组内统计，却不能凭空补上过程监督。</p>
+
+<p>如果所有尝试都成功或都失败，中心化后的优势为零。此时需要区分两种情况。一类题确实已经太容易或太难，另一类题虽然交付物不同，验收器却给不出不同分数。前者可以调整难度分布或过滤零方差组，后者需要改善验证信号。盲目增加同题采样数只会重复支付执行成本。</p>
+
+<h3 id="async-logprobs" data-anchor="async-logprobs"><span class="sec-index">02</span> 同一动作的三种条件概率<a class="heading-link" href="#async-logprobs" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>现在恢复异步采样。取<a href="#partial-prefix">上一章</a>第 3 个 token，记它为 aₜ，把当时模型可见的前缀记为 hₜ。下面三个概率都针对同一个动作、同一份历史。只有计算概率所用的策略不同。</p>
+
+<div class="scroll"><table><thead><tr><th scope="col">记号</th><th scope="col">计算时刻与用途</th><th scope="col">示例概率</th></tr></thead><tbody>
+<tr><td>μₜ</td><td>实际行为策略。推理端在 v7 下采到这个动作</td><td>0.20</td></tr>
+<tr><td>π<sub>old,t</sub></td><td>训练周期开始时的固定策略，作为 PPO 更新的基准</td><td>0.30</td></tr>
+<tr><td>π<sub>θ,t</sub></td><td>当前正在优化的策略，已经做过一次局部更新</td><td>0.33</td></tr>
+</tbody></table></div>
+<p>固定 hₜ 很重要。若采样时用的是压缩摘要，训练时却换回完整日志，两个条件分布在输入上已经不同。即便能够算出两个数值的商，也无法把差异单独解释为策略更新。前面强调保留真实 token 前缀，正是为了使这个比较有意义。</p>
+
+<p>在 <a href="https://arxiv.org/html/2505.24298v1#S5.SS2">AReaL §5.2 的解耦 PPO</a> 中，可以将从行为策略到当前策略的变化分成两段。</p>
+<figure class="concept-fig">
+  <div class="prob-strip"><div><b>行为策略 μ</b><strong>0.20</strong></div><span>× 1.50<br>→</span><div><b>旧策略 π<sub>old</sub></b><strong>0.30</strong></div><span>× 1.10<br>→</span><div><b>当前策略 π<sub>θ</sub></b><strong>0.33</strong></div></div>
+  <div class="math-lines">
+    <div><span>采样校正</span><i>wₜ = π<sub>old,t</sub> / μₜ = 1.50</i></div>
+    <div><span>策略更新</span><i>rₜ = π<sub>θ,t</sub> / π<sub>old,t</sub> = 1.10</i></div>
+  </div>
+  <figcaption>图 C10　两段比率在未经截断时相乘为 1.65。实际计算常用 logprob 之差取指数。wₜ 对本轮参数更新是常数，rₜ 随 θ 变化。</figcaption>
+</figure>
+
+<p>第一段校正旧数据的来源。给定历史 h，若行为分布覆盖目标分布的支持集，将每个动作的贡献乘以目标概率与行为概率之比，求期望时行为概率就会抵消。</p>
+<div class="equation">Σₐ μ(a | h) · [π<sub>old</sub>(a | h) / μ(a | h)] · f(a) = Σₐ π<sub>old</sub>(a | h) · f(a)</div>
+<p>这里 f 表示这个动作对所关心统计量的贡献。这个等式在固定历史下成立。若采样时 top-k 已经把某个目标动作的概率置零，右侧仍需要它，左侧却不可能采到它。还要确认引擎返回的 logprob 究竟对应原始分布还是截断、重归一化后的实际分布。</p>
+
+<p>第二段描述当前参数相对本轮起点的变化。一个周期刚开始时，rₜ 可以等于 1，wₜ 却已经明显偏离 1。若还启用 KL 正则，冻结的参考模型用于约束策略偏离另一个参考分布的程度，不能与这里每个训练周期更新的旧策略混用。</p>
+
+<h3 id="policy-clip" data-anchor="policy-clip"><span class="sec-index">03</span> 重要性权重与 PPO 剪裁<a class="heading-link" href="#policy-clip" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>把优势 Aₜ、两个概率比和动作掩码放在一起，就可以写出一个单 token 目标。以下采用 <a href="https://arxiv.org/abs/1707.06347">PPO 的 clipped surrogate</a>，外乘截断后的重要性权重。为了单独观察剪裁，暂时省略熵和 KL 项。训练器最大化下式，最小化损失时取它的负值。</p>
+<div class="equation">Jₜ = min(wₜ, c) · min{ rₜ Aₜ, clip(rₜ, 1 − δ, 1 + δ) Aₜ }</div>
+<p>c 限制单个旧样本的校正权重，δ 设定 PPO 的剪裁区间。前者在控制重要性采样的方差，后者限制当前策略沿有利方向继续偏离旧策略时能获得的额外收益。它们作用于不同的比率。</p>
+
+<p>沿用图 C10，取 c = 2、δ = 0.2。为了直接比较斜率，先把优势幅度固定为 1。拖动滑块可以改变当前策略给这个动作的概率，点击优势按钮可以切换正负号，观察两种目标分别在什么位置进入平台。</p>
+<figure class="concept-fig" id="clip-demo">
+  <div class="fig-title"><b>剪裁位置与目标函数</b><span>μ = 0.20　π<sub>old</sub> = 0.30</span></div>
+  <div data-enhanced hidden class="clip-input">
+    <label for="policy-prob">当前概率 <output id="prob-out" for="policy-prob">0.33</output></label>
+    <input type="range" id="policy-prob" min="10" max="45" step="1" value="33">
+    <button type="button" id="flip-adv">优势 +1</button>
+  </div>
+  <div class="clip-path"><span>解耦 PPO</span><div><i class="fresh" style="width:55%"></i></div><b>1.65</b></div>
+  <div class="clip-path"><span>直接剪裁</span><div><i class="gen" style="width:40%"></i></div><b>1.20</b></div>
+  <output id="clip-text" aria-live="polite">解耦比率 1.10，仍有梯度。直接比率 1.65，已进入剪裁平台。</output>
+  <figcaption>图 C11　蓝色用旧策略作剪裁基准，紫色直接用行为策略作基准。条长表示目标绝对值，右侧标出有符号的目标值。两者都只计算当前动作的策略项。</figcaption>
+</figure>
+<p>正优势时，解耦目标给出 1.5 × 1.1 = 1.65。直接把乘积送进 PPO，1.65 已超过上界 1.2，目标停在 1.2。前一种目标直到当前概率升到 0.36 才进入平台，后一种在 0.24 就进入平台。<strong>两个未经剪裁的比率代数上相等，剪裁后能否继续更新却不同。</strong></p>
+
+<p>负优势时方向相反。取 Aₜ = −1，当前概率仍为 0.33。直接比率为 1.65，两个候选目标分别是 −1.65 和 −1.2，取较小值得到 −1.65。策略正在提高坏动作的概率，惩罚仍然生效。只有当坏动作的概率已经降得足够多，才会触及下侧平台。将剪裁简单理解为「比率越界就没有梯度」会漏掉这个方向性。</p>
+
+<p><a href="https://verl.readthedocs.io/en/latest/algo/rollout_corr.html">verl 的 bypass PPO</a> 直接用采样概率作为基准，可以省掉单独重算旧策略的前向计算。解耦路径则要让不同 mini-batch 使用一致的旧策略快照。两者的代价同时体现在计算量和目标函数上。</p>
+
+<h3 id="policy-trajectory" data-anchor="policy-trajectory"><span class="sec-index">04</span> 局部校正与整条轨迹的分布<a class="heading-link" href="#policy-trajectory" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>只校正第 t 个 token，前缀 hₜ 仍然来自行为策略。回到补丁任务，只有先选错去重键、再运行测试，模型才会看到「得到 1200」这条观测。若新策略更常一次修好，它到达这个状态的频率也会改变。只调整看到错误以后的动作权重，无法重建到达这个状态的概率。</p>
+
+<p>在任务分布、harness 和环境转移相同且满足支持集条件时，整条路径的重要性比可以写成各模型动作概率比的连乘。环境反馈由相同的条件转移产生，在路径概率相除时抵消。这里以固定的旧策略为目标分布，μₜ 是该位置实际使用的行为概率。计算时先对动作位置的 logprob 差求和，再取指数。</p>
+<div class="equation">W(τ) = exp { Σ<sub>t ∈ 动作</sub> [ log π<sub>old,t</sub> − log μₜ ] }</div>
+<p>假设连续 100 个位置的比率都为 1.02，乘积约为 7.24。若每个都是 0.98，乘积约为 0.133。这个构造例子说明，即便局部偏差很小，长序列上的同向偏差也可能累积成极端权重。逐 token 近似、序列级截断和拒绝采样对偏差、方差与有效样本量有不同影响，不能同时解释成对整条轨迹的精确校正。</p>
+
+<h3 id="policy-reduction" data-anchor="policy-reduction"><span class="sec-index">05</span> 从动作等权到尝试等权<a class="heading-link" href="#policy-reduction" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>最后回到图 C9 的五条序列。假设 A 到 E 分别有 2、4、8、2、4 个有效动作 token，共 20 个。只改变损失求平均的方式，观察每次尝试对最终均值占有的系数。</p>
+<div class="scroll"><table><thead><tr><th scope="col">尝试</th><th scope="col">有效动作数</th><th scope="col">按 token 平均</th><th scope="col">按序列平均</th><th scope="col">按尝试平均</th></tr></thead><tbody>
+<tr><td>0（A、B）</td><td>2 + 4</td><td>30%</td><td>40%</td><td>25%</td></tr>
+<tr><td>1（C）</td><td>8</td><td>40%</td><td>20%</td><td>25%</td></tr>
+<tr><td>2（D）</td><td>2</td><td>10%</td><td>20%</td><td>25%</td></tr>
+<tr><td>3（E）</td><td>4</td><td>20%</td><td>20%</td><td>25%</td></tr>
+</tbody></table></div>
+<p><a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/core_algos.py#L1170-L1214">verl 的 token-mean</a> 对所有有效动作位置求平均。第 1 次尝试虽然只有一条序列，却贡献了 8/20 的权重。<code>seq-mean-token-mean</code> 先在每条序列内求平均，再对有效序列求平均。第 0 次尝试因为跨了两条链，合计占 2/5。若希望四次尝试等权，还需要先按 session 合并各段，再在四次尝试之间取均值。最后一列是这种目标的对照，并非前两种模式的默认行为。</p>
+
+<p>这解释了一个容易在不同框架之间复现出差异的地方。即便同题分数、组内优势和每个 token 的概率都相同，只要一种 harness 更常压缩历史，把长任务拆成更多序列，按序列求平均就可能改变这些任务的相对权重。<strong>优势在哪个层级计算，损失在哪个层级归一化，是两项不同的设计决定。</strong></p>
 </section>
 
 <section class="chapter" id="practice-overview">
@@ -1719,6 +1976,6 @@ python3 -B pipeline.py generate \
   <p class="search-status" role="status" id="search-status">搜索标题、正文、案例和代码。</p>
   <ul class="search-results" aria-label="搜索结果" id="search-results"></ul>
 </dialog>
-<script src="./script.js?v=4"></script>
+<script src="./script.js?v=5"></script>
 </body>
 </html>

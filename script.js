@@ -177,6 +177,42 @@
   systemTheme.addEventListener("change", syncTheme);
   syncTheme();
 
+  // Compare two clipped surrogate objectives for the same sampled action.
+  const demo = document.querySelector("#clip-demo");
+  if (demo) {
+    const probability = demo.querySelector("#policy-prob");
+    const toggle = demo.querySelector("#flip-adv");
+    let advantage = 1;
+    function drawObjectives() {
+      const current = probability.valueAsNumber / 100;
+      const ratios = [current / 0.30, current / 0.20];
+      const labels = ["解耦比率", "直接比率"];
+      const explanations = [];
+      demo.querySelector("#prob-out").textContent = current.toFixed(2);
+      toggle.textContent = advantage === 1 ? "优势 +1" : "优势 −1";
+      demo.querySelectorAll(".clip-path").forEach((row, i) => {
+        const ratio = ratios[i];
+        const clipped = Math.min(1.2, Math.max(0.8, ratio));
+        const weight = i === 0 ? 1.5 : 1;
+        const objective = weight * Math.min(ratio * advantage, clipped * advantage);
+        const distance = advantage * (ratio - 1) - 0.2;
+        const slope = Math.abs(distance) < 1e-9 ? "处于剪裁边界" :
+          distance > 0 ? "已进入剪裁平台" : "仍有梯度";
+        row.querySelector("i").style.width = Math.abs(objective) / 3 * 100 + "%";
+        row.querySelector("b").textContent = objective.toFixed(2);
+        explanations.push(labels[i] + " " + ratio.toFixed(2) + "，" + slope + "。");
+      });
+      demo.querySelector("#clip-text").textContent = explanations.join("");
+    }
+    probability.addEventListener("input", drawObjectives);
+    toggle.addEventListener("click", () => {
+      advantage *= -1;
+      drawObjectives();
+    });
+    drawObjectives();
+  }
+
+
   const normalize = value => value.normalize("NFKC").toLowerCase();
   function collectSearchIndex() {
     const records = [];
