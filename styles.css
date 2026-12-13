@@ -1219,3 +1219,13 @@ table.wide-first th:first-child {
   .eq-definitions dt { font-size: .82rem; }
   .objective-bar a { font-size: .77rem; }
 }
+
+/* Policy objectives align the expectation, loss and any sampling constraint. */
+.policy-objective .main-equation { grid-template-columns: 1.7rem minmax(0,1fr) 1.7rem; margin-block: 1rem; }
+.policy-objective .main-equation .algo-math { font-size: min(1.3rem, 2.36cqi); }
+.policy-objective .equation-where { margin: .65rem 0; }
+.policy-definitions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .45rem 2.2rem; margin: .85rem 0 1.15rem; }
+.policy-definitions .algo-math { margin: 0; font-size: min(1.13rem, 4.8cqi); }
+@container (max-width: 41rem) {
+  .policy-objective .main-equation .algo-math { font-size: min(1.25rem, 4.85cqi); }
+}

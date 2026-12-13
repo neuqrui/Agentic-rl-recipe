@@ -135,6 +135,9 @@
       const parts = tex.split("\\allowbreak");
       function display(source, indent) {
         if (source.includes("\\begin") || !source.includes("\\\\")) return source;
+        // Keep explicit alignment points in the paper layout. On a phone
+        // the continuation lines share one left margin.
+        if (source.includes("&")) return "\\begin{aligned}" + source + "\\end{aligned}";
         const rows = source.split("\\\\");
         return "\\begin{aligned}&" + rows.join("\\\\&" + indent) + "\\end{aligned}";
       }
@@ -142,7 +145,7 @@
       if (parts.length > 1) {
         const compact = document.createElement("div");
         compact.className = "algo-math compact";
-        katex.render(display(parts.join("\\\\"), "\\quad "), compact, options);
+        katex.render(display(parts.join("\\\\").replaceAll("&", ""), "\\quad "), compact, options);
         box.classList.add("wide");
         box.after(compact);
       }
