@@ -1109,3 +1109,46 @@ table.wide-first th:first-child {
   .report-path strong { min-width: 45%; }
   .report-path li + li::before { content: none; }
 }
+
+/* Algorithm notes */
+.chapter-nav details.algo-menu {
+  margin: .18rem 0; padding: 0; border: 0; background: transparent;
+}
+.algo-menu summary { font-weight: 550; padding: .18rem .38rem; }
+.algo-menu .chapter-link { margin-left: .7rem; }
+.algorithm .algo-kicker { font-size: .82rem; color: var(--muted); margin: 0 0 .35rem; }
+.algorithm h2 { overflow-wrap: anywhere; text-wrap: balance; }
+.algorithm h3 { text-wrap: balance; }
+.algorithm i { font-family: "Times New Roman", serif; font-size: 1.07em; }
+.algorithm .algo-note { border-inline-start: 3px solid var(--focus); padding: .15rem .85rem; color: var(--muted); font-size: .93rem; }
+.algo-map { margin: .65rem 0 1.6rem; }
+.algo-map > div { display: grid; grid-template-columns: minmax(9rem, 26%) 1fr; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid var(--line); font-size: .94rem; }
+.algo-map dt { font-weight: 640; }
+.algo-map dd { margin: 0; }
+.algo-math { overflow-x: auto; margin: .7rem 0 1rem; padding: .9rem .4rem; background: var(--surface); border-radius: .3rem; }
+.algo-math math { font-size: 1.18rem; min-width: max-content; margin: 0 auto; }
+.algo-math + .algo-math { margin-top: -.9rem; }
+.gradient-lab { margin: 1.2rem 0; border: 1px solid var(--line); padding: 1.1rem; border-radius: .42rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.gradient-lab input { accent-color: var(--link); cursor: pointer; }
+.grad-controls, .grad-controls div, .grad-scale { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .45rem; }
+#ratio-out { font-weight: bold; color: var(--link); }
+#policy-ratio { display: block; width: 100%; margin: 1rem 0 0; }
+.grad-scale, .gradient-lab figcaption { color: var(--muted); font-size: .82rem; line-height: 1.65; }
+.grad-results { margin: .6rem 0 1rem; }
+.grad-results > div { display: grid; grid-template-columns: 7rem 1fr 3.2rem; align-items: center; gap: .55rem; padding: .25rem 0; }
+.grad-results output { text-align: right; }
+.grad-results span { position: relative; height: 1rem; background: var(--surface); }
+.grad-results span::before { content: ""; position: absolute; inset: -.4rem auto -.4rem 50%; width: 1px; background: var(--muted); }
+.grad-results i { position: absolute; left: 50%; height: 100%; background: var(--focus); border-radius: 0 .15rem .15rem 0; }
+.negative .grad-results i { left: auto; right: 50%; background: #cc7039; border-radius: .15rem 0 0 .15rem; }
+@media (max-width: 720px) {
+  main .algorithm p:not(.tagline):not(.small):not(.refs) { text-align: left; }
+  .algo-map > div { display: block; }
+  .algo-map dd { margin-top: .16rem; }
+  .algo-math math { font-size: 1.02rem; }
+  .gradient-lab { padding: .75rem; }
+  .grad-results > div { grid-template-columns: 5.7rem 1fr 2.6rem; font-size: .8rem; gap: .35rem; }
+}
+@media (max-width: 360px) {
+  .algo-math math { font-size: .93rem; }
+}
