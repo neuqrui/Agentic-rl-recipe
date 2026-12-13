@@ -690,6 +690,109 @@ table.wide-first th:first-child {
   font-size: .84rem;
   line-height: 1.65;
 }
+/* Harbor file layout. The tree lines track row heights when labels wrap. */
+.harbor-tree { --indent: 1.42rem; --branch: color-mix(in srgb, var(--muted) 42%, var(--paper)); }
+.harbor-tree ul { list-style: none; margin: 0; padding-left: var(--indent); }
+.harbor-tree li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 49%;
+  margin: 0;
+  text-align: left;
+  align-items: center;
+}
+.harbor-tree li > ul { grid-column: 1 / -1; }
+.harbor-tree li::before, .harbor-tree li::after {
+  content: "";
+  position: absolute;
+  left: calc(-.75 * var(--indent));
+  top: 0;
+  border-left: 1px solid var(--branch);
+  height: 1.06rem;
+  width: calc(.56 * var(--indent));
+  border-bottom: 1px solid var(--branch);
+}
+.harbor-tree li:not(:last-child)::after { height: 100%; border-bottom: none; }
+.harbor-tree .ht-root, .harbor-tree li > :is(b, a) {
+  font: 600 .89rem/2.12rem var(--mono);
+  width: fit-content;
+}
+.harbor-tree .ht-root { color: var(--heading); }
+.harbor-tree li > span { color: var(--muted); font-size: .85rem; }
+.harbor-tree li li > span { margin-left: calc(-.49 * var(--indent)); }
+.harbor-tree b + span { font-weight: 600; }
+.harbor-map, .harbor-trial { background: var(--paper); }
+.hb-inputs, .hb-trials { display: grid; gap: .8rem; text-align: center; }
+.hb-inputs { grid-template-columns: repeat(3, 1fr); }
+.hb-trials { grid-template-columns: 1fr 1fr; }
+.hb-inputs > div, .hb-trials > div, .hb-job, .hb-result {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: .36rem;
+  padding: .52rem .35rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem .9rem;
+}
+.hb-inputs > div { flex-direction: column; gap: .12rem; }
+.hb-inputs span { color: var(--muted); font-size: .84rem; }
+.hb-job, .hb-result { margin-top: 1.65rem; position: relative; color: var(--green); background: var(--ok-bg); border-color: var(--ok-border); }
+.hb-job { margin-bottom: 1.65rem; color: var(--link); border-color: var(--accent-border); background: var(--accent-soft); }
+.hb-job::before, .hb-job::after, .hb-result::before, .harbor-trial li + li::before {
+  position: absolute;
+  content: "↓";
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  color: var(--muted);
+  font: 500 1.12rem/1.65rem var(--text);
+}
+.hb-job::after { bottom: auto; top: 100%; }
+.hb-trials span { background: var(--paper); border: 1px solid var(--line); border-radius: .25rem; padding: .14rem .55rem; }
+.harbor-trial ol { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.6rem; padding: 0; margin: 0; list-style: none; }
+.harbor-trial li {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: .45rem;
+  position: relative;
+  text-align: center;
+  background: var(--surface);
+  border-radius: .38rem;
+  border-top: 3px solid var(--focus);
+  margin: 0;
+  padding: .68rem .42rem;
+  font-size: .85rem;
+}
+.harbor-trial li:nth-child(n+3) { border-color: var(--green); }
+.harbor-trial li + li::before { content: "→"; top: 50%; left: -.8rem; bottom: auto; transform: translate(-50%,-50%); }
+.harbor-trial code { font-size: .78rem; background: var(--paper); padding: .25rem 0; }
+@container (max-width: 47rem) {
+  .harbor-trial ol { grid-template-columns: 1fr; }
+  .harbor-trial li { grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: .16rem; text-align: left; align-items: center; padding: .65rem; border-top: none; border-left: 3px solid var(--focus); }
+  .harbor-trial li + li::before { content: "↓"; top: -.8rem; left: 50%; }
+  .harbor-trial li span { grid-area: 2 / 1 / 3 / -1; }
+  .harbor-trial li code { grid-area: 1 / 2; padding: .2rem .36rem; }
+}
+@container (max-width: 36rem) {
+  .harbor-tree { --indent: 1.08rem; }
+  .harbor-tree li { display: block; }
+  .harbor-tree li > span, .harbor-tree li li > span { display: block; margin: -.24rem 0 .24rem; font-size: .78rem; }
+  .harbor-tree li > ul { margin-top: -.2rem; }
+  .harbor-tree li:not(:last-child)::after { height: calc(100% + .24rem); }
+  .harbor-tree .ht-root, .harbor-tree li > :is(b, a) { font-size: .81rem; }
+  .hb-inputs, .hb-trials { gap: .4rem; }
+  .hb-inputs { grid-template-columns: 1fr; }
+  .hb-inputs > div { flex-direction: row; justify-content: space-between; padding: .48rem .58rem; }
+  .hb-inputs span, .hb-trials span { font-size: .78rem; }
+  .hb-trials > div { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem .12rem; }
+  .hb-trials b { grid-column: 1 / -1; }
+  .hb-trials span { padding-inline: 0; }
+  .hb-result { text-align: center; }
+  #harbor .code-wrap pre { font-size: .74rem; padding: 2.45rem .54rem .8rem; white-space: pre-wrap; }
+  #harbor pre code { white-space: pre-wrap; }
+}
+
 .uni-overview > a { display: block; background: #fff; border-radius: .3rem; padding: .8rem; }
 .uni-overview img { display: block; width: 100%; height: auto; }
 .gateway-figure, .harness-figure { background: var(--paper); }

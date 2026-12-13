@@ -10,7 +10,7 @@
 - **文档阅读体验**：三栏式文档布局（章节导航 + 正文 + 右侧本页大纲）、浅色 / 深色主题切换、按 `/` 打开全文搜索、章节翻页、小节直达链接与代码块一键复制。
 - **技术报告**：K2-Horizon、MiMo-V2.6、Kimi K3、IQuest-Q1 及后训练路线对照。
 - **[Agent Benchmarks](https://neuqrui.github.io/Agentic-rl-recipe/#benchmarks)** 按编程、工具调用与自动化、搜索与研究、电脑操作、专业工作五类任务介绍评测协议与评分方式，附 11 个公开题例和运行环境说明。
-- **系统与实现**：异步 RL 与 partial rollout、Uni-Agent（Gateway 与 TITO）、Harbor 与 OpenCode 运行环境。
+- **系统与实现**：[Harbor 任务目录与执行流程](https://neuqrui.github.io/Agentic-rl-recipe/#harbor)、Agent Harness、Harness RL、Async RL 与 Partial Rollout。
 - **最小复现实践**：面向办公任务的最小 Agent 后训练复现蓝图（数据构造 → SFT → RL），现已完整记录办公任务四阶段合成、离线轨迹采集、双层验证器架构、27B vs 4B 基线实测与 7 条一线工程排坑经验（含 3 张自适应深浅主题 SVG 流程图与对比图）。
 - **项目与面试**：六张 H200 实验复现规划、办公文件任务示例与面试复习题。
 

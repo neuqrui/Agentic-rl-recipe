@@ -6,7 +6,7 @@
 <title>Agentic RL 学习笔记</title>
 <meta name="description" content="长程 Agent RL 的训练方法、编程、工具调用、搜索、电脑操作与专业工作五类 Agent 评测、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="./styles.css?v=11">
+<link rel="stylesheet" href="./styles.css?v=12">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -45,6 +45,7 @@
 <a class="chapter-link" href="#benchmarks-work">Professional Work</a>
 </div>
 <div class="nav-group"><h2>Concepts</h2>
+<a class="chapter-link" href="#harbor">Harbor</a>
 <a class="chapter-link" href="#harness">Agent Harness</a>
 <a class="chapter-link" href="#uni">Harness RL</a>
 <a class="chapter-link" href="#async">Async RL</a>
@@ -422,23 +423,6 @@
 
 <p>实际复现时，我会先确认任务版本和计分的 Task ID，再记录模型版本、<a href="#harness">Harness</a>、可用工具、网络权限、上下文与时间预算。如果有任务超时或环境启动失败，还要说明这些任务是否计入分母。</p>
 
-<details class="case-fold" id="bench-resources">
-<summary>磁盘预算与 Harbor 环境自检</summary>
-<div class="case-body">
-<p>Docker 的镜像层可以共享，单题 <code>storage_mb</code> 表示容器配额。估算主机空间时，可以抽取几个不同仓库的任务，记录镜像增量、并发写入峰值、独立 Verifier 环境与日志体积。下表不含模型权重。</p><div class="scroll"><table><thead><tr><th scope="col">评测</th><th scope="col">资源与估算依据</th></tr></thead><tbody>
-<tr><th scope="row">Terminal-Bench</th><td>社区复现 2.0 时拉取镜像约 75 GB。2.1 和 4.0 应按各自的任务清单实测，部分任务还要拉取单独的 Verifier 镜像。</td></tr>
-<tr><th scope="row">SWE-bench 系列</th><td>官方 Docker 指南列出了磁盘需求，实际占用随任务子集变化。Pro V2 和 SWE-Atlas 使用各自的仓库与镜像清单。</td></tr>
-<tr><th scope="row">DeepSWE</th><td><a href="#deep">Obsidian Linter</a> 任务的容器配额为 20 GiB，验证时另起干净环境。</td></tr>
-<tr><th scope="row">AutomationBench</th><td>本地 Python Runner 主要占用依赖、模拟数据和轨迹日志空间。</td></tr>
-<tr><th scope="row">SkillsBench 与 GDPval-AA</th><td>分开统计附件、共享镜像和并发工作区。</td></tr>
-<tr><th scope="row">OfficeQA Pro / Pro V2</th><td>原始 PDF 分别约 4 GB 和 13.3 GB，另计解析文本与检索索引。</td></tr>
-</tbody></table></div><p>拉取镜像前后分别记录 Docker 占用，避免重复统计共享层。</p><pre><code>docker info --format '{{.DockerRootDir}}'
-docker system df -v
-df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
-<p class="refs"><a href="https://github.com/graphwork/wg/blob/main/terminal-bench/docs/RUNBOOK.md">Terminal-Bench 2.0 社区复现</a> · <a href="https://www.tbench.ai/news/terminal-bench-2-1">Terminal-Bench 2.1 发布说明</a> · <a href="https://github.com/SWE-bench/SWE-bench/blob/main/docs/guides/docker_setup.md">SWE-bench 官方 Docker 指南</a> · <a href="https://huggingface.co/datasets/databricks/officeqa">OfficeQA 数据卡</a> · <a href="https://huggingface.co/datasets/databricks/officeqa-pro-v2">Pro V2 数据卡</a></p><p>在 Terminal-Bench 2.1 中，可以先让 Harbor 的 Oracle Agent 执行参考解，检查环境和 Verifier 能否正常工作。</p><pre><code>git clone https://github.com/harbor-framework/terminal-bench-2-1.git
-harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</code></pre>
-<p class="refs"><a href="https://github.com/harbor-framework/terminal-bench-2-1#reproduce-the-benchmark">Terminal-Bench 2.1 运行指南</a> · <a href="https://github.com/harbor-framework/docs/blob/main/cli/run.mdx">Harbor CLI</a></p></div></details>
-
 <details class="case-fold" id="benchmarks-glossary"><summary>Task ID、Harness 与 Verifier</summary>
 <div class="case-body"><dl><dt>Task ID</dt><dd>定位某个版本中的一道题，通常对应任务目录或数据行。</dd>
 <dt>Harness</dt><dd>组织模型输入、执行工具并维护会话的程序，详见 <a href="#harness">Agent Harness</a>。</dd>
@@ -759,6 +743,160 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <p>这里有两个不同的参照系。GDPval 原始评测可以讨论模型产物相对专业人员作品的胜负与平局，GDPval-AA 的 Elo 描述模型在给定对手集合里的相对表现。Elo 相差多少分，不能直接解释成多完成了多少道任务。</p>
 
+</section>
+
+<section class="chapter concept" id="harbor">
+<h2 data-anchor="harbor">Harbor<a class="heading-link" href="#harbor" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead"><a href="https://github.com/harbor-framework/harbor">Harbor</a> 是 Terminal-Bench 团队开发的 Agent 评测与训练框架。它把一道任务的指令、运行环境和验收逻辑组织在同一个目录里。给定这个目录，我们就可以在相同的初始条件下运行不同的 Agent，收集它们的执行轨迹，并用同一套规则给结果打分。</p>
+
+<p>读技术报告时，我们经常会看到“导出为 Harbor 格式”这样的描述。<a href="https://arxiv.org/html/2612.11484v1#S6.SS1.SSS1">MiniMax-M4 的 MSynth</a> 用 <strong>Query、World、Verifier</strong> 描述一道任务，分别对应用户目标、可交互的环境和验收规则。<a href="https://arxiv.org/html/2611.21003v1#S5.SS6">K2-Horizon 的 PRism</a> 在构建仓库修复任务时，先验证原始代码无法通过测试、应用参考补丁后可以通过，再把通过筛选的任务导出为 Harbor 格式。</p>
+
+<p>这里可以把 Harbor 分成两部分来理解。<strong>Task Format</strong> 规定一道题如何打包，其他兼容这一格式的系统也能读取任务。<strong>Harbor Runner</strong> 负责把任务跑起来，包括创建 Sandbox、调用 Agent、执行验证和汇总结果。技术报告中提到采用 Harbor 格式时，还需要单独看它用什么系统调度 Rollout 和更新模型。</p>
+
+<h3 id="harbor-task" data-anchor="harbor-task">Task 目录结构<a class="heading-link" href="#harbor-task" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>一个 <strong>Task</strong> 对应一道可独立运行的题目。我们以 Terminal-Bench 2.1 的 <a href="https://github.com/harbor-framework/terminal-bench-2-1/tree/main/tasks/count-dataset-tokens">count-dataset-tokens</a> 为例。题目要求 Agent 筛选数据集中的指定样本，用给定的 Tokenizer 统计两列文本的 token 总数，最后将结果写入 <code>/app/answer.txt</code>。下面列出了这道 Linux 单步任务中与执行和评分有关的文件。</p>
+
+<figure class="concept-fig harbor-tree" id="harbor-files">
+  <div class="ht-root">count-dataset-tokens/</div>
+  <ul>
+    <li><a href="https://github.com/harbor-framework/terminal-bench-2-1/blob/main/tasks/count-dataset-tokens/instruction.md">instruction.md</a><span>Agent 收到的任务指令</span></li>
+    <li><a href="https://github.com/harbor-framework/terminal-bench-2-1/blob/main/tasks/count-dataset-tokens/task.toml">task.toml</a><span>任务配置、资源与超时</span></li>
+    <li><b>environment/</b><span>初始运行环境</span>
+      <ul><li><a href="https://github.com/harbor-framework/terminal-bench-2-1/blob/main/tasks/count-dataset-tokens/environment/Dockerfile">Dockerfile</a><span>构建镜像，指定工作目录</span></li></ul>
+    </li>
+    <li><b>solution/</b><span>可选的参考解</span>
+      <ul><li><a href="https://github.com/harbor-framework/terminal-bench-2-1/blob/main/tasks/count-dataset-tokens/solution/solve.sh">solve.sh</a><span>Oracle Agent 的执行入口</span></li></ul>
+    </li>
+    <li><b>tests/</b><span>验收与评分</span>
+      <ul>
+        <li><a href="https://github.com/harbor-framework/terminal-bench-2-1/blob/main/tasks/count-dataset-tokens/tests/test.sh">test.sh</a><span>运行测试并写出 Reward</span></li>
+        <li><a href="https://github.com/harbor-framework/terminal-bench-2-1/blob/main/tasks/count-dataset-tokens/tests/test_outputs.py">test_outputs.py</a><span>读取并检查答案文件</span></li>
+      </ul>
+    </li>
+  </ul>
+  <figcaption><code>/app/answer.txt</code> 是 Agent 运行时生成的交付物。</figcaption>
+</figure>
+
+<p><strong>指令和配置面向不同的读者。</strong> <code>instruction.md</code> 告诉 Agent 需要统计哪些样本、使用哪个 Tokenizer、把结果写到哪里。Runner 从 <code>task.toml</code> 读取镜像、资源和时间限制。这道题的配置采用 <code>schema_version = "1.1"</code>，在 <code>[agent]</code> 和 <code>[verifier]</code> 中分别将 <code>timeout_sec</code> 设为 900，两个阶段各自计时。</p>
+
+<p><strong>参考解和验收脚本也各有用途。</strong> <code>solution/solve.sh</code> 展示一种能生成正确结果的做法，<code>tests/test.sh</code> 决定如何判断提交物。这里的测试只读取答案文件，检查其中是否包含预期数字。即使 Agent 的程序与参考解完全不同，也可以通过测试。反过来，单凭这个分数，我们无法确认 Agent 实际使用了题目要求的 Tokenizer。</p>
+
+<p class="config-note"><a href="https://docs.harborframework.com/tasks/overview">Harbor Task 规范</a>允许不同的目录布局。<code>solution/</code> 可省略。若 <code>task.toml</code> 已指定 <code>environment.docker_image</code>，也可省略 <code>environment/</code>。<code>test_outputs.py</code> 是这道题选用的测试文件，其他任务可以由 <code>test.sh</code> 调用不同的评分程序。</p>
+
+<h3 id="harbor-job" data-anchor="harbor-job">Dataset、Job 与 Trial<a class="heading-link" href="#harbor-job" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>Harbor 用 <strong>Dataset</strong> 组织一组 Task，用 <strong>Job</strong> 描述一次批量运行。Job 选定任务、Agent、模型和每题尝试次数，再把工作拆成多个 <strong>Trial</strong>。一个 Trial 就是一个 Agent 对一道 Task 的一次尝试。</p>
+
+<figure class="concept-fig harbor-map">
+  <div class="hb-inputs">
+    <div><b>Dataset</b><span>选取 Task A、B</span></div>
+    <div><b>Agent + Model</b><span>固定一组配置</span></div>
+    <div><b>Attempts</b><span>每题独立运行两次</span></div>
+  </div>
+  <div class="hb-job"><b>Job</b><span>调度 4 个 Trial</span></div>
+  <div class="hb-trials">
+    <div><b>Task A</b><span>Trial A₁</span><span>Trial A₂</span></div>
+    <div><b>Task B</b><span>Trial B₁</span><span>Trial B₂</span></div>
+  </div>
+  <div class="hb-result">按题汇总各次尝试的结果</div>
+  <figcaption>图 H1　一个 Job 中的两道任务与四次尝试。</figcaption>
+</figure>
+
+<p>图中有两道题、四次尝试。即使 A₁ 在完成任务前调用了十次模型，A₁ 仍然只算一个 Trial。A₂ 从同一道题的初始环境重新开始。我们做<a href="#benchmarks-reproducibility">多次采样统计</a>时，就能区分同一尝试中的多轮交互和同一题上的多次独立尝试。</p>
+
+<p><a href="https://docs.harborframework.com/jobs/run-a-job">Job 配置</a>还可以限制同时运行的 Trial 数。并发度决定同一时刻需要多少份环境，尝试次数决定需要收集多少份结果。把四次尝试分两批执行，任务数和计划执行的 Trial 数都保持不变。</p>
+
+<h3 id="harbor-environment" data-anchor="harbor-environment">Environment 与 Sandbox<a class="heading-link" href="#harbor-environment" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><a href="https://docs.harborframework.com/tasks/environment">Environment</a> 描述任务开始时要提供的程序、文件和服务。<strong>Sandbox</strong> 是运行时为一次尝试创建的隔离环境。同一份镜像可以重复使用，每个 Trial 在自己的工作区里读写文件。</p>
+
+<p>以目录树里的 Dockerfile 为例，它指定 Python 基础镜像并把工作目录设为 <code>/app</code>。<code>task.toml</code> 同时给出了预构建镜像，支持它的后端通常可以直接拉取。对于同时依赖应用服务和数据库的任务，还可以用 <code>environment/docker-compose.yaml</code> 定义多个容器。复现这类任务时，数据库和挂载卷里的初始数据也需要一起恢复。</p>
+
+<p>任务目录和 Agent 的工作区有不同的边界。出题者把题面、参考解和验收脚本放在同一目录，Runner 按阶段使用这些文件。构建 Agent 镜像时，只需放入解题所需的数据和依赖。若将整个任务目录复制进工作区，参考答案和隐藏测试也会随之暴露。</p>
+
+<h3 id="harbor-agent" data-anchor="harbor-agent">Agent 与 Harness 接入<a class="heading-link" href="#harbor-agent" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>Harbor 的 Agent 接口负责把任务指令交给具体的 <a href="#harness">Harness</a>，并让它在指定 Sandbox 中完成任务。同一份 Task 可以交给 OpenCode、Codex 等<a href="https://docs.harborframework.com/agents/pre-integrated-agents">已接入的 Agent</a>。切换 Harness 时，任务的初始状态和验收规则可以保持一致。</p>
+<div class="scroll"><table><thead><tr><th scope="col">接入方式</th><th scope="col">Agent Loop 在哪里运行</th><th scope="col">如何操作工作区</th></tr></thead><tbody>
+<tr><td>Installed Agent</td><td>Harbor 在任务环境内安装并启动 Agent CLI。</td><td>CLI 直接在环境内读取文件、运行命令。</td></tr>
+<tr><td>External Agent</td><td>Agent Loop 在任务环境外的 Harbor 进程中运行。</td><td>通过 <code>BaseEnvironment</code> 接口在 Sandbox 中执行操作。</td></tr>
+</tbody></table></div>
+<p>这两种<a href="https://docs.harborframework.com/agents/custom-agents">接入方式</a>描述的是 Agent Loop 的运行位置。以 Installed Agent 为例，CLI 可以运行在任务容器里，模型推理仍由远端服务完成。比较不同配置时，我们要分别记录 Harness、模型端点和工具权限。</p>
+
+<h3 id="harbor-verifier" data-anchor="harbor-verifier">Verifier 与 Reward<a class="heading-link" href="#harbor-verifier" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>Verifier 按任务定义读取 Agent 留下的文件或环境状态，执行测试并写出 Reward。对于单步 Linux 任务，<a href="https://docs.harborframework.com/tasks/verifier"><code>tests/test.sh</code></a> 是验收入口。测试工具可以生成完整的诊断报告，Harbor 则从约定路径读取数值结果。</p>
+<figure class="concept-fig harbor-trial">
+  <ol>
+    <li><b>准备环境</b><span>启动 Sandbox</span><code>task.toml</code></li>
+    <li><b>执行任务</b><span>Agent 写入答案</span><code>/app/answer.txt</code></li>
+    <li><b>验收结果</b><span>Pytest 检查答案</span><code>tests/test.sh</code></li>
+    <li><b>记录得分</b><span>写入 0 或 1</span><code>reward.txt</code></li>
+  </ol>
+  <figcaption>图 H2　count-dataset-tokens 的一次 Trial。</figcaption>
+</figure>
+
+<p>上图使用<a href="https://docs.harborframework.com/tasks/separate-verifier">共享环境验证</a>。Agent 结束后，Harbor 将测试文件放到同一个 Sandbox 的 <code>/tests/</code> 中，Verifier 可以直接读取 <code>/app/answer.txt</code>。若任务采用独立环境验证，两个 Sandbox 的文件系统彼此隔离，出题者就需要明确哪些文件会交给 Verifier。</p>
+<div class="scroll"><table><thead><tr><th scope="col">验证模式</th><th scope="col">Verifier 能读取的内容</th><th scope="col">适用场景</th></tr></thead><tbody>
+<tr><td><code>shared</code></td><td>沿用 Agent 的容器，直接检查运行后的工作区和服务状态。</td><td>验收原环境中的配置、进程或数据库变化。</td></tr>
+<tr><td><code>separate</code></td><td>独立启动验证环境，接收指定的 Artifacts 和发布到 <code>/logs/artifacts/</code> 的文件。</td><td>在干净的依赖环境里重跑提交代码，或用专用软件验收交付物。</td></tr>
+</tbody></table></div>
+<p>如果把图 H2 的任务改成独立验证，我们需要把 <code>/app/answer.txt</code> 声明为 Artifact，让 Harbor 把它复制到验证环境中的相同路径。只在 Agent 的工作区写出这个文件，另一个容器里的测试仍然会因找不到文件而失败。</p>
+
+<p class="config-note">按当前<a href="https://docs.harborframework.com/tasks/configuration">配置规范</a>，同时省略 <code>verifier.environment_mode</code> 和 <code>[verifier.environment]</code> 时使用共享验证。用 <code>harbor task init</code> 新建的任务模板会显式配置独立验证。阅读已有任务时，应以实际配置为准。</p>
+
+<p><strong>Reward 与运行状态需要分别记录。</strong> <code>/logs/verifier/reward.txt</code> 保存单个数值，<code>/logs/verifier/reward.json</code> 可以保存多个具名数值，两者同时存在时 Harbor 优先读取 JSON。Verifier 正常写出 0 表示本题按规则得了零分。脚本异常退出、超时或没有生成有效的 Reward 文件，则要先检查验证过程，不能据此认定 Agent 做错了题。</p>
+
+<h3 id="harbor-trajectory" data-anchor="harbor-trajectory">Trajectory 与多步任务<a class="heading-link" href="#harbor-trajectory" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>一次 Trial 的 Reward 描述完成情况，Trajectory 记录 Agent 如何得到这个结果。支持 <a href="https://docs.harborframework.com/agents/atif">ATIF</a>（Agent Trajectory Interchange Format）的 Agent 会在 Trial 结果中写出 <code>agent/trajectory.json</code>，保存消息、工具调用、观测等信息。用它可以回看模型做过哪些操作。若要把轨迹直接用于策略训练，还需要核对是否记录了真实采样的 token ID、动作掩码和所需的采样概率。</p>
+
+<p>一个 Task 即使只给出一条指令，Agent 也可以连续调用多次模型和工具。Harbor 的 <a href="https://docs.harborframework.com/tasks/multi-step">Multi-step Task</a> 则由出题者预先定义多个阶段，每个阶段都有独立的指令，也可以单独设置验收条件。根目录的 <code>task.toml</code> 用 <code>[[steps]]</code> 声明执行顺序，每个阶段的名称对应 <code>steps/</code> 下的一个子目录。</p>
+
+<details class="case-fold" id="harbor-steps">
+<summary>多步任务的目录结构与阶段评分</summary>
+<div class="case-body">
+<p>下面是一道两阶段任务的目录示意。第一步生成中间文件，第二步在此基础上完成交付。两步共用环境定义，各自提供题面和测试入口。</p>
+<pre><code>my-task/
+├── task.toml
+├── environment/
+│   └── Dockerfile
+└── steps/
+    ├── prepare/
+    │   ├── instruction.md
+    │   └── tests/
+    │       └── test.sh
+    └── deliver/
+        ├── instruction.md
+        └── tests/
+            └── test.sh</code></pre>
+<p>每个阶段必须提供 <code>instruction.md</code>，可以按需加入 <code>tests/</code>、<code>solution/</code> 和 <code>workdir/</code>。如果第二步需要额外的输入文件，可以放进 <code>steps/deliver/workdir/</code>，Harbor 会在该阶段开始前把它们复制到工作目录。</p>
+<p>当后续步骤依赖前一步的结果时，可以用 <code>min_reward</code> 设置继续执行的最低得分。<code>multi_step_reward_strategy</code> 设为 <code>mean</code> 时，对可用的阶段评分取平均，设为 <code>final</code> 时取最后一个已执行阶段的结果。未执行的阶段不参与汇总。</p>
+</div>
+</details>
+
+<h3 id="harbor-checks" data-anchor="harbor-checks">Oracle 与任务自检<a class="heading-link" href="#harbor-checks" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>我们可以用 <a href="https://docs.harborframework.com/tasks/solution">Oracle Agent</a> 运行参考解，再用 Nop Agent 在不做任何操作的情况下执行相同的验收流程。对于初始状态尚未达标的二元任务，预期 Oracle 得 1，Nop 得 0。前者检查题目是否可解，后者检查初始环境是否已经满足条件，或测试是否放过了空提交。</p>
+
+<p>下面的命令以已安装 Harbor、Docker 可用的环境为前提。这道题还需要联网获取数据、Tokenizer 和依赖。</p>
+<pre><code>git clone https://github.com/harbor-framework/terminal-bench-2-1.git
+cd terminal-bench-2-1
+harbor run -p tasks/count-dataset-tokens -a oracle
+harbor run -p tasks/count-dataset-tokens -a nop</code></pre>
+<p class="refs"><a href="https://github.com/harbor-framework/terminal-bench-2-1#reproduce-the-benchmark">Terminal-Bench 2.1 运行指南</a> · <a href="https://github.com/harbor-framework/docs/blob/main/cli/run.mdx">Harbor CLI</a></p>
+
+<p>Oracle 和 Nop 只覆盖了两种输入。对要投入训练的任务，还需要检查其他正确解法能否通过，以及看似符合格式、实际内容错误的提交会不会得分。回到开头的计数任务，检查预期数字是否出现，与要求文件里只有一个正确的整数，两种判定就会接受不同的答案。</p>
+
+<details class="case-fold" id="bench-resources">
+<summary>Docker 磁盘预算与环境占用</summary>
+<div class="case-body">
+<p>Docker 的镜像层可以共享，单题 <code>storage_mb</code> 表示容器配额。估算主机空间时，可以抽取几个不同仓库的任务，记录镜像增量、并发写入峰值、独立 Verifier 环境与日志体积。下表列出常见任务和对照评测的开销，不含模型权重。</p><div class="scroll"><table><thead><tr><th scope="col">评测</th><th scope="col">资源与估算依据</th></tr></thead><tbody>
+<tr><th scope="row">Terminal-Bench</th><td>社区复现 2.0 时拉取镜像约 75 GB。2.1 和 4.0 应按各自的任务清单实测，部分任务还要拉取单独的 Verifier 镜像。</td></tr>
+<tr><th scope="row">SWE-bench 系列</th><td>官方 Docker 指南列出了磁盘需求，实际占用随任务子集变化。Pro V2 和 SWE-Atlas 使用各自的仓库与镜像清单。</td></tr>
+<tr><th scope="row">DeepSWE</th><td><a href="#deep">Obsidian Linter</a> 任务的容器配额为 20 GiB，验证时另起干净环境。</td></tr>
+<tr><th scope="row">AutomationBench</th><td>本地 Python Runner 主要占用依赖、模拟数据和轨迹日志空间。</td></tr>
+<tr><th scope="row">SkillsBench 与 GDPval-AA</th><td>分开统计附件、共享镜像和并发工作区。</td></tr>
+<tr><th scope="row">OfficeQA Pro / Pro V2</th><td>原始 PDF 分别约 4 GB 和 13.3 GB，另计解析文本与检索索引。</td></tr>
+</tbody></table></div><p>拉取镜像前后分别记录 Docker 占用，避免重复统计共享层。</p><pre><code>docker info --format '{{.DockerRootDir}}'
+docker system df -v
+df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
+<p class="refs"><a href="https://github.com/graphwork/wg/blob/main/terminal-bench/docs/RUNBOOK.md">Terminal-Bench 2.0 社区复现</a> · <a href="https://www.tbench.ai/news/terminal-bench-2-1">Terminal-Bench 2.1 发布说明</a> · <a href="https://github.com/SWE-bench/SWE-bench/blob/main/docs/guides/docker_setup.md">SWE-bench 官方 Docker 指南</a> · <a href="https://huggingface.co/datasets/databricks/officeqa">OfficeQA 数据卡</a> · <a href="https://huggingface.co/datasets/databricks/officeqa-pro-v2">Pro V2 数据卡</a></p>
+</div></details>
 </section>
 
 <section class="chapter concept" id="harness">
