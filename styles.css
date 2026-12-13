@@ -1070,3 +1070,42 @@ table.wide-first th:first-child {
   .fig-key span { padding-inline: .38rem; font-size: .75rem; }
 }
 @media print { .concept-fig { print-color-adjust: exact; } }
+
+/* Technical reports */
+.report-path {
+  display: flex;
+  list-style: none;
+  margin: 1.35rem 0 1.8rem;
+  padding: .9rem 0;
+  border-block: 1px solid var(--line);
+}
+.report-path li {
+  flex: 1;
+  position: relative;
+  text-align: center;
+  margin: 0;
+  line-height: 1.55;
+  font-size: .91rem;
+}
+.report-path strong { display: block; color: var(--link); }
+.report-path span { font-size: .82rem; color: var(--muted); }
+.report-path li + li::before {
+  content: "→";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--focus);
+}
+.report .chart img { background: #fff; }
+.report .num :is(td, th):first-child { min-width: 7.5rem; }
+.report :is(h3, h4) { text-wrap: balance; }
+.report .num th { white-space: nowrap; }
+.report .refs { line-height: 1.85; }
+@media (max-width: 720px) {
+  main .report p:not(.tagline):not(.small):not(.refs) { text-align: left; }
+  .report-path { flex-direction: column; gap: .46rem; padding: .75rem 0; }
+  .report-path li { display: flex; align-items: baseline; text-align: left; }
+  .report-path strong { min-width: 45%; }
+  .report-path li + li::before { content: none; }
+}
