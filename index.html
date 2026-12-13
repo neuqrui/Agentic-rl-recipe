@@ -6,7 +6,7 @@
 <title>Agentic RL 学习笔记</title>
 <meta name="description" content="长程 Agent RL 的训练方法、Agentic Coding 与 General Agent 评测集、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="./styles.css?v=8">
+<link rel="stylesheet" href="./styles.css?v=9">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -578,9 +578,43 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <section class="chapter concept" id="harness">
 <h2 data-anchor="harness">Agent Harness<a class="heading-link" href="#harness" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">在基于大语言模型的 Agent 系统中，可以用 <strong>Agent = LLM + Harness</strong> 描述两者的分工。LLM 根据当前输入生成回答或工具调用。Harness 是模型外部的运行程序，负责构造输入、执行动作、维护状态，并决定何时继续调用模型或结束任务。</p>
+<p class="lead">从宏观上看，我们可以把 Agent 拆成两部分，即 <strong>Agent = LLM + Harness</strong>。LLM 根据输入生成回答或工具调用。Harness 负责组织模型能看到的上下文，执行获准的操作，并根据执行结果决定下一步。</p>
 
-<p><a href="https://opencode.ai/docs/agents/">OpenCode</a> 是一种面向编程任务的 Agent Harness。它可以接入不同的 LLM，同时提供项目指令、文件操作、命令执行、Skill 加载和上下文压缩等能力。下面以 OpenCode 为例，按功能拆解一个 Harness 的主要组成。具体字段与默认值采用 OpenCode V2 文档的口径。</p>
+<p>这里我们以 <a href="https://opencode.ai/docs/agents/">OpenCode</a> 为例。它是一种面向编程任务的 Agent Harness。即使接入同一个模型，换一套项目指令、工具权限或上下文压缩策略，Agent 能获取的信息和能执行的操作也会随之改变。</p>
+
+<figure class="concept-fig harness-figure" id="harness-figure">
+  <div class="gw-edge"><b>LLM</b><span>根据当前上下文生成回答或工具调用</span></div>
+  <div class="gw-wires"><span><small>模型输入</small></span><span><small>模型输出</small></span></div>
+  <div class="gw-body">
+    <div class="gw-label">Harness</div>
+    <div class="loop-map">
+      <div class="loop-node loop-input">
+        <a href="#harness-opencode">构造模型请求</a>
+        <span>任务与项目指令</span><span>历史与工具定义</span>
+        <a href="#harness-skills">可用 Skill 列表</a>
+      </div>
+      <div class="loop-node loop-output">
+        <a href="#harness-loop">解析模型输出</a>
+        <span>最终回答 → 结束</span><span>工具调用 → 分派</span>
+      </div>
+      <a class="loop-title" href="#harness-loop">Agent Loop</a>
+      <div class="loop-node loop-tool">
+        <a href="#harness-tools">检查权限并执行</a>
+        <span>读文件、执行命令</span><a href="#harness-skills">按需加载 Skill 正文</a>
+      </div>
+      <div class="loop-node loop-context">
+        <a href="#harness-sandbox">更新上下文</a>
+        <span>写入调用与结果</span><span>必要时裁剪或压缩</span>
+      </div>
+      <i class="loop-up" aria-hidden="true"></i>
+      <i class="loop-down" aria-hidden="true"></i>
+      <i class="loop-left" aria-hidden="true"></i>
+    </div>
+  </div>
+  <figcaption>图 C1　Agent Loop 如何组织一次模型调用。沿左侧向上看，Harness 决定模型能看到什么。沿右侧向下看，模型提出的工具调用经过权限检查，执行结果写回上下文，供下一次请求使用。点击图中组件可跳转到对应小节。</figcaption>
+</figure>
+
+<p>我们可以留意一下图中 Skill 出现的两个位置。左上角是模型在选择 Skill 时看到的名称和描述，右下角是模型选中某个 Skill 后，Harness 通过工具加载正文的过程。正文随工具结果写回会话，成为下一次模型请求的一部分。下文的配置和默认值以 OpenCode V2 文档为准。</p>
 
 <h3 id="harness-opencode" data-anchor="harness-opencode">模型接口与指令管理<a class="heading-link" href="#harness-opencode" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>模型接口（Model Provider）负责把 Harness 内部的消息、工具定义和生成参数转换成推理服务接受的请求，再将响应解析为文本、工具调用和结束状态。切换模型时，需要同时适配消息格式、工具调用协议和上下文限制。</p>
@@ -623,7 +657,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <p>如果模型没有声明任何窗口上限，OpenCode 无法按占用比例提前触发，只能在服务端拒绝超长请求后尝试压缩恢复。使用提供商原生压缩时，压缩后的表示也可能是服务端管理的专用对象。</p>
 
 <h3 id="harness-loop" data-anchor="harness-loop">Agent Loop<a class="heading-link" href="#harness-loop" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>Agent Loop 是协调上述组件的控制逻辑。它持有会话状态，调用上下文管理器构造请求，经模型接口取得输出，再根据输出类型决定执行工具、等待外部结果、请求授权或返回最终回复。工具完成后，执行结果写回会话，控制权回到调度逻辑。</p>
+<p>回到<a href="#harness-figure">图 C1</a>，把这些组件串起来的控制逻辑就是 <strong>Agent Loop</strong>。它维护会话状态，组织模型请求，再根据模型输出决定是返回答案、请求授权，还是执行工具。等待工具返回期间，Agent Loop 还需要记住哪些调用尚未完成，才能把结果写回对应的位置。</p>
 
 <p>除了正常结束，Agent Loop 还要区分模型停止生成、工具执行失败、用户取消和任务预算耗尽。一次模型请求结束时，仍可能有待执行的工具调用。只有结合会话状态，Harness 才能判断整个任务是否已经结束。</p>
 
@@ -634,14 +668,14 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <h2 data-anchor="uni">Harness RL<a class="heading-link" href="#uni" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead">Harness RL 将现有 Agent Harness 接入强化学习的采样过程。Harness 继续管理工具、上下文和任务执行，训练框架提供待优化的模型策略，采集真实交互产生的轨迹，并根据任务反馈更新模型参数。</p>
 
-<p>对于 Codex、OpenCode 等外部 Harness，训练框架通常通过模型服务接口接入。本文把这种接入方式称为<strong>黑盒接入</strong>。这里的黑盒指训练框架不直接控制 Harness 内部的 Agent Loop，与软件是否开源无关。</p>
+<p>沿用<a href="#harness-figure">图 C1</a> 的分工，我们可以把训练框架接在 Harness 与 LLM 之间。这样，Codex、OpenCode 等外部 Harness 仍然运行自己的 Agent Loop，训练框架通过模型服务接口接收请求、生成响应并记录采样数据。下文把这种方式称为<strong>黑盒接入</strong>。“黑盒”指训练框架不直接控制内部循环，与软件是否开源无关。</p>
 
 <h3 id="uni-gateway" data-anchor="uni-gateway">Uni-Agent 系统架构<a class="heading-link" href="#uni-gateway" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p><a href="https://github.com/verl-project/uni-agent">Uni-Agent</a> 将任务执行和模型采样分离。任务侧通过标准模型 API 发送请求，训练侧通过 token 接口调用推理引擎。位于两者之间的 <strong>Gateway</strong> 同时维护模型调用协议和训练轨迹。</p>
 
 <figure class="concept-fig uni-overview">
   <a href="./assets/uni-agent.png" target="_blank" rel="noopener" title="打开架构原图"><img src="./assets/uni-agent.png" alt="Uni-Agent 架构。左侧为 FrameworkWorker 和 Trajectory Pool，中间为 Model Gateway，右侧为 Runner 管理的 Agent、沙箱和奖励模块。"></a>
-  <figcaption>图 C1　<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/assets/uni-agent.png">Uni-Agent 系统架构</a>。右侧负责执行任务，中间代理模型调用，左侧负责调度和收集轨迹。点击图片可查看原图。</figcaption>
+  <figcaption>图 C2　<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/assets/uni-agent.png">Uni-Agent 系统架构</a>。右侧负责执行任务，中间代理模型调用，左侧负责调度和收集轨迹。点击图片可查看原图。</figcaption>
 </figure>
 
 <div class="scroll"><table><thead><tr><th scope="col">组件</th><th scope="col">职责</th></tr></thead><tbody>
@@ -687,7 +721,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
   </div>
   <div class="gw-wires"><span><small>输入 ID、采样参数</small></span><span><small>生成 ID、可选 logprob</small></span></div>
   <div class="gw-edge"><b>verl Rollout Engine</b><span>vLLM / SGLang</span></div>
-  <figcaption>图 C2　Gateway 内部处理流程。左列自上而下读取请求，右列自下而上返回响应。两列共享同一会话状态。图中按逻辑职责分解，依据 <a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html">Uni-Agent Gateway 文档</a>和<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/uni_agent/gateway/session/session.py#L378-L430">会话实现</a>绘制。</figcaption>
+  <figcaption>图 C3　Gateway 内部处理流程。左列自上而下读取请求，右列自下而上返回响应。两列共享同一会话状态。图中按逻辑职责分解，依据 <a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html">Uni-Agent Gateway 文档</a>和<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/uni_agent/gateway/session/session.py#L378-L430">会话实现</a>绘制。</figcaption>
 </figure>
 
 <p><strong>协议适配与参数管理。</strong> Runner 将 Harness 的模型地址指向会话专属端点。适配层解析 API 格式，将消息、工具、采样参数和请求身份转换为内部表示。Uni-Agent 默认允许请求修改单次输出上限和停止条件，温度、top-p、top-k 等采样参数通常由训练配置统一管理，额外覆盖需要<a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#sampling-configuration">显式放行</a>。这使训练端能够区分实际生效的采样条件和调用方提出的参数。</p>
@@ -734,7 +768,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <p>以同题采样的 GRPO 为例，一道题对应一个 prompt group，组内的独立尝试分别对应不同 session，每个 session 又可能产生多段轨迹。组内比较依赖同一题的其他结果。异步调度可以优先消费已经就绪的完整组，同时保留尚未完成的组，避免用先返回的少量结果代表整组。</p>
 
 <h3 id="async-modes" data-anchor="async-modes">verl V1 的三种训练模式<a class="heading-link" href="#async-modes" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">verl V1</a> 通过 <code>trainer_mode</code> 选择调度方式。三种模式的主要区别在于训练器何时取批，以及训练和生成是否使用同一组 GPU。</p>
+<p><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">verl V1</a> 通过 <code>trainer_mode</code> 选择调度方式。读图 C4 时，我们可以先看训练器要等哪些任务完成才能开始更新，再看更新期间推理端能否继续生成。</p>
 
 <figure class="concept-fig schedule">
   <div class="fig-key"><span class="gen">生成</span><span class="opt">训练</span><span class="pub">发布权重</span><span class="idle">等待</span></div>
@@ -754,7 +788,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
     <b>采样池</b><div><span class="gen" style="grid-column:span 10">持续生成 v0</span><span class="pub">v1</span><span class="gen" style="grid-column:span 4">生成 v1</span></div>
     <b>训练池</b><div><span class="idle" style="grid-column:span 5">等前 2 组</span><span class="opt">U1</span><span class="idle" style="grid-column:span 1" aria-label="等待下一批"></span><span class="opt">U2</span><span class="pub">v1</span><span class="idle" style="grid-column:span 4">等下一批</span></div>
   </div>
-  <figcaption>图 C3　三种模式的采样、训练与权重发布时序。时间从左向右，U1、U2 为局部更新，v0、v1 为推理端权重版本。示意中每次发布对应 4 个完整组，每次更新消耗 2 组。不同面板的时长不作性能比较。参见 <a href="https://verl.readthedocs.io/en/latest/_images/v1_trainer.svg">verl V1 原图</a>。</figcaption>
+  <figcaption>图 C4　三种模式的采样、训练与权重发布时序。时间从左向右，U1、U2 为局部更新，v0、v1 为推理端权重版本。示意中每次发布对应 4 个完整组，每次更新消耗 2 组。不同面板的时长不作性能比较。参见 <a href="https://verl.readthedocs.io/en/latest/_images/v1_trainer.svg">verl V1 原图</a>。</figcaption>
 </figure>
 
 <p><strong>同步模式（sync）。</strong> 采样器按本步指定的任务集合生成数据，等待这一批完成，再切换到训练阶段。训练结束并同步权重后，才开始下一批。同步模式的批次边界清晰，但在采样末期，可并发执行的请求逐渐减少，推理资源利用率容易下降。</p>
@@ -816,7 +850,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
   <div class="resume-row"><b>首次生成</b><span>原始输入</span><span class="gen">已采前缀</span><span class="idle">暂停</span></div>
   <div class="resume-row"><b>恢复请求</b><span>原始输入</span><span class="idle">复用前缀</span><span class="fresh">新增后缀</span></div>
   <div class="resume-row"><b>完整记录</b><span>原始输入</span><span class="gen">前段动作</span><span class="fresh">后段动作</span></div>
-  <figcaption>图 C4　同一请求在暂停前后的输入与输出。恢复时，已生成内容作为输入前缀参与计算。整理轨迹时，每个动作仍只记录一次。不同颜色表示生成阶段，两个阶段可以使用同一版权重。</figcaption>
+  <figcaption>图 C5　同一请求在暂停前后的输入与输出。恢复时，已生成内容作为输入前缀参与计算。整理轨迹时，每个动作仍只记录一次。不同颜色表示生成阶段，两个阶段可以使用同一版权重。</figcaption>
 </figure>
 
 <p><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html#partial-rollout-and-staleness">verl V1 的两种异步模式</a>共用支持续采的推理客户端。引擎报告生成被中断后，客户端合并已返回的 token，将原始输入和累计生成内容作为下一次请求的前缀，并从原始生成上限中扣除已经生成的数量。正常结束、达到总长度上限和调度中断需要分别处理，只有最后一种情况需要继续未完成的生成。</p>
@@ -833,7 +867,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <p>换权重只影响之后的生成。新模型可以重新计算整个前缀以恢复 KV cache，但这次前向计算得到的概率不能覆盖前一阶段保存的行为概率。若后端只记录首尾版本号，则只能据此判断版本范围，无法还原每个 token 的版本切换点。</p>
 
 <h3 id="partial-harness" data-anchor="partial-harness">Harness 场景中的 Partial Rollout<a class="heading-link" href="#partial-harness" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>单轮推理中，一次生成请求通常就对应一条回答。对于 Agent Harness，一次任务可以包含多个独立的模型请求，模型请求之间还穿插工具执行和环境等待。<strong>恢复一次模型生成与恢复整个 Agent 任务涉及不同层级的状态。</strong></p>
+<p>把 Partial Rollout 放回 Agent Loop，我们首先要分清任务停在了哪里。模型可能还在生成工具调用，也可能早已生成完毕，正在等工具返回。前者需要续接解码，后者需要保留执行环境和待处理的调用。<strong>恢复一次模型生成与恢复整个 Agent 任务涉及不同层级的状态。</strong></p>
 
 <p>以 Uni-Agent 接入 verl 为例，Harness 向 Gateway 发出模型请求，Gateway 把编码后的前缀交给 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/workers/rollout/llm_server.py#L322-L401">verl 推理客户端</a>。如果本次解码因调度切换而中断，客户端可以在同一调用内部续采并合并结果。<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/uni_agent/gateway/session/session.py#L378-L430">Gateway</a> 接收完成的结果后更新轨迹，Harness 继续处理正常的模型响应。只要会话和调用仍有效，外部 Harness 无需自行拼接两段生成内容。</p>
 
