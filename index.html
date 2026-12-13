@@ -671,7 +671,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <p>沿用<a href="#harness-figure">图 C1</a> 的分工，我们可以把训练框架接在 Harness 与 LLM 之间。这样，Codex、OpenCode 等外部 Harness 仍然运行自己的 Agent Loop，训练框架通过模型服务接口接收请求、生成响应并记录采样数据。下文把这种方式称为<strong>黑盒接入</strong>。“黑盒”指训练框架不直接控制内部循环，与软件是否开源无关。</p>
 
 <h3 id="uni-gateway" data-anchor="uni-gateway">Uni-Agent 系统架构<a class="heading-link" href="#uni-gateway" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p><a href="https://github.com/verl-project/uni-agent">Uni-Agent</a> 是 verl 项目下用于训练长程 Agent 的框架。它通过 <strong>Model Gateway</strong> 把 OpenCode、Codex 等现有 Harness 接到 verl 等强化学习框架上。Harness 仍然通过熟悉的模型 API 发送消息，Gateway 将请求转给训练框架的推理引擎，并把实际采样的 token 组织成训练轨迹。</p>
+<p><a href="https://github.com/verl-project/uni-agent">Uni-Agent</a> 是 verl 项目下用于训练长程 Agent 的框架。它通过 <strong>Model Gateway</strong> 把 OpenCode、Codex 等现有 Harness 接到 verl 等强化学习框架上。Harness 仍然通过熟悉的模型 API 发送消息，Gateway 将请求转给训练框架的 Rollout Engine，并把实际采样的 token 组织成训练轨迹。</p>
 
 <figure class="concept-fig uni-overview">
   <a href="./assets/uni-agent.png" target="_blank" rel="noopener" title="打开架构原图"><img src="./assets/uni-agent.png" alt="Uni-Agent 架构。左侧为 FrameworkWorker 和 Trajectory Pool，中间为 Model Gateway，右侧为 Runner 管理的 Agent、沙箱和奖励模块。"></a>
@@ -685,7 +685,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <tr><td>Sandbox</td><td>提供文件系统、命令执行或远程工具环境。模型生成动作，工具在环境中执行并产生观测。</td></tr>
 <tr><td>Reward Modeling</td><td>按测试、状态断言或评分准则评估完成情况，为轨迹提供反馈。</td></tr>
 <tr><td>Model Gateway</td><td>将模型 API 请求转换为 token 级生成请求，维护每次调用的输入、输出、动作掩码和采样信息。</td></tr>
-<tr><td>Trajectory Pool</td><td>按会话组织候选轨迹。一次会话可能包含多条轨迹，筛选和评分后的记录可通过 TransferQueue 交给训练端。</td></tr>
+<tr><td>Trajectory Pool</td><td>按会话组织候选轨迹。一次会话可能包含多条轨迹，筛选和评分后的记录可通过 TransferQueue 交给 Trainer。</td></tr>
 </tbody></table></div>
 
 <p>从控制流程看，Framework 启动 Runner，Runner 驱动任务，任务结束后返回结果。从数据流程看，Gateway 记录 Harness 发往该会话端点的模型请求，工具执行与环境交互则由任务侧管理。<strong>两条路径在会话结束时汇合</strong>，训练框架才能将模型动作与对应的任务奖励关联起来。</p>
@@ -693,9 +693,9 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <h3 id="uni-tito" data-anchor="uni-tito">从 String-in / String-out 到 Token-in / Token-out<a class="heading-link" href="#uni-tito" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>黑盒 Harness 通常使用 Chat Completions、Responses 或 Messages 一类接口。从模型调用方看，输入是消息、工具定义和生成参数，输出是文本、结构化工具调用和停止原因。这里将这种消息级交互简称为 String-in / String-out（SISO）。</p>
 
-<p>训练器处理的是模型实际采样的 token 序列。文本和 token 之间的转换并不总是可逆。特殊 token 在解码时可能被省略，工具参数经过解析和重新序列化后可能改变空格或字段顺序，重新应用 chat template 也可能改变消息边界。即使返回的文字相同，重新编码得到的 token ID 也未必与采样时一致。</p>
+<p>Trainer 处理的是模型实际采样的 token 序列。文本和 token 之间的转换并不总是可逆。特殊 token 在解码时可能被省略，工具参数经过解析和重新序列化后可能改变空格或字段顺序，重新应用 chat template 也可能改变消息边界。即使返回的文字相同，重新编码得到的 token ID 也未必与采样时一致。</p>
 
-<p>因此，<a href="https://verl.readthedocs.io/en/latest/start/agentic_rl.html">verl 的服务化 rollout</a> 在推理接口上采用 Token-in / Token-out（TITO）。推理端接收输入 token ID，并直接返回生成的 token ID。Gateway 对外保留 Harness 熟悉的消息协议，对内保留引擎实际使用的 token 表示。这样既能让 Harness 正常解析工具调用，也能让训练端按原始生成位置计算损失。</p>
+<p>因此，<a href="https://verl.readthedocs.io/en/latest/start/agentic_rl.html">verl 的服务化 rollout</a> 在推理接口上采用 Token-in / Token-out（TITO）。Rollout Engine 接收输入 token ID，并直接返回生成的 token ID。Gateway 对外保留 Harness 熟悉的消息协议，对内保留 Rollout Engine 实际使用的 token 表示。这样既能让 Harness 正常解析工具调用，也能让 Trainer 按原始生成位置计算损失。</p>
 
 <h3 id="uni-pipeline" data-anchor="uni-pipeline">Gateway 内部的数据流<a class="heading-link" href="#uni-pipeline" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>一次模型请求在 Gateway 中经历两个方向的转换。请求路径从会话历史构造本次推理的输入，返回路径将同一份生成结果分别用于更新轨迹和构造 API 响应。</p>
@@ -724,24 +724,24 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
   <figcaption>图 C3　Gateway 的请求与响应路径。依据 <a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html">Uni-Agent Gateway 文档</a>和<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/uni_agent/gateway/session/session.py#L378-L430">会话实现</a>绘制。</figcaption>
 </figure>
 
-<p><strong>协议适配与参数管理。</strong> Runner 将 Harness 的模型地址指向会话专属端点。适配层解析 API 格式，将消息、工具、采样参数和请求身份转换为内部表示。Uni-Agent 默认允许请求修改单次输出上限和停止条件，温度、top-p、top-k 等采样参数通常由训练配置统一管理，额外覆盖需要<a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#sampling-configuration">显式放行</a>。这使训练端能够区分实际生效的采样条件和调用方提出的参数。</p>
+<p><strong>协议适配与参数管理。</strong> Runner 将 Harness 的模型地址指向会话专属端点。API Adapter 解析请求格式，将消息、工具、采样参数和请求身份转换为内部表示。Uni-Agent 默认允许请求修改单次输出上限和停止条件，温度、top-p、top-k 等采样参数通常由训练配置统一管理，额外覆盖需要<a href="https://uni-agent.readthedocs.io/en/latest/concepts/gateway-and-trajectories.html#sampling-configuration">显式放行</a>。这使 Trainer 能够区分实际生效的采样条件和调用方提出的参数。</p>
 
 <p><strong>会话匹配与增量编码。</strong> 一个 session 可以包含多次模型请求。Gateway 根据消息前缀、工具定义及可用的 Agent 身份判断能否延续已有轨迹。首次请求由 MessageCodec 应用模型的 chat template。后续请求如果仅追加工具返回，Gateway 复用已保存的生成 ID，编码新增观测和必要的模板边界，形成下一次推理的完整前缀。</p>
 
-<p><strong>返回校验与轨迹写入。</strong> 推理引擎返回实际生成的 ID。若请求开启了采样 logprob，Gateway 会验证每个生成位置都有对应的值，再将 ID、概率与动作掩码一起写入轨迹。模型自己生成的 token 标为动作，工具返回和轮间追加的模板内容保留在上下文中，但不作为待学习的动作。响应适配层再把结果转换成 Harness 可消费的消息和工具调用。</p>
+<p><strong>返回校验与轨迹写入。</strong> Rollout Engine 返回实际生成的 ID。若请求开启了采样 logprob，Gateway 会验证每个生成位置都有对应的值，再将 ID、概率与动作掩码一起写入轨迹。模型自己生成的 token 标为动作，工具返回和轮间追加的模板内容保留在上下文中，但不作为待学习的动作。Response Adapter 再把结果转换成 Harness 可消费的消息和工具调用。</p>
 
 <h3 id="uni-shift" data-anchor="uni-shift">Logits、Logprob 与训练数据<a class="heading-link" href="#uni-shift" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>模型在每个生成位置输出一组覆盖词表的未归一化分数，称为 logits。对它们做 log-softmax，再取实际生成 token 对应的分量，就能得到这个 token 在相应分布下的 logprob。两者的区别决定了哪些信息需要从采样端传给训练端。</p>
+<p>模型在每个生成位置输出一组覆盖词表的未归一化分数，称为 logits。对它们做 log-softmax，再取实际生成 token 对应的分量，就能得到这个 token 在相应分布下的 logprob。两者的区别决定了哪些信息需要从 Rollout Engine 传给 Trainer。</p>
 
 <div class="scroll"><table><thead><tr><th scope="col">数据</th><th scope="col">产生位置</th><th scope="col">用途</th></tr></thead><tbody>
-<tr><td>输入与生成 token ID</td><td>Gateway 和推理引擎</td><td>还原采样时的条件前缀和实际动作</td></tr>
+<tr><td>输入与生成 token ID</td><td>Gateway 和 Rollout Engine</td><td>还原采样时的条件前缀和实际动作</td></tr>
 <tr><td>动作掩码</td><td>Gateway 与训练数据处理层</td><td>区分模型生成、工具观测与其他上下文</td></tr>
-<tr><td>采样 logprob</td><td>推理引擎，按需返回</td><td>记录采样策略对已选动作给出的对数概率，供概率比计算和训推一致性检查使用</td></tr>
-<tr><td>当前策略 logits</td><td>训练端的模型前向计算</td><td>计算带梯度的动作 logprob、熵或其他分布相关目标</td></tr>
-<tr><td>奖励与完成状态</td><td>Runner、评分器及 Framework</td><td>为同一任务的动作提供学习信号，并标记是否正常完成</td></tr>
+<tr><td>采样 logprob</td><td>Rollout Engine，按需返回</td><td>记录采样策略对已选动作给出的对数概率，供概率比计算和训推一致性检查使用</td></tr>
+<tr><td>当前策略 logits</td><td>Trainer 的模型前向计算</td><td>计算带梯度的动作 logprob、熵或其他分布相关目标</td></tr>
+<tr><td>奖励与完成状态</td><td>Runner、Scorer 与 Framework</td><td>为同一任务的动作提供学习信号，并标记是否正常完成</td></tr>
 </tbody></table></div>
 
-<p>常规 PPO 或 GRPO 的动作概率比只涉及已经生成的 token。采样端记录的数值无法直接用于当前策略的反向传播。训练端用原始 token 序列做前向计算，从当前策略的 logits 中算出动作的 logprob，并保留计算图以更新模型参数。<strong>Gateway 通常无需传回每个位置的完整词表 logits。</strong> 若目标还需要教师分布或其他候选 token 的概率，则需要额外的模型前向，或由后端显式返回所需的 top-k 等信息。单个动作的 logprob 无法恢复完整词表分布。</p>
+<p>常规 PPO 或 GRPO 的动作概率比只涉及已经生成的 token。Rollout Engine 返回的采样 logprob 无法直接用于当前策略的反向传播。Trainer 用原始 token 序列做前向计算，从当前策略的 logits 中算出动作的 logprob，并保留计算图以更新模型参数。<strong>Gateway 通常无需传回每个位置的完整词表 logits。</strong> 若目标还需要教师分布或其他候选 token 的概率，则需要额外的模型前向，或由后端显式返回所需的 top-k 等信息。单个动作的 logprob 无法恢复完整词表分布。</p>
 
 <p>TITO 解决的是序列对齐。权重版本、推理精度和采样截断仍可能导致概率差异，因此还需确认后端返回的 logprob 对应原始模型分布，还是采样变换后的分布。只有文本响应的外部 API 无法单靠事后重新分词恢复这些信息。</p>
 
@@ -800,24 +800,24 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <p>如果目标是训练主任务策略，而摘要只用于管理上下文，我们会保留 A 和 C，过滤 B。这样，压缩前的探索动作和压缩后的最终决策都能得到反馈。<code>longest</code> 只看生成量，无法判断哪一段完成了任务。</p>
 
-<p>Uni-Agent 提供的<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/examples/quickstart/trajectory_selectors/README.md">示例选择器</a> <code>drop_compaction_segments</code> 通过提示词识别摘要生成请求。匹配时要看<strong>要求模型概括历史的指令</strong>。如果仅凭输入中出现摘要就过滤，C 也会被误删。具体标记取决于 Harness 使用的提示模板，标题生成、子 Agent 等其他调用也需要按训练目标另行判断。</p>
+<p>Uni-Agent 提供的 <a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/examples/quickstart/trajectory_selectors/README.md">Trajectory Selector 示例</a> <code>drop_compaction_segments</code> 通过提示词识别摘要生成请求。匹配时要看<strong>要求模型概括历史的指令</strong>。如果仅凭输入中出现摘要就过滤，C 也会被误删。具体标记取决于 Harness 使用的提示模板，标题生成、子 Agent 等其他调用也需要按训练目标另行判断。</p>
 
 <p>采用任务级终局奖励时，A 和 C 可以共享同一次验收结果。<a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/v1/utils.py#L150-L219">verl V1 的多轨迹 GRPO</a> 取每个 session 最后一段的结果做同题组内比较，再把算出的优势值分配给该 session 各保留段的有效动作。这样，一次尝试即使经历多次压缩，在组内也只计一次。</p>
 </section>
 
 <section class="chapter concept" id="async">
 <h2 data-anchor="async">Async RL<a class="heading-link" href="#async" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">Agent RL 的训练过程包括轨迹采集（rollout）、奖励计算、参数更新和权重同步。采样端运行 Agent 并收集交互数据，训练端消费可用样本并更新策略，再把新权重发布到推理引擎。</p>
+<p class="lead">Agent RL 的训练过程包括轨迹采集（rollout）、奖励计算、参数更新和权重同步。Sampler 负责派发任务、收集轨迹，Rollout Engine 负责模型推理。Trainer 用就绪的样本组成训练批次，更新策略，再将新权重发布给 Rollout Engine。</p>
 
 <p>单个任务的耗时由模型生成长度、工具调用、环境响应和验收时间共同决定。当一批任务的完成时间差异较大时，等待最慢任务会降低资源利用率。异步调度通过放宽批次间的等待约束，让已完成的数据更早参与训练，代价是部分样本可能来自较早的策略版本。</p>
 
 <h3 id="async-cohort" data-anchor="async-cohort">调度粒度与组批条件<a class="heading-link" href="#async-cohort" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>训练系统可以在多个层级并发执行。推理服务异步接收请求，多个 Agent 独立调用工具，训练器也可以在部分任务仍未结束时启动参数更新。前两种并发只改变采样阶段的执行效率，第三种才改变采样与训练的同步关系。</p>
+<p>训练系统可以在多个层级并发执行。推理服务异步接收请求，多个 Agent 独立调用工具，Trainer 也可以在部分任务仍未结束时启动参数更新。前两种并发只改变采样阶段的执行效率，第三种才改变采样与训练的同步关系。</p>
 
 <p>以同题采样的 GRPO 为例，一道题对应一个 prompt group，组内的独立尝试分别对应不同 session，每个 session 又可能产生多段轨迹。组内比较依赖同一题的其他结果。异步调度可以优先消费已经就绪的完整组，同时保留尚未完成的组，避免用先返回的少量结果代表整组。</p>
 
 <h3 id="async-modes" data-anchor="async-modes">verl V1 的三种训练模式<a class="heading-link" href="#async-modes" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">verl V1</a> 通过 <code>trainer_mode</code> 选择调度方式。读图 C5 时，我们可以先看训练器要等哪些任务完成才能开始更新，再看更新期间推理端能否继续生成。</p>
+<p><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html">verl V1</a> 通过 <code>trainer_mode</code> 选择调度方式。读图 C5 时，我们可以先看 Trainer 要等哪些任务完成才能开始更新，再看更新期间 Rollout Engine 能否继续生成。</p>
 
 <figure class="concept-fig schedule">
   <div class="fig-key"><span class="gen">生成</span><span class="opt">训练</span><span class="pub">发布权重</span><span class="idle">等待</span></div>
@@ -837,21 +837,21 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
     <b>采样池</b><div><span class="gen" style="grid-column:span 10">持续生成 v0</span><span class="pub">v1</span><span class="gen" style="grid-column:span 4">生成 v1</span></div>
     <b>训练池</b><div><span class="idle" style="grid-column:span 5">等前 2 组</span><span class="opt">U1</span><span class="idle" style="grid-column:span 1" aria-label="等待下一批"></span><span class="opt">U2</span><span class="pub">v1</span><span class="idle" style="grid-column:span 4">等下一批</span></div>
   </div>
-  <figcaption>图 C5　三种模式的采样、训练与权重发布时序。时间从左向右，U1、U2 为局部更新，v0、v1 为推理端权重版本。示意中每次发布对应 4 个完整组，每次更新消耗 2 组。不同面板的时长不作性能比较。参见 <a href="https://verl.readthedocs.io/en/latest/_images/v1_trainer.svg">verl V1 原图</a>。</figcaption>
+  <figcaption>图 C5　三种模式的采样、训练与权重发布时序。时间从左向右，U1、U2 为局部更新，v0、v1 为 Rollout Engine 使用的权重版本。示意中每次发布对应 4 个完整组，每次更新消耗 2 组。不同面板的时长不作性能比较。参见 <a href="https://verl.readthedocs.io/en/latest/_images/v1_trainer.svg">verl V1 原图</a>。</figcaption>
 </figure>
 
-<p><strong>同步模式（sync）。</strong> 采样器按本步指定的任务集合生成数据，等待这一批完成，再切换到训练阶段。训练结束并同步权重后，才开始下一批。同步模式的批次边界清晰，但在采样末期，可并发执行的请求逐渐减少，推理资源利用率容易下降。</p>
+<p><strong>同步模式（sync）。</strong> Sampler 派发本步指定的任务。Trainer 等整批数据就绪后再开始更新。训练结束并同步权重后，才开始下一批。同步模式的批次边界清晰，但在采样末期，可并发执行的请求逐渐减少，推理资源利用率容易下降。</p>
 
-<p><strong>共卡异步（colocate_async）。</strong> 训练和推理共用一组 GPU。采样器持续补充请求，当可用组数达到一个训练批次的要求时，共用池暂停生成并切换到训练。未完成的任务可以跨步保留，外部工具和沙箱进程也可能在训练期间继续运行。更新结束后，推理引擎恢复生成。这里的异步体现在任务生命周期与训练步解耦，GPU 上的生成和训练仍分时执行。</p>
+<p><strong>共卡异步（colocate_async）。</strong> 训练和推理共用一组 GPU。Sampler 持续补充请求，当可用组数达到一个训练批次的要求时，共用池暂停生成并切换到训练。未完成的任务可以跨步保留，外部工具和沙箱进程也可能在训练期间继续运行。更新结束后，Rollout Engine 恢复生成。这里的异步体现在任务生命周期与训练步解耦，GPU 上的生成和训练仍分时执行。</p>
 
-<p><strong>分池异步（separate_async）。</strong> 独立的 rollout GPU 在训练期间仍可生成数据。训练器凑够一个 PPO mini-batch 后即可进行一次局部更新，完成规定次数的局部更新后再向采样端发布权重。默认情况下训练池不运行推理引擎，也可以启用混合切换，在等待数据时将部分训练资源临时用于采样。</p>
+<p><strong>分池异步（separate_async）。</strong> 独立的 rollout GPU 在训练期间仍可生成数据。Trainer 凑够一个 PPO mini-batch 后即可进行一次局部更新，完成规定次数的局部更新后再向 Rollout Engine 发布权重。默认情况下训练池不运行 Rollout Engine，也可以启用混合切换，在等待数据时将部分训练资源临时用于采样。</p>
 
-<p>分池允许生成和训练在时间上重叠，但实际吞吐仍受较慢的一侧约束。采样不足时训练器会等待，采样过快时则会积压旧数据。共卡模式减少了静态划分资源的需求，同时引入推理引擎休眠、唤醒以及在途请求恢复的开销。</p>
+<p>分池允许生成和训练在时间上重叠，但实际吞吐仍受较慢的一侧约束。采样不足时 Trainer 会等待，采样过快时则会积压旧数据。共卡模式减少了静态划分资源的需求，同时引入 Rollout Engine 休眠、唤醒以及在途请求恢复的开销。</p>
 
 <h3 id="async-fully" data-anchor="async-fully">Fully Async 与流水线并行<a class="heading-link" href="#async-fully" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>固定流水线可以让当前批次的训练与下一批次的采样重叠，但两端仍按批次配对。任一侧先完成，都要等待另一侧到达共同的切换点。</p>
 
-<p><a href="https://arxiv.org/html/2505.24298v1#S4">AReaL</a> 和 <a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/docs/source/benchmark/rl-training.md#fully-asynchronous-rollouts">Uni-Agent</a> 所说的 <strong>Fully Async</strong> 强调生产与消费独立推进。采样端在容量允许时继续派发任务，训练端按可用数据取批，权重按发布策略更新。采样批次与训练批次无需一一对应，训练器也不要求所有在途请求来自同一版模型。</p>
+<p><a href="https://arxiv.org/html/2505.24298v1#S4">AReaL</a> 和 <a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/docs/source/benchmark/rl-training.md#fully-asynchronous-rollouts">Uni-Agent</a> 所说的 <strong>Fully Async</strong> 强调生产与消费独立推进。Sampler 在容量允许时继续派发任务，Trainer 按可用数据取批，权重按发布策略更新。采样批次与训练批次无需一一对应，Trainer 也不要求所有在途请求来自同一版模型。</p>
 
 <p>这一执行方式在默认资源布局上更接近 <code>separate_async</code>。Fully Async 描述采样和训练的推进关系，共卡和分池描述资源布局，Partial Rollout 描述未完成请求的处理方式。它们可以组合使用。verl 的旧版 <a href="https://verl.readthedocs.io/en/latest/advance/fully_async.html">Fully Async recipe</a> 已迁出主线，V1 没有第四个名为 Fully Async 的训练模式。</p>
 
@@ -860,15 +860,15 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <div class="scroll"><table><thead><tr><th scope="col">控制项</th><th scope="col">统计对象</th><th scope="col">作用</th></tr></thead><tbody>
 <tr><td><code>watermark_batches</code></td><td>尚未结束的 session</td><td>维持足够的采样并发，任务结束释放槽位后按整组补发</td></tr>
-<tr><td><code>max_outstanding_batches</code></td><td>已派发但尚未被训练端消费的组</td><td>分池模式下限制在途任务和已完成积压，防止生产速度长期高于消费速度</td></tr>
+<tr><td><code>max_outstanding_batches</code></td><td>已派发但尚未被 Trainer 消费的组</td><td>分池模式下限制在途任务和已完成积压，防止生产速度长期高于消费速度</td></tr>
 </tbody></table></div>
 
 <p>一条 session 结束时，它占用的采样槽位即可释放，但同组其他任务可能仍未完成。一个组全部就绪后，即使不再占用在途槽位，也可能继续在队列中等待。只限制采样并发无法控制这部分等待时间。</p>
 
 <h3 id="async-debugging" data-anchor="async-debugging">Staleness 与过期控制<a class="heading-link" href="#async-debugging" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>Staleness 描述采样数据相对当前策略的滞后程度。共卡异步同样会产生旧数据。一个 Agent 在等待工具返回时，其他组可能已经支持训练器完成数次更新。这个 Agent 恢复生成后，早期动作仍来自旧权重。</p>
+<p>Staleness 描述采样数据相对当前策略的滞后程度。共卡异步同样会产生旧数据。一个 Agent 在等待工具返回时，Trainer 可能已经用其他组的数据完成了数次更新。这个 Agent 恢复生成后，早期动作仍来自旧权重。</p>
 
-<p><strong>共卡和分池异步共用组级过期控制。</strong> <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/v1/streaming_dataloader.py#L1095-L1121">V1 采样器</a>以当前全局步减去派发步再加 1 计算组跨度，包含派发和取用两端。阈值 K 由 <code>max_off_policy_threshold</code> 指定。所引<a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/config/ppo_trainer.yaml#L332-L345">源码版本</a>默认 K 为 8，策略为 drop。</p>
+<p><strong>共卡和分池异步共用组级过期控制。</strong> <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/v1/streaming_dataloader.py#L1095-L1121">StreamingDataloaderAsync</a> 以当前全局步减去派发步再加 1 计算组跨度，包含派发和取用两端。阈值 K 由 <code>max_off_policy_threshold</code> 指定。所引<a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/config/ppo_trainer.yaml#L332-L345">源码版本</a>默认 K 为 8，策略为 drop。</p>
 
 <div class="scroll"><table><thead><tr><th scope="col">处理方式</th><th scope="col">触发条件</th><th scope="col">影响</th></tr></thead><tbody>
 <tr><td>drop</td><td>已完成组的跨度大于 K</td><td>剔除整个过期组，可能降低慢任务的入训比例</td></tr>
@@ -879,21 +879,21 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <p>组跨度衡量任务从派发到取用经历了多少全局步。<a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/trainer/ppo/v1/trainer_base.py#L2015-L2027">轨迹版本指标</a>则根据实际参与生成的最早和最新权重版本，分别描述轨迹内部跨度以及相对当前策略的滞后。等待沙箱的时间会增加组跨度，却不一定增加同一条轨迹使用的版本数。</p>
 
 <h3 id="async-policy" data-anchor="async-policy">同步调度与 On-policy 采样<a class="heading-link" href="#async-policy" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>同步描述训练器何时等待采样，on-policy 描述数据的行为策略与指定目标策略之间的关系。若生成整批数据时实际执行的条件分布与本轮更新前的策略一致，就可以称为相对该策略的 on-policy 采样。</p>
+<p>同步描述 Trainer 何时等待采样，on-policy 描述数据的行为策略与指定目标策略之间的关系。若生成整批数据时实际执行的条件分布与本轮更新前的策略一致，就可以称为相对该策略的 on-policy 采样。</p>
 
-<p>同步本身不能保证严格的分布一致性。即便权重版本相同，采样端的温度、候选截断或推理精度仍可能影响动作概率。此外，<a href="https://arxiv.org/abs/1707.06347">PPO</a> 通常在同一批样本上执行多次局部更新。后续更新使用的动作仍来自本轮开始时的策略，而待优化参数已经发生变化。因此按轮采集新数据与每次梯度更新都严格使用当前策略的数据，是两种不同的判断。</p>
+<p>同步本身不能保证严格的分布一致性。即便权重版本相同，Rollout Engine 的采样温度、候选截断或推理精度仍可能影响动作概率。此外，<a href="https://arxiv.org/abs/1707.06347">PPO</a> 通常在同一批样本上执行多次局部更新。后续更新使用的动作仍来自本轮开始时的策略，而待优化参数已经发生变化。因此按轮采集新数据与每次梯度更新都严格使用当前策略的数据，是两种不同的判断。</p>
 </section>
 
 <section class="chapter concept" id="partial">
 <h2 data-anchor="partial">Partial Rollout<a class="heading-link" href="#partial" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead"><strong>Partial Rollout 允许将一次尚未完成的采样暂停，保留已经生成的前缀，并在后续采样阶段从该前缀继续生成。</strong> 一条轨迹可以跨越多个调度周期，训练器无需等待所有长请求结束，也无需在切换阶段时丢弃已经完成的生成工作。</p>
+<p class="lead"><strong>Partial Rollout 允许将一次尚未完成的采样暂停，保留已经生成的前缀，并在后续采样阶段从该前缀继续生成。</strong> 一条轨迹可以跨越多个调度周期，Trainer 无需等待所有长请求结束，也无需在切换阶段时丢弃已经完成的生成工作。</p>
 
 <p>长程推理的生成长度差异较大。若每次更新前都等待最长请求，采样阶段末尾的并发度会逐渐降低。若直接取消未完成请求，长回答和耗时任务进入训练集的概率又会下降。Partial Rollout 通过分离单次调度的计算预算和完整任务的结束条件，缓解这两类问题。</p>
 
 <h3 id="async-partial-rollout" data-anchor="async-partial-rollout">暂停与恢复机制<a class="heading-link" href="#async-partial-rollout" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>在基于长度预算的调度中，系统为当前采样阶段分配一段生成额度。请求用完本段额度仍未结束，就保存前缀并让出计算资源。<a href="https://arxiv.org/html/2501.12599v1#S2.SS6.SSS2">Kimi k1.5</a> 采用这种方式，让较长的回答跨越多个外层迭代完成。</p>
 
-<p>在可中断生成中，暂停也可以由训练端的权重发布或共卡模式切换触发。<a href="https://arxiv.org/html/2505.24298v1#S4.SS1">AReaL</a> 在新权重就绪时中断生成，加载权重后继续解码。两种机制的共同点是保留未完成的前缀，区别在于调度器何时决定暂停。因此，Partial Rollout 既能用于外层同步迭代，也能用于异步训练。</p>
+<p>在支持中断的系统中，Trainer 发布新权重或共卡模式切换也可能触发暂停。<a href="https://arxiv.org/html/2505.24298v1#S4.SS1">AReaL</a> 在新权重就绪时中断生成，加载权重后继续解码。两种机制的共同点是保留未完成的前缀，区别在于 Scheduler 何时决定暂停。因此，Partial Rollout 既能用于外层同步迭代，也能用于异步训练。</p>
 
 <figure class="concept-fig resume-fig">
   <div class="resume-row"><b>首次生成</b><span>原始输入</span><span class="gen">已采前缀</span><span class="idle">暂停</span></div>
@@ -902,13 +902,13 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
   <figcaption>图 C6　同一请求在暂停前后的输入与输出。恢复时，已生成内容作为输入前缀参与计算。整理轨迹时，每个动作仍只记录一次。不同颜色表示生成阶段，两个阶段可以使用同一版权重。</figcaption>
 </figure>
 
-<p><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html#partial-rollout-and-staleness">verl V1 的两种异步模式</a>共用支持续采的推理客户端。引擎报告生成被中断后，客户端合并已返回的 token，将原始输入和累计生成内容作为下一次请求的前缀，并从原始生成上限中扣除已经生成的数量。正常结束、达到总长度上限和调度中断需要分别处理，只有最后一种情况需要继续未完成的生成。</p>
+<p><a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html#partial-rollout-and-staleness">verl V1 的两种异步模式</a>通过 <code>FullyAsyncLLMServerClient</code> 实现续采。Rollout Engine 报告生成中断后，Client 合并已返回的 token，将原始输入和累计生成内容作为下一次请求的前缀，并从原始生成上限中扣除已经生成的数量。正常结束、达到总长度上限和调度中断需要分别处理，只有最后一种情况需要继续未完成的生成。</p>
 
 <h3 id="partial-prefix" data-anchor="partial-prefix">前缀、缓存与采样信息<a class="heading-link" href="#partial-prefix" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>恢复生成涉及三类不同的状态。它们在权重更新后的处理方式各不相同。</p>
 
 <div class="scroll"><table><thead><tr><th scope="col">状态</th><th scope="col">恢复方式</th><th scope="col">原因</th></tr></thead><tbody>
-<tr><td>前缀 token ID</td><td>保留原始输入和已生成 ID，按原顺序重新送入引擎</td><td>确定下一位置实际依赖的条件，避免文本重新编码改变前缀</td></tr>
+<tr><td>前缀 token ID</td><td>保留原始输入和已生成 ID，按原顺序重新送入 Rollout Engine</td><td>确定下一位置实际依赖的条件，避免文本重新编码改变前缀</td></tr>
 <tr><td>KV cache</td><td>权重或执行实例变化时，必要时重新预填充</td><td>缓存包含特定模型对前缀的计算结果，换权重后通常不能原样沿用</td></tr>
 <tr><td>行为策略信息</td><td>保留已有动作的采样 logprob 和可用的版本信息，仅追加新动作的数据</td><td>重新计算前缀不会改变既有动作当初由哪份策略采得</td></tr>
 </tbody></table></div>
@@ -918,12 +918,12 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 <h3 id="partial-harness" data-anchor="partial-harness">Harness 场景中的 Partial Rollout<a class="heading-link" href="#partial-harness" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>把 Partial Rollout 放回 Agent Loop，我们首先要分清任务停在了哪里。模型可能还在生成工具调用，也可能早已生成完毕，正在等工具返回。前者需要续接解码，后者需要保留执行环境和待处理的调用。<strong>恢复一次模型生成与恢复整个 Agent 任务涉及不同层级的状态。</strong></p>
 
-<p>以 Uni-Agent 接入 verl 为例，Harness 向 Gateway 发出模型请求，Gateway 把编码后的前缀交给 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/workers/rollout/llm_server.py#L322-L401">verl 推理客户端</a>。如果本次解码因调度切换而中断，客户端可以在同一调用内部续采并合并结果。<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/uni_agent/gateway/session/session.py#L378-L430">Gateway</a> 接收完成的结果后更新轨迹，Harness 继续处理正常的模型响应。只要会话和调用仍有效，外部 Harness 无需自行拼接两段生成内容。</p>
+<p>以 Uni-Agent 接入 verl 为例，Harness 向 Gateway 发出模型请求，Gateway 把编码后的前缀交给 <a href="https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/workers/rollout/llm_server.py#L322-L401">verl 的 LLM Server Client</a>。如果本次解码因调度切换而中断，Client 可以在同一调用内部续采并合并结果。<a href="https://github.com/verl-project/uni-agent/blob/b826787d39fa6e4edf1ce0e017c90682d23ed89c/uni_agent/gateway/session/session.py#L378-L430">Gateway</a> 接收完成的结果后更新轨迹，Harness 继续处理正常的模型响应。只要会话和调用仍有效，外部 Harness 无需自行拼接两段生成内容。</p>
 
 <div class="scroll"><table><thead><tr><th scope="col">暂停发生的位置</th><th scope="col">应保留的状态</th><th scope="col">恢复后的动作</th></tr></thead><tbody>
 <tr><td>模型仍在生成</td><td>输入前缀、已生成 ID、采样信息、剩余生成预算</td><td>继续同一次解码，完整的工具调用形成后再交给 Harness</td></tr>
 <tr><td>工具正在执行</td><td>沙箱、进程或远端任务、调用 ID、等待中的会话</td><td>取得已发起操作的结果，避免把生成重试变成工具重复执行</td></tr>
-<tr><td>工具已返回，下一次推理尚未开始</td><td>执行结果、更新后的会话历史、剩余任务预算</td><td>由 Harness 构造下一次请求，推理端使用当时可用的权重</td></tr>
+<tr><td>工具已返回，下一次推理尚未开始</td><td>执行结果、更新后的会话历史、剩余任务预算</td><td>由 Harness 构造下一次请求，Rollout Engine 使用当时可用的权重</td></tr>
 </tbody></table></div>
 
 <p>第三种情况下，整条任务也可能跨越版本，但没有任何一次生成在中途被打断。上下文压缩同样需要单独区分。压缩会主动改写后续请求的条件前缀，可能触发 Gateway 新建轨迹分支。Partial Rollout 则要求继续原请求已经采得的前缀。</p>
