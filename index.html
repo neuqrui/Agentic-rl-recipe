@@ -402,8 +402,6 @@
 
 <p>以 <a href="https://arxiv.org/html/2607.24653v2#S6.SS1.SSS3">Kimi K3 的 OfficeQA Pro 设置</a>为例，Agent 拿到的是以图像呈现的 PDF 页面。如果另一套 Harness 直接提供解析文本和全文索引，文档解析和检索就有一部分由外部系统完成。即使用同一批题，两组结果回答的问题也有所不同。</p>
 
-<p>我们在<a href="#rl-eval">后面的 RL 实验</a>中同时保留了 <a href="#officeqa">OfficeQA Pro 的 133 题</a>和 <a href="#automation">AutomationBench 的 600 题</a>。前者检验文档检索与定量推理，后者检验多工具协作。比较不同 checkpoint 时，两套评测各自固定题集、工具、推理预算和评分规则，分别报告结果。</p>
-
 <h3 id="benchmarks-reproducibility" data-anchor="benchmarks-reproducibility">多次采样与可靠性<a class="heading-link" href="#benchmarks-reproducibility" aria-label="小节链接" title="小节链接">¶</a></h3>
 
 <p>对同一道题独立运行多次，可以分别估计 Agent 单次完成任务的概率、多次尝试中至少成功一次的概率，以及每次都能成功的概率。三者分别对应单次表现、探索能力和重复执行的可靠性。</p>
@@ -607,7 +605,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
   </div>
 </details>
 
-<p><a href="https://github.com/zapier/AutomationBench#scoring">官方评分协议</a>同时保留两类信号。<code>partial_credit</code> 是单题通过的断言比例，<code>task_completed_correctly</code> 只有在所有断言通过时才为 1。假设上面这道题通过了 11 项中的 10 项，前者约为 0.91，后者为 0。我们在<a href="#rl-eval">跨域评测</a>里使用的 600 道计分题来自六个业务领域，额外的 200 道 simple 任务不计入官方通过率。</p>
+<p><a href="https://github.com/zapier/AutomationBench#scoring">官方评分协议</a>同时保留两类信号。<code>partial_credit</code> 是单题通过的断言比例，<code>task_completed_correctly</code> 只有在所有断言通过时才为 1。假设上面这道题通过了 11 项中的 10 项，前者约为 0.91，后者为 0。AutomationBench 的 600 道计分题来自六个业务领域，额外的 200 道 simple 任务不计入官方通过率。</p>
 
 <h3 id="bench-mcp" data-anchor="bench-mcp">MCPMark 与 Toolathlon<a class="heading-link" href="#bench-mcp" aria-label="小节链接" title="小节链接">¶</a></h3>
 
