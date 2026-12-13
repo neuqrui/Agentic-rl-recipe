@@ -378,11 +378,13 @@
 
 <section class="chapter benchmark" id="benchmarks">
 <h2 data-anchor="benchmarks">Agent Benchmarks<a class="heading-link" href="#benchmarks" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">我们在读技术报告时，经常会看到同一个 Benchmark 出现在不同的栏目里。以 Terminal-Bench 2.1 为例，<a href="https://arxiv.org/html/2607.24653v2#S6.SS1.SSS1">Kimi K3</a> 把它放在 Coding，<a href="https://arxiv.org/html/2610.11959v1#S7.SS2.SSS0.Px2.tab1">MiMo-V2.6 的蒸馏实验</a>则把它放在 General。两种分法都说得通。Agent 需要编写代码，也要在终端里管理文件、调用程序、检查运行结果。</p>
+<p class="lead">Agent Benchmarks 评估的是 Agent 在给定环境中独立完成任务的能力。每道题通常会指定任务目标、环境的初始状态和可用工具。Agent 根据执行反馈调整后续操作，最终交付答案、代码或文件，也可能直接改变外部应用的状态。</p>
 
 <h3 id="benchmarks-overview" data-anchor="benchmarks-overview">按任务与验收方式分类<a class="heading-link" href="#benchmarks-overview" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://arxiv.org/html/2610.30949v1#S5.SS1">IQuest-Q1</a> 将编程和软件工程放在一起，<a href="https://arxiv.org/html/2612.11484v1#S6.SS5">MiniMax-M4</a> 还单列了研究与系统工程、金融与商业等领域。为了比较不同报告里的结果，这里我们按 <strong>Agent 要完成的任务</strong> 和 <strong>Evaluator 最终检查的对象</strong>，把常见评测归为五类。</p>
+<p>我们按<strong>任务目标</strong>和<strong>验收对象</strong>把常见评测分成五类。任务目标决定 Agent 需要完成哪些工作，验收对象决定 Evaluator 需要检查哪些结果。</p>
+
+<p>各家技术报告的分类略有不同。Terminal-Bench 2.1 既要求 Agent 编写代码，也涉及文件管理和程序调试。<a href="https://arxiv.org/html/2607.24653v2#S6.SS1.SSS1">Kimi K3</a> 将它归入 Coding，<a href="https://arxiv.org/html/2610.11959v1#S7.SS2.SSS0.Px2.tab1">MiMo-V2.6 的蒸馏实验</a>则把它放在 General。<a href="https://arxiv.org/html/2610.30949v1#S5.SS1">IQuest-Q1</a> 将编程和软件工程放在一起，<a href="https://arxiv.org/html/2612.11484v1#S6.SS5">MiniMax-M4</a> 还单列了研究与系统工程、金融与商业等领域。</p>
 
 <div class="scroll bench-compare"><table><thead><tr><th scope="col">任务类型</th><th scope="col">代表性评测</th><th scope="col">主要验收对象</th></tr></thead><tbody>
 <tr><th scope="row"><a href="#benchmarks-coding">Agentic Coding</a></th><td data-label="代表性评测">Terminal-Bench、SWE-bench、DeepSWE、SWE-Atlas</td><td data-label="主要验收对象">运行结果、补丁或源码分析</td></tr>
@@ -396,13 +398,17 @@
 
 <h3 id="benchmarks-general" data-anchor="benchmarks-general">对齐评测协议<a class="heading-link" href="#benchmarks-general" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p>一条评测结果对应一套具体的 <strong>模型、Harness、环境和评分规则</strong>。以 <a href="https://arxiv.org/html/2607.24653v2#S6.SS1.SSS3">Kimi K3 的 OfficeQA Pro 设置</a>为例，Agent 拿到的是以图像呈现的 PDF 页面。如果另一套 Harness 直接提供解析文本和全文索引，文档解析和检索就有一部分由外部系统完成。即使用同一批题，两组结果回答的问题也有所不同。</p>
+<p>评测协议规定了 Agent 能看到哪些信息、能使用哪些工具、可以运行多久，以及结果如何计分。比较两组分数时，我们需要先确认两套系统分别把哪些工作交给了模型。</p>
+
+<p>以 <a href="https://arxiv.org/html/2607.24653v2#S6.SS1.SSS3">Kimi K3 的 OfficeQA Pro 设置</a>为例，Agent 拿到的是以图像呈现的 PDF 页面。如果另一套 Harness 直接提供解析文本和全文索引，文档解析和检索就有一部分由外部系统完成。即使用同一批题，两组结果回答的问题也有所不同。</p>
 
 <p>我们在<a href="#rl-eval">后面的 RL 实验</a>中同时保留了 <a href="#officeqa">OfficeQA Pro 的 133 题</a>和 <a href="#automation">AutomationBench 的 600 题</a>。前者检验文档检索与定量推理，后者检验多工具协作。比较不同 checkpoint 时，两套评测各自固定题集、工具、推理预算和评分规则，分别报告结果。</p>
 
 <h3 id="benchmarks-reproducibility" data-anchor="benchmarks-reproducibility">多次采样与可靠性<a class="heading-link" href="#benchmarks-reproducibility" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p>对同一任务重复采样，至少有三种汇总方法。假设我们每次都重置环境，独立跑四次，结果依次为通过、失败、通过、失败。下面是这道题对三个指标的贡献。</p>
+<p>对同一道题独立运行多次，可以分别估计 Agent 单次完成任务的概率、多次尝试中至少成功一次的概率，以及每次都能成功的概率。三者分别对应单次表现、探索能力和重复执行的可靠性。</p>
+
+<p>假设我们每次都把环境重置到相同的初始状态，四次运行的结果依次为通过、失败、通过、失败。用不同的指标汇总，同一组结果会得到三个不同的分数。</p>
 
 <div class="scroll bench-compare"><table><thead><tr><th scope="col">指标</th><th scope="col">统计方式</th><th scope="col">本题结果</th></tr></thead><tbody>
 <tr><th scope="row"><code>avg@4</code></th><td data-label="统计方式">四次运行的二元得分取平均，估计单次成功率。</td><td data-label="本题结果">2 / 4</td></tr>
@@ -414,7 +420,9 @@
 
 <h3 id="benchmarks-storage" data-anchor="benchmarks-storage">运行环境与复现<a class="heading-link" href="#benchmarks-storage" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p>复现时，我会先确认任务版本和实际计分的 Task ID，再记录模型版本、<a href="#harness">Harness</a>、可用工具、网络权限、上下文与时间预算，以及超时和环境故障如何计入分母。一次评测如果跳过了启动失败的任务，报告通过率时就需要同时给出实际完成数。</p>
+<p>复现一次 Agent 评测，需要还原每道题的初始环境、执行条件和评分规则。仓库修复任务依赖指定的代码版本和构建环境，跨应用任务则需要在每次运行前重置业务数据。</p>
+
+<p>实际复现时，我会先确认任务版本和计分的 Task ID，再记录模型版本、<a href="#harness">Harness</a>、可用工具、网络权限、上下文与时间预算。如果有任务超时或环境启动失败，还要说明这些任务是否计入分母。</p>
 
 <details class="case-fold" id="bench-resources">
 <summary>磁盘预算与 Harbor 环境自检</summary>
@@ -443,11 +451,13 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <section class="chapter benchmark" id="benchmarks-coding">
 <h2 data-anchor="benchmarks-coding">Agentic Coding<a class="heading-link" href="#benchmarks-coding" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">同样给 Agent 一个终端，任务可以要求它跑出一个结果、修好仓库里的一个问题，或者解释某段代码的行为。我们先看最后要提交什么。这个区别决定了评测时应该保留整个工作区、提取一份补丁，还是只读取最终回答。</p>
+<p class="lead">Agentic Coding 任务通常从一个代码仓库和一段需求描述开始。Agent 需要阅读源码，沿着调用链定位相关实现，修改代码，再构建项目、运行测试，验证改动是否满足需求。</p>
+
+<p>仓库修复任务通常要求提交一份代码补丁。终端任务也可以直接给出一个运行环境，要求 Agent 编写脚本、处理数据或调整系统配置。还有一类任务只要求解释程序行为，我们会看 Agent 能否用源码和实验结果支持自己的判断。</p>
 
 <h3 id="bench-terminal" data-anchor="bench-terminal">Terminal-Bench 与终端任务<a class="heading-link" href="#bench-terminal" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p>Terminal-Bench 把任务放进预先配置的环境。Agent 可以查看文件、运行命令，根据报错修改方案。任务结束后，Verifier 依据题目约定检查输出文件、程序行为或系统状态。只要评测允许，两个成功的 Agent 可以采用完全不同的命令序列。</p>
+<p>Terminal-Bench 要求 Agent 在预先配置的终端环境中，用命令行工具完成指定的计算、编程或系统操作。Agent 可以查看文件、运行程序，并根据输出和报错调整方案。任务结束后，Verifier 检查生成的文件、程序行为或系统状态。</p>
 
 <p>以 <a href="#tb21">Token 计数</a>和<a href="#tb40">分布式去重</a>为例。前者只需验收一个文件中的数值，后者还要把提交的 Scala 代码放到独立环境中运行。即使去重结果完全正确，如果计算代价超出题目规定的上限，仍然无法通过。</p>
 
@@ -481,7 +491,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <h3 id="bench-patch" data-anchor="bench-patch">SWE-bench 与仓库级修复<a class="heading-link" href="#bench-patch" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p>SWE-bench 给出一条 Issue 和对应的仓库快照。Agent 需要定位相关代码、理解跨文件依赖并提交 Patch。评测时，Runner 在指定版本上应用补丁，运行任务规定的测试。<strong>Resolved Rate</strong> 统计满足验收条件的题目比例，每道题只贡献一次成功或失败。</p>
+<p>SWE-bench 的任务是根据一条真实的 GitHub Issue，修复指定仓库版本中的问题。Agent 从修改前的代码快照出发，定位问题并提交 Patch。Runner 将补丁应用到指定版本上，运行任务规定的测试。<strong>Resolved Rate</strong> 统计通过验收的题目比例，每道题只贡献一次成功或失败。</p>
 
 <p>其中，<strong>Fail-to-Pass（F2P）</strong> 检查原先失败的指定测试能否通过，<strong>Pass-to-Pass（P2P）</strong> 检查原先通过的指定测试是否仍然通过。两组都通过才能判定任务解决。P2P 覆盖的是选定的回归测试，因此通过评测也不能保证所有未测试的功能都正确。</p>
 
@@ -548,7 +558,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <h3 id="bench-comprehension" data-anchor="bench-comprehension">SWE-Atlas 与代码理解<a class="heading-link" href="#bench-comprehension" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://github.com/scaleapi/SWE-Atlas">SWE-Atlas Codebase QnA</a> 把评测停在提交补丁之前。Agent 可以检索源码、追踪调用链、编译并运行实验，最后交付的是一份技术解释。Judge 根据专家编写的 Rubric，逐项核对解释是否覆盖问题中的现象、机制与证据。</p>
+<p><a href="https://github.com/scaleapi/SWE-Atlas">SWE-Atlas Codebase QnA</a> 要求 Agent 根据仓库源码解释程序在特定条件下的行为。Agent 可以追踪调用链、编译代码并运行实验，最终提交一份有证据支持的技术解释。Judge 根据专家编写的 Rubric，逐项核对回答是否解释了题目中的现象及其成因。</p>
 
 <p>例如，同一个 HTTP 请求的计时结果出现多个异常值，原因可能分别来自连接复用、计时精度和拨号行为。解释清楚其中一个现象只能满足部分评分项。阅读这类结果时，要区分逐项平均得分与所有评分项都满足的整题通过率。</p>
 
@@ -570,11 +580,13 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <section class="chapter benchmark" id="benchmarks-tools">
 <h2 data-anchor="benchmarks-tools">Tool Use &amp; Automation<a class="heading-link" href="#benchmarks-tools" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">一次工具调用返回成功，只说明服务接受了这次操作。对于跨应用任务，我们还要检查它改的是哪条记录、结果能否被下游操作使用，以及有没有产生额外的副作用。</p>
+<p class="lead">在 Tool Use &amp; Automation 任务中，Agent 通过调用工具完成用户交代的业务流程，通常涉及查询信息、更新记录和跨应用协作。Agent 需要把前一步返回的对象和数据传给后续工具，并根据执行结果决定下一步操作。</p>
+
+<p>评测这类任务时，我们会检查业务系统最终发生了哪些变化。即使每次调用都返回成功，Agent 仍可能更新了错误的记录、遗漏了必要的操作，或产生了额外的副作用。</p>
 
 <h3 id="bench-automation" data-anchor="bench-automation">AutomationBench 与终局状态<a class="heading-link" href="#bench-automation" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a id="glossary-zapier" href="https://github.com/zapier/AutomationBench">Zapier 的 AutomationBench</a> 用模拟应用构造可以反复重置的业务环境。每道题先写入邮件、表格和项目记录等初始数据。Agent 通过工具读取信息、执行操作，最后由 Verifier 对各个应用的状态执行断言。</p>
+<p><a id="glossary-zapier" href="https://github.com/zapier/AutomationBench">Zapier 的 AutomationBench</a> 要求 Agent 在多个模拟应用之间完成一项业务流程。每道题从预先写入的邮件、表格和项目记录开始。Agent 读取相关信息，按业务规则执行操作，最后由 Verifier 对各个应用的状态执行断言。</p>
 
 <p>在安排演练的任务中，Agent 先从邮件和表格确定操作要求，再创建 Asana 任务并向 Slack 频道发送通知。这里既有需要满足的条件，也有需要避免的副作用。任务本身创建正确，但通知发错了频道，仍然会影响最终得分。</p>
 
@@ -599,7 +611,9 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <h3 id="bench-mcp" data-anchor="bench-mcp">MCPMark 与 Toolathlon<a class="heading-link" href="#bench-mcp" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p>工具选择本身也会改变任务难度。Harness 可以直接给模型一小组相关工具，也可以让模型从更大的工具集合中自己发现合适的接口。后者还要求 Agent 理解参数结构，保存前一次调用返回的对象标识，并在后续调用中正确引用。</p>
+<p>MCPMark 和 Toolathlon 都考查 Agent 能否从可用工具中选出合适的接口，并把多次调用组合成一项完整任务。Agent 需要理解参数结构，保存前一次调用返回的对象标识，在后续操作中引用正确的对象。</p>
+
+<p>这里还要区分工具库的规模和模型实际看到的工具数量。Harness 可以直接提供一小组相关工具，也可以让模型从更大的集合中自行查找。后者还考查了模型发现工具的能力。</p>
 
 <div class="scroll bench-compare"><table><thead><tr><th scope="col">评测</th><th scope="col">环境与任务</th><th scope="col">对比时需要对齐的条件</th></tr></thead><tbody>
 <tr><th scope="row"><a href="https://mcpmark.ai/">MCPMark Verified</a></th><td data-label="环境与任务">标准集含 127 题，覆盖 Notion、GitHub、文件系统、Postgres 和 Playwright 等环境。</td><td data-label="对比时需要对齐的条件"><a href="https://github.com/eval-sys/mcpmark">Verified 版本</a>固定环境版本并修订 Verifier，旧版结果需分开报告。</td></tr>
@@ -608,7 +622,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <h3 id="bench-user" data-anchor="bench-user">τ-bench 与用户交互<a class="heading-link" href="#bench-user" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://arxiv.org/abs/2406.12045">τ-bench</a> 在工具环境中加入了模拟用户。部分执行条件需要 Agent 通过对话补全，操作还要遵循业务规则。每次尝试中，用户的后续回复可能随 Agent 的提问而变化。即使后端初态相同，两次运行也可能走向不同的结果。</p>
+<p><a href="https://arxiv.org/abs/2406.12045">τ-bench</a> 要求 Agent 通过与模拟用户对话来明确需求，并在遵守业务规则的前提下调用工具完成操作。有些执行条件需要 Agent 主动询问。用户的后续回复会随提问而变化，因此即使后端初始状态相同，两次运行也可能走向不同的结果。</p>
 
 <p>这也是 <a href="#benchmarks-reproducibility"><code>pass^k</code></a> 有意义的地方。对于一项需要稳定执行的业务操作，多试几次能成功一次，与连续多次都能成功，反映的是不同的服务质量。</p>
 
@@ -617,23 +631,25 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <section class="chapter benchmark" id="benchmarks-search">
 <h2 data-anchor="benchmarks-search">Search &amp; Research<a class="heading-link" href="#benchmarks-search" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">搜索任务的答案有时只有一个名字或一个数字。真正耗费步骤的部分往往在生成答案之前。Agent 需要把线索转成查询，判断不同来源是否在描述同一对象，再决定现有证据是否足以作答。</p>
+<p class="lead">Search &amp; Research 任务的目标是从开放网页或指定文档库中找到回答问题所需的证据。Agent 需要把问题拆成若干条查询，交叉核对不同来源的信息，再据此作答。一次查询得到的线索往往会改变下一步的检索范围。</p>
+
+<p>有的题目要求从多条线索中锁定唯一对象，有的要求尽可能完整地列出所有符合条件的对象。遇到文档中的定量问题，Agent 还要找到正确的表格、核对统计口径并完成计算。</p>
 
 <h3 id="bench-browse" data-anchor="bench-browse">BrowseComp 与单一答案<a class="heading-link" href="#bench-browse" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://openai.com/index/browsecomp/">BrowseComp</a> 包含 1,266 道搜索题。出题者从一个已知事实出发，挑选若干单独看都能匹配许多对象的特征，再把它们组合成一道指向特定答案的问题。这个过程让找答案和核验答案的难度拉开了距离。</p>
+<p><a href="https://openai.com/index/browsecomp/">BrowseComp</a> 要求 Agent 在互联网上交叉核对多条线索，找出同时满足所有条件的对象，通常只需提交一个简短答案。它包含 1,266 道题。出题者从已知事实出发，挑选若干单独看都能匹配许多对象的特征，再将它们组合起来。这样的设计让答案容易核验，却很难通过一次搜索找到。</p>
 
 <p>Agent 找到一个看似合理的候选后，还要验证剩余条件。单看最终正确率，无法区分搜索过程从未找到正确对象，还是找到了对象却被错误线索带偏。分析失败轨迹时，我们会先定位支持正确答案的证据首次出现在哪一步。</p>
 
 <h3 id="bench-deepsearch" data-anchor="bench-deepsearch">DeepSearchQA 与答案集合<a class="heading-link" href="#bench-deepsearch" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://blog.google/innovation-and-ai/technology/developers-tools/deep-research-agent-gemini-api/">DeepSearchQA</a> 的 900 道题覆盖 17 个领域，要求尽可能完整地列出符合条件的答案。前一步找到的信息会决定下一步需要检索的范围。即使已经找到一个正确对象，过早停止仍可能漏掉其余答案。</p>
+<p><a href="https://blog.google/innovation-and-ai/technology/developers-tools/deep-research-agent-gemini-api/">DeepSearchQA</a> 要求 Agent 通过多步检索，尽可能完整地列出符合条件的答案集合。题集包含 900 道题，覆盖 17 个领域。前一步找到的信息会决定下一步需要检索的范围。即使已经找到一个正确对象，过早停止仍可能漏掉其余答案。</p>
 
 <p><a href="https://arxiv.org/html/2607.24653v2#S6.SS1.SSS1">Kimi K3 的主表</a>为 DeepSearchQA 报告 F1。把模型返回的条目和参考集合对齐后，Precision 衡量返回的条目中有多少是正确的，Recall 衡量参考答案中有多少被找到了。F1 取两者的调和平均，因此遗漏和误报都会影响得分。</p>
 
 <h3 id="bench-documents" data-anchor="bench-documents">OfficeQA Pro 与文档推理<a class="heading-link" href="#bench-documents" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://arxiv.org/html/2603.08655v1#S2">OfficeQA Pro</a> 将检索范围限制在给定的财政文档中。Agent 常常需要定位公报期次、找到目标表格、核对列名与单位，最后再调用计算工具。检索成功只能说明相关文档进入了上下文，同名列的统计口径跨年份变化时，数据仍可能取错。</p>
+<p><a href="https://arxiv.org/html/2603.08655v1#S2">OfficeQA Pro</a> 是一项面向办公场景的文档问答评测，要求 Agent 从一批财政公报中查找数据并回答定量问题。Agent 需要定位公报期次和目标表格，核对列名、单位与统计口径，再提取数据进行计算。跨年份比较时，即使找到了正确的表格，同名列的含义也可能发生变化。</p>
 
 <details class="case-fold" id="officeqa">
   <summary><span class="case-tag">题例</span><span>用财政公报数据做线性回归</span><span class="case-meta">OfficeQA Pro · UID0013</span></summary>
@@ -660,23 +676,27 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <section class="chapter benchmark" id="benchmarks-computer">
 <h2 data-anchor="benchmarks-computer">Computer Use<a class="heading-link" href="#benchmarks-computer" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">在工具调用评测中，模型通常能从工具定义里看到操作名称和参数。到了 Computer Use，下一步可以做什么往往藏在当前界面里。Agent 要先识别当前应用、窗口和控件，再把意图转换为点击、输入或快捷键操作。</p>
+<p class="lead">Computer Use 任务要求 Agent 根据自然语言指令，直接操作浏览器或桌面应用，完成信息查询、文件编辑或系统设置等工作。Agent 通过屏幕截图或界面结构识别当前窗口和控件，执行点击、输入或快捷键操作，再根据界面变化判断操作是否生效。</p>
+
+<p>我们评估这类任务时，会检查网站保存的记录、磁盘上的文件或应用配置。不同的操作路径只要满足相同的验收条件，都可以完成任务。</p>
 
 <h3 id="bench-web" data-anchor="bench-web">WebArena 与浏览器操作<a class="heading-link" href="#bench-web" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://arxiv.org/html/2307.13854">WebArena</a> 在可独立部署的网站中构造了 812 个任务，涉及购物、论坛、协作开发和内容管理。Agent 可以跨页面查询信息，也可以修改网站上的数据。任务完成后，Evaluator 可以检查回答、页面内容或网站中实际保存的记录。</p>
+<p><a href="https://arxiv.org/html/2307.13854">WebArena</a> 考查 Agent 在浏览器中跨页面查询信息和修改网站数据的能力。它在可独立部署的网站上设置了 812 个任务，涉及购物、论坛、协作开发和内容管理。任务完成后，Evaluator 根据题目要求检查最终回答、页面内容或网站保存的记录。</p>
 
 <p>网页操作经常存在多条有效路径。例如，进入目标仓库可以从项目列表逐级导航，也可以使用站内搜索。如果两条路径最终都把正确的内容保存到指定仓库，按最终状态评分就能接受两种解法。只比较点击序列，会把路径选择误判为任务成败。</p>
 
 <h3 id="bench-desktop" data-anchor="bench-desktop">OSWorld 与桌面操作<a class="heading-link" href="#bench-desktop" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://os-world.github.io/">OSWorld</a> 将交互范围扩展到桌面应用、浏览器和文件系统。原始评测包含 369 个任务，其中 8 个 Google Drive 任务需要额外配置。排除这部分时，分母变为 361。比较成绩还要区分原始任务和修订后的 OSWorld-Verified。</p>
+<p><a href="https://os-world.github.io/">OSWorld</a> 要求 Agent 在桌面环境中操作应用程序和文件系统，必要时在多个窗口或应用之间传递信息。任务结束后，Evaluator 从环境中读取文件、应用配置或其他可验证的状态，确认操作是否生效。</p>
+
+<p>原始评测包含 369 个任务，其中 8 个 Google Drive 任务需要额外配置。排除这部分时，分母变为 361。比较成绩还要区分原始任务和修订后的 OSWorld-Verified。</p>
 
 <p><a href="https://arxiv.org/html/2404.07972v1#S3">OSWorld 论文表 1</a> 中有一道工作表操作题，要求修改名称、复制工作表并调整副本位置。Evaluator 取回实际文件，检查工作表名称和数据。界面上看似已经完成的操作，如果没有保存到指定文件，评测时就可能读不到改动。</p>
 
 <h3 id="bench-observation" data-anchor="bench-observation">观测与动作空间<a class="heading-link" href="#bench-observation" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p>读 Computer Use 的结果时，我会先看 Agent 每一步能看到什么、能做什么。下面几种常见设置改变了任务中需要由模型自己完成的部分。</p>
+<p>观测空间规定了 Agent 在每一步能获得哪些界面信息，动作空间规定了它能通过哪些操作改变环境。两者共同决定了模型需要自己完成多少界面识别与定位工作。</p>
 
 <div class="scroll bench-compare"><table><thead><tr><th scope="col">设置</th><th scope="col">模型得到的信息或能力</th><th scope="col">直接影响</th></tr></thead><tbody>
 <tr><th scope="row">Screenshot</th><td data-label="模型得到的信息或能力">屏幕像素、窗口布局与视觉反馈</td><td data-label="直接影响">模型需要根据画面定位目标，分辨率与缩放会影响坐标选择。</td></tr>
@@ -691,13 +711,15 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <section class="chapter benchmark" id="benchmarks-work">
 <h2 data-anchor="benchmarks-work">Professional Work<a class="heading-link" href="#benchmarks-work" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">专业工作任务通常附带参考资料和明确的交付要求。我们评估的是 Agent 留在工作区里的那份产物。对于有固定结构的文件，可以用程序逐项验证。对于设计简报或研究报告，还需要判断方案是否合理、证据是否充分、接收者能否直接使用。</p>
+<p class="lead">Professional Work 任务通常给出一份工作需求和配套的背景资料，要求 Agent 按照具体岗位的专业标准完成分析并交付成果。交付物可以是带有可用透视表的工作簿、一份设计简报，也可以是一份供业务决策使用的研究报告。</p>
+
+<p><a href="#bench-documents">OfficeQA Pro</a> 同样来自办公场景，主要验收从文档中查得或算出的答案。这里我们进一步看整份交付物的质量。对于结构明确的文件，可以用程序逐项检查功能和数据。对于开放式方案，评审还要判断论据是否充分、方案是否可行、接收者能否直接使用。</p>
 
 <h3 id="bench-skills" data-anchor="bench-skills">SkillsBench 与可执行验收<a class="heading-link" href="#bench-skills" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://www.skillsbench.ai/">SkillsBench</a> 研究向 Agent 提供可复用的领域知识和操作流程，能在多大程度上改善任务表现。它覆盖多个领域，这里以办公文件为例。<a href="https://www.skillsbench.ai/tasks">公开任务表</a>包含 87 个任务，比较时应固定版本和实际使用的任务清单。</p>
+<p><a href="https://www.skillsbench.ai/">SkillsBench</a> 评估 Agent 能否借助 Skill 完成专业任务，交付符合要求的文件或达到指定的环境状态。评测在同一批任务上比较提供和不提供 Skill 时的表现，以衡量可复用的领域知识和操作流程能带来多少帮助。<a href="https://www.skillsbench.ai/tasks">公开任务表</a>包含 87 个任务，涵盖多个领域。</p>
 
-<p>例如，下面的任务要求生成 Excel 透视表。Verifier 可以分别检查工作表是否齐全、数值是否正确、文件中是否存在能继续操作的透视表对象。只把汇总数字写进单元格，虽然打开时可能看起来一样，接收者却无法按新维度重新汇总。</p>
+<p>下面这道题要求生成 Excel 透视表。Verifier 可以分别检查工作表是否齐全、数值是否正确、文件中是否存在能继续操作的透视表对象。只把汇总数字写进单元格，虽然打开时可能看起来一样，接收者却无法按新维度重新汇总。</p>
 
 <details class="case-fold" id="skillsbench">
   <summary><span class="case-tag">题例</span><span>制作人口与收入透视表</span><span class="case-meta">SkillsBench v1.1 · sales-pivot-analysis</span></summary>
@@ -716,7 +738,9 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <h3 id="bench-gdp" data-anchor="bench-gdp">GDPval 与专家评审<a class="heading-link" href="#bench-gdp" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://openai.com/index/gdpval/">GDPval</a> 从 9 个行业、44 种职业中构造了 1,320 个任务，其中 <a href="https://huggingface.co/datasets/openai/gdpval">Gold 子集</a>公开了 220 题。每道题包含工作要求和必要的背景资料。原始评测让领域专家在不知道提交者身份的情况下，对比模型交付物和专业人员完成的参考作品。</p>
+<p><a href="https://openai.com/index/gdpval/">GDPval</a> 要求 Agent 根据真实职业场景中的工作要求和参考资料，制作一份可供专业人员使用的交付物。领域专家在不知道提交者身份的情况下，对比模型交付物和专业人员完成的参考作品，判断哪一份更符合任务要求。</p>
+
+<p>原始题集包含 1,320 个任务，覆盖 9 个行业、44 种职业，其中 <a href="https://huggingface.co/datasets/openai/gdpval">Gold 子集</a>公开了 220 题。</p>
 
 <details class="case-fold" id="gdpval">
   <summary><span class="case-tag">题例</span><span>编写产线辅助工装简报</span><span class="case-meta">GDPval / GDPval-AA · 制造工程师样例</span></summary>
@@ -733,7 +757,7 @@ harbor run --path terminal-bench-2-1/tasks/count-dataset-tokens --agent oracle</
 
 <h3 id="bench-elo" data-anchor="bench-elo">GDPval-AA 与相对评分<a class="heading-link" href="#bench-elo" aria-label="小节链接" title="小节链接">¶</a></h3>
 
-<p><a href="https://artificialanalysis.ai/evaluations/gdpval-aa">GDPval-AA v2.1</a> 采用其中的 220 个任务，使用 Stirrup 提供文件、Shell 和网页浏览能力。针对同一道题，Judge 在匿名的两份模型产物间做成对比较，最后把多场比较的结果汇总为 Elo。</p>
+<p><a href="https://artificialanalysis.ai/evaluations/gdpval-aa">GDPval-AA v2.1</a> 让不同模型完成相同的专业工作任务，再通过匿名的成对比较评估交付物的相对质量。它采用 GDPval 的 220 个公开任务，通过 Stirrup 提供文件、Shell 和网页浏览能力。Judge 在每场比较中评判两份作品，最终将多场结果汇总为 Elo。</p>
 
 <p>这里有两个不同的参照系。GDPval 原始评测可以讨论模型产物相对专业人员作品的胜负与平局，GDPval-AA 的 Elo 描述模型在给定对手集合里的相对表现。Elo 相差多少分，不能直接解释成多完成了多少道任务。</p>
 
