@@ -1419,7 +1419,6 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <div class="algo-math">\ell(r,\hat A)=\min\!\bigl(r\hat A,\,\allowbreak \operatorname{clip}(r,1-\epsilon,1+\epsilon)\hat A\bigr)</div>
 <p>这样得到的目标是原始代理目标的下界。概率比越界后，若原始项继续增大，<code>min</code> 就选取停在边界上的裁剪项。若原始项继续减小，<code>min</code> 就保留原始项。具体裁掉哪一侧，取决于优势的符号。</p>
 <div class="algo-math">\ell(r,\hat A)=\begin{cases}\min(r,1+\epsilon)\hat A,&amp;\hat A\ge 0,\\ \max(r,1-\epsilon)\hat A,&amp;\hat A&lt;0.\end{cases}</div>
-<p>第二行出现 <code>max</code>，是因为乘以负优势会反转大小关系。两个概率比中，较大的那个乘以负优势后，得到的目标值反而更小。</p>
 <figure class="ppo-clip-figure" id="ppo-clip-curves">
   <div class="ppo-clip-key" aria-hidden="true"><span>仅用 clip</span><span>取 min 后的 PPO-Clip</span></div>
   <div class="ppo-clip-panels">
@@ -1438,7 +1437,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
         </g>
       </defs>
       <title id="ppo-positive-title">正优势，Â = +1</title>
-      <desc id="ppo-positive-desc">仅使用 clip 时，概率比低于 0.8 或高于 1.2 都会进入平台。取 min 后，目标在 1.2 之前随概率比增大而上升，之后保持在 1.2。</desc>
+      <desc id="ppo-positive-desc">仅使用 clip 时，概率比低于 0.8 或高于 1.2 都会进入平台。取 min 后，目标在 1.2 之前随概率比增大而上升，超过 1.2 后保持在 1.2，该位置的策略梯度为零。</desc>
       <text class="clip-title" x="206" y="19">正优势　Â = +1</text>
       <g transform="translate(0 22)">
         <use href="#ppo-clip-axes"/>
@@ -1447,12 +1446,12 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
         <path class="clip-only" d="M50 120H154L258 56H362"/>
         <path class="clip-min" d="M50 184L258 56H362"/>
         <circle class="clip-knee" cx="258" cy="56" r="4"/>
-        <text class="clip-flat" x="310" y="43">斜率为 0</text>
+        <text class="clip-flat" x="310" y="43">梯度为 0</text>
       </g>
     </svg>
     <svg viewBox="0 0 392 258" role="img" aria-labelledby="ppo-negative-title ppo-negative-desc">
       <title id="ppo-negative-title">负优势，Â = −1</title>
-      <desc id="ppo-negative-desc">仅使用 clip 时，概率比低于 0.8 或高于 1.2 都会进入平台。取 min 后，目标在 0.8 之前保持在负 0.8，之后随概率比增大而下降。</desc>
+      <desc id="ppo-negative-desc">仅使用 clip 时，概率比低于 0.8 或高于 1.2 都会进入平台。取 min 后，概率比低于 0.8 时目标保持在负 0.8，该位置的策略梯度为零。超过 0.8 后目标随概率比增大而下降。</desc>
       <text class="clip-title" x="206" y="19">负优势　Â = −1</text>
       <g transform="translate(0 22)">
         <use href="#ppo-clip-axes"/>
@@ -1461,12 +1460,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
         <path class="clip-only" d="M50 56H154L258 120H362"/>
         <path class="clip-min" d="M50 56H154L362 184"/>
         <circle class="clip-knee" cx="154" cy="56" r="4"/>
-        <text class="clip-flat" x="102" y="43">斜率为 0</text>
+        <text class="clip-flat" x="102" y="43">梯度为 0</text>
       </g>
     </svg>
   </div>
   <figcaption>ε = 0.2。虚线表示裁剪项，实线表示 PPO-Clip 目标。阴影标出两者的差异。根据<a href="https://arxiv.org/pdf/1707.06347#page=3">原论文图 1 和式（7）</a>绘制。</figcaption>
 </figure>
+<p>图中实线变平的部分，就是裁剪生效的区间。<strong>当 <code>min</code> 选中已经变为常数的裁剪项时，这个 token 对 PPO-Clip 策略项的梯度贡献为 0。</strong>在阴影区里，概率比同样越过了边界，但 <code>min</code> 选中的是原始项，梯度仍然保留。</p>
 <p><strong>正优势（Â = +1）。</strong>从 <i>r</i> = 1 向右看，提高动作概率会增大目标值，直到实线在 1.2 处变平。即使 <i>r</i> 增至 1.4，目标也只有 1.2。反过来，降低动作概率会使目标变差。看左侧阴影区，当 <i>r</i> 降到 0.6 时，裁剪项停在 0.8，原始项降至 0.6，<code>min</code> 保留了原始项。</p>
 <p><strong>负优势（Â = −1）。</strong>从 <i>r</i> = 1 向左看，降低动作概率会增大目标值，直到实线在 0.8 处变平。即使 <i>r</i> 降到 0.6，目标也只有 −0.8。反过来，提高动作概率会使目标变差。看右侧阴影区，当 <i>r</i> 增至 1.4 时，裁剪项停在 −1.2，原始项降至 −1.4，<code>min</code> 同样保留了原始项。</p>
 <h3 id="algo-ppo-gradient" data-anchor="algo-ppo-gradient">单个 token 的策略梯度<a class="heading-link" href="#algo-ppo-gradient" aria-label="小节链接" title="小节链接">¶</a></h3>
@@ -1474,10 +1474,14 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <div class="algo-math">r_t(\theta)=\exp(z_t-z_t^{\mathrm{old}}),\qquad\allowbreak \frac{\partial r_t}{\partial z_t}=r_t(\theta)</div>
 <p>记该位置的裁剪目标为 ℓₜ。由链式法则，策略梯度可以写成</p>
 <div class="algo-math">\nabla_\theta\ell_t=\frac{\partial\ell_t}{\partial r_t}\,r_t(\theta)\allowbreak {}\times\nabla_\theta\log\pi_\theta(a_t\mid s_t)</div>
-<p>回到图中的 <i>r</i> = 1.4。正优势曲线已经进入平台，目标在这一段恒为 1.2，对概率比求导得到 0。</p>
+<p><strong>在平台区，裁剪消除了继续增大目标的激励。</strong>以正优势曲线上的 <i>r</i> = 1.4 为例，目标在这一段恒为 1.2，对概率比求导得到 0。</p>
 <div class="algo-math">\ell_t=\min(r_t,1.2)=1.2,\qquad\allowbreak \frac{\partial\ell_t}{\partial r_t}=0\quad\Longrightarrow\quad\nabla_\theta\ell_t=0</div>
-<p>在相同的概率比下，负优势曲线的斜率仍为 −1。代入链式法则，目标对当前 logprob 的导数为 −1 × 1.4 = −1.4，最大化目标仍会推动模型降低这个动作的概率。</p>
-<p><strong>梯度为零只针对这一次反向传播中该位置的 PPO-Clip 策略项。</strong>模型参数由各个位置共享，其他位置的梯度仍会改变模型。下一次计算时，同一上下文中这个 token 的概率也可能随之变化。如果概率比回到裁剪区间内，这个位置就会重新贡献策略梯度。</p>
+<p><strong>在阴影区，原始项保留了纠正更新方向的梯度。</strong>看正优势图中的 <i>r</i> = 0.6。此时 Â = +1，原始项 0.6 小于裁剪项 0.8，所以目标随概率比线性增长。代入上面的链式法则，得到</p>
+<div class="algo-math">\nabla_\theta\ell_t=r_t\hat A_t\,\nabla_\theta z_t\allowbreak {}=0.6\,\nabla_\theta z_t</div>
+<p>系数 0.6 为正，因此目标的梯度与该动作的 logprob 梯度同向。假设只用这一个位置做一步梯度上升，学习率为 η，参数更新量为 Δθ = η∇<sub>θ</sub>ℓₜ。对 logprob 作一阶展开，得到</p>
+<div class="algo-math">\Delta z_t\approx(\nabla_\theta z_t)^\top\Delta\theta\allowbreak {}=0.6\,\eta\,\lVert\nabla_\theta z_t\rVert^2</div>
+<p>只要 logprob 的梯度非零，步长足够小时，<i>zₜ</i> 就会上升，对应的动作概率也会上升。负优势图中的阴影区则相反。取 <i>r</i> = 1.4、Â = −1，梯度系数为 −1.4，更新方向会降低该动作的概率。</p>
+<p>实际训练时，整个 minibatch 共同决定参数更新量 Δθ。其他位置的梯度可能加强或抵消这个位置的贡献，所以<strong>正优势并不能保证下一步该动作的概率一定上升</strong>。同理，平台区的 token 即使本次贡献的策略梯度为 0，更新后它的概率也可能变化。</p>
 <h3 id="algo-ppo-next" data-anchor="algo-ppo-next">多轮更新<a class="heading-link" href="#algo-ppo-next" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>采样时保存动作、旧 logprob 和旧价值预测。拿到奖励后，我们为这批数据计算一次优势和价值目标。接下来的多轮 minibatch 更新中，Actor 重新计算当前 logprob，Critic 重新计算当前价值预测。概率比的分母、优势和价值目标保持固定，直到下一轮采样。</p>
 <h3 id="algo-ppo-summary" data-anchor="algo-ppo-summary">PPO 的联合优化目标<a class="heading-link" href="#algo-ppo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
