@@ -7,7 +7,7 @@
 <meta name="description" content="长程 Agent RL 的训练方法、编程、工具调用、搜索、电脑操作与专业工作五类 Agent 评测、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="./assets/katex/katex.min.css">
-<link rel="stylesheet" href="./styles.css?v=21">
+<link rel="stylesheet" href="./styles.css?v=22">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -51,6 +51,7 @@
 <a class="chapter-link" href="#uni">Harness RL</a>
 <a class="chapter-link" href="#async">Async RL</a>
 <a class="chapter-link" href="#partial">Partial Rollout</a>
+<a class="chapter-link" href="#loss-aggregation">Loss Aggregation</a>
 </div>
 <div class="nav-group"><h2>Algorithm</h2>
 <a class="chapter-link" href="#algorithm">算法导读</a>
@@ -161,7 +162,7 @@
 <tr><td>Reasoning</td><td>64 × 16</td><td>64K</td><td>规则优先，部分使用 GPT-OSS-120B judge</td></tr>
 <tr><td>Instruction Following</td><td>128 × 8</td><td>128K</td><td>指令跟随与适当拒答</td></tr>
 </tbody></table></div>
-<p>五个专家共用单步组相对策略优化（GRPO）。每道题采样多条轨迹，按组内分数计算优势，跳过分数完全相同的组。工具返回和模拟用户消息作为上下文保留，只有模型生成的 token 参与损失计算。先在每条轨迹内部取平均，再对组内轨迹取平均，长轨迹就不会单凭 token 多而占据更高权重。</p>
+<p>五个专家共用单步组相对策略优化（GRPO）。每道题采样多条轨迹，按组内分数计算优势，跳过分数完全相同的组。工具返回和模拟用户消息作为上下文保留，只有模型生成的 token 参与损失计算。损失采用 <a href="#loss-sequence">Sequence Mean</a>，先在每条轨迹内部取平均，再对组内轨迹取平均，长轨迹就不会单凭 token 多而占据更高权重。</p>
 <p>长程 Agent 采用全异步采样。权重更新时，系统在模型请求边界暂停，保留沙箱和工具会话，加载新权重后继续执行。Trainer 用每个 token 生成时的概率计算重要性比率，上限为 2。只要有一个 token 的策略版本落后超过 5 次更新，整条轨迹就会被丢弃。</p>
 <p>我们还可以从 Knowledge Work 的训练曲线区分两种收益。Pass@1 从 73.3% 升至 89.3%，Pass@32 从 90.7% 升至 98.1%。两者的差距从 17.4 缩到 8.8 个百分点，说明模型更常在第一次尝试就完成任务。同时，32 次都没能解出的题目占比也在下降。这些统计来自训练中的采样组，超长轨迹按零分处理，异步完成顺序也会影响每批任务的组成。</p>
 <p class="refs"><a href="https://arxiv.org/html/2611.21003v1#S6.SS2">§6.2 训练目标与表 29</a> · <a href="https://arxiv.org/html/2611.21003v1#S6.SS3">§6.3 专家训练曲线</a></p>
@@ -222,7 +223,7 @@
 <p class="refs"><a href="https://arxiv.org/html/2610.11959v1#S4.SS3.SSS1">§4.3.1 GRS 与式 2</a> · <a href="https://arxiv.org/html/2610.11959v1#S4.SS3.SSS2">§4.3.2 GAR 与式 3</a></p>
 <h3 id="mimo-training" data-anchor="mimo-training">一次混合 RL 更新如何组织<a class="heading-link" href="#mimo-training" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>Pro 和 Flash 都先在 mid-training 中学习跨领域 Agent 轨迹，经过短程 SFT 后进入 MixRL。每步采样 1,568 道题，每题 16 条轨迹，名义批量为 25,088 条，对应每步约 2.7B 至 3.7B 训练 tokens。代码与竞赛编程占 68%，通用工具 12%，视觉设计 13%，上下文遵循 3%，安全任务 4%。</p>
-<p>主训练采用 GRPO，先在每道题内聚合，再对题目取平均。长度控制也以题目为单位。只有当组内通过率超过阈值，才用成功轨迹的生成长度分位数作为参考，逐步扣减过长成功解的奖励。对仍很难解出的题，模型保留较大的探索空间。</p>
+<p>主训练采用 GRPO，损失按 <a href="#loss-prompt">Prompt Mean</a> 聚合，先对同一道题所有轨迹的有效 token 取平均，再对题目取平均。长度控制也以题目为单位。只有当组内通过率超过阈值，才用成功轨迹的生成长度分位数作为参考，逐步扣减过长成功解的奖励。对仍很难解出的题，模型保留较大的探索空间。</p>
 <p>任务成功也可能掩盖中间的错误动作。MiMo 会单独标记工具名无效、参数格式错误等片段。当整条轨迹的优势为正时，出错的 token 不分享这份正反馈。当整条轨迹的优势为负时，出错的 token 则受到更强的惩罚。这样，同一条轨迹里的动作也可以获得不同的更新权重。</p>
 <p>在 DeepSWE v1.1 上，Pro 的 avg@3 在 RL 期间从 58.4 升至 72.6，Flash 从 48.7 升至 65.7。这条曲线反映整套训练的变化。单看 GAR 的作用，需要看图 8 的独立实验。作者在 Flash 上只训练代码任务，批量为 128，按 token 聚合。加入 GAR 后，平均交互轮数相对平稳，通过率的改善持续到第 52 步。</p>
 <p class="refs"><a href="https://arxiv.org/html/2610.11959v1#S4.SS1">§4.1 规模与学习曲线</a> · <a href="https://arxiv.org/html/2610.11959v1#S4.SS3.SSS3">§4.3.3 长度与行为约束</a> · <a href="https://arxiv.org/html/2610.11959v1#S5.SS1">§5.1 主训练设置</a> · <a href="https://arxiv.org/html/2610.11959v1#S4.F8">图 8 GAR 消融</a></p>
@@ -1334,6 +1335,77 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p><strong>故障恢复。</strong> 在线续采依赖仍然存活或能够恢复的请求与环境状态。训练进程从 checkpoint 重启时，<a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html#prompt-refilling-and-checkpoint-recovery">verl V1 的恢复机制</a>保留已完成的 session，并从保存的 prompt 重新派发未完成部分。恢复训练进度不等于恢复沙箱进程，也不保证从中断的那个 token 继续。</p>
 </section>
 
+<section class="chapter concept" id="loss-aggregation">
+<h2 data-anchor="loss-aggregation">Loss Aggregation<a class="heading-link" href="#loss-aggregation" aria-label="小节链接" title="小节链接">¶</a></h2>
+<p class="lead">同一个 batch 里，有的 Agent 只生成了几百个 token，有的调用了几十次工具，生成了上万个 token。计算完每个位置的 loss 后，我们还要决定怎样把它们合成一个标量。<strong>Loss Aggregation 决定了每个 token、每条轨迹和每道题在训练目标中各占多大权重。</strong></p>
+<p>以 <a href="https://github.com/XiaomiMiMo/verl/blob/79090e58195e80a9cfe251c95ae7a78a2132b6e2/verl/workers/config/actor.py#L216-L227">小米开源的 verl 分支</a>为例，<code>loss_agg_mode</code> 有六种取值。先看最常用的三种平均方式，它们分别让 token、序列或 prompt 等权。其余三种保留 token 之间的相对权重，改变整个 batch 的损失尺度。</p>
+
+<h3 id="loss-weights" data-anchor="loss-weights">同一批轨迹的三种权重分配<a class="heading-link" href="#loss-weights" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>假设两道题 A 和 B 各采样两条轨迹，每条轨迹对应一条训练序列。我们只统计参与策略损失的动作 token，排除提示词、工具返回和 padding。下图将同一条轨迹内所有有效 token 的系数相加，得到它在目标中的总权重。</p>
+<figure class="concept-fig loss-demo" id="loss-comparison">
+  <div class="loss-controls">
+    <strong>轨迹权重分布</strong>
+    <label>采样情况
+      <select id="loss-scenario">
+        <option value="base">每题两条轨迹</option>
+        <option value="long">B₂ 长度翻倍</option>
+        <option value="filtered">过滤 B₂</option>
+        <option value="equal">四条轨迹等长</option>
+      </select>
+    </label>
+  </div>
+  <div class="loss-legend" aria-label="各轨迹的有效 token 数"></div>
+  <div class="loss-rows" aria-live="polite" aria-atomic="true"></div>
+  <figcaption>色块宽度表示归一化权重。紫色对应题目 A，绿色对应题目 B。实际梯度还取决于各位置的优势、概率比和裁剪状态。</figcaption>
+</figure>
+<p>在初始样例中，B 的有效 token 数是 A 的四倍。按 token 平均，B 占 80%。按序列平均，每条轨迹各占 25%。按 prompt 平均，A 和 B 各占一半，但 A 的两条轨迹按长度 1∶3 分配这一半，分别占 12.5% 和 37.5%。</p>
+<p>再把 B₂ 过滤掉。按序列平均时，A 还剩两条轨迹，权重变为三分之二。按 prompt 平均时，A 仍占一半，B₁ 独享另一半。<strong>每题保留的轨迹数不同，序列等权和题目等权就不再等价。</strong></p>
+
+<h3 id="loss-token" data-anchor="loss-token">Token Mean<a class="heading-link" href="#loss-token" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>对一次参数更新，设共有 <i>P</i> 道题、<i>N</i> 条有效序列。序列 <i>i</i> 有 <i>Tᵢ</i> 个有效 token，逐位置损失记作 ℓᵢ,ₜ。我们用 <i>Sᵢ</i> 表示这条序列的损失之和，用 <i>T</i> 表示整个 batch 的有效 token 数。</p>
+<div class="algo-math">S_i=\sum_{t=1}^{T_i}\ell_{i,t},\qquad T=\sum_{i=1}^{N}T_i</div>
+<p><code>token-mean</code> 把所有有效位置放在一起取平均。每个 token 的系数是 1/<i>T</i>，所以一条序列的总权重与它的有效长度成正比。</p>
+<div class="algo-math">\mathcal L_{\mathrm{token}}=\frac{\sum_{i=1}^{N}S_i}{T}</div>
+<p>在 Long-Horizon Agent 训练中，同一个 batch 可能混有短问答和长代码任务。按 token 平均时，即使两类任务的采样题数不变，只要代码 Agent 开始生成更长的轨迹，代码任务在损失中的占比就会上升。</p>
+
+<h3 id="loss-sequence" data-anchor="loss-sequence">Sequence Mean<a class="heading-link" href="#loss-sequence" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><code>seq-mean-token-mean</code> 先对每条序列内的 token 取平均，再对序列取平均。每条序列分到 1/<i>N</i> 的权重，序列越长，分到每个位置的系数越小。</p>
+<div class="algo-math">\mathcal L_{\mathrm{seq}}=\frac{1}{N}\sum_{i=1}^{N}\frac{S_i}{T_i}</div>
+<p><a href="https://arxiv.org/html/2402.03300v1#S4.E3">DeepSeekMath 式（3）</a>和 <a href="https://arxiv.org/html/2611.21003v1#S6.E15">K2-Horizon 式（15）</a>都先对每条回答的有效位置取平均，再对同题的回答取平均。每题保留相同数量的回答时，这与全批次的 Sequence Mean 等价。</p>
+<p>以图中初始设置下的 A₁ 和 A₂ 为例。两条轨迹各占 25%，但 A₂ 的长度是 A₁ 的三倍，A₂ 中每个位置的系数就只有 A₁ 的三分之一。长轨迹中正确推理得到的鼓励和错误动作受到的惩罚都会被摊薄。这也是 <a href="#algo-dapo-tokens">DAPO 改变损失聚合方式</a>的出发点。</p>
+
+<h3 id="loss-prompt" data-anchor="loss-prompt">Prompt Mean<a class="heading-link" href="#loss-prompt" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p><code>prompt-mean</code> 先把同一道题的所有有效 token 放在一起取平均，再对题目取平均。记 <i>I</i><sub>q</sub> 为题目 <i>q</i> 对应的序列集合，<i>U</i><sub>q</sub> 为这些序列的有效 token 总数。</p>
+<div class="algo-math">\mathcal L_{\mathrm{prompt}}=\frac{1}{P}\sum_{q=1}^{P}\frac{\sum_{i\in I_q}S_i}{\sum_{i\in I_q}T_i}</div>
+<p>每道题分到 1/<i>P</i> 的权重，题内每个 token 分到 1/(<i>P U</i><sub>q</sub>)。延长其中一条轨迹，它在本题内的权重会增加，但整道题的总权重不变。只有各题的有效 token 总数相等时，Prompt Mean 和全局 Token Mean 才给每个位置相同的系数。</p>
+<p><a href="https://arxiv.org/html/2610.11959v1#S5.SS1.SSS0.Px3">MiMo-V2.6 §5.1</a> 明确写到主训练使用 Prompt Mean，以减缓回答长度过快增长。小米的<a href="https://github.com/XiaomiMiMo/verl/blob/79090e58195e80a9cfe251c95ae7a78a2132b6e2/scripts/code/train.sh#L30">代码任务训练脚本</a>也默认选择这个模式。同一篇报告中，<a href="https://arxiv.org/html/2610.11959v1#S4.SS3.SSS2">图 8 的 GAR 对照实验</a>则明确使用 Token Mean。</p>
+<p><strong>读公式时要看分母的求和范围。</strong>在 <a href="https://arxiv.org/html/2503.14476v1#S3.E12">DAPO 式（12）</a>和 <a href="https://arxiv.org/html/2612.11484v1#S6.E21">MiniMax-M4 式（21）</a>中，分母是同一问题下 <i>G</i> 条回答的总长度，外层再对问题取期望。按这个顺序对一批题做等权平均，就得到题内按 token、题间按 prompt 的聚合。若把所有题的分子与分母分别相加再相除，长题组就会获得更高权重。</p>
+
+<h3 id="loss-scale" data-anchor="loss-scale">六种模式与归一化尺度<a class="heading-link" href="#loss-scale" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>把整个 batch 的损失写成各位置损失的加权和，可以直接读出六种模式的区别。以下按一次完整的参数更新计算，<i>C</i> 表示额外指定的归一化长度。</p>
+<div class="algo-math">\mathcal L=\sum_{i=1}^{N}\sum_{t=1}^{T_i}w_{i,t}\,\ell_{i,t}</div>
+<div class="scroll"><table class="loss-modes">
+<thead><tr><th scope="col">loss_agg_mode</th><th scope="col">单个 token 的系数</th><th scope="col">所有系数之和</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>token-mean</code></th><td>1 / T</td><td>1</td></tr>
+<tr><th scope="row"><code>seq-mean-token-mean</code></th><td>1 / (N Tᵢ)</td><td>1</td></tr>
+<tr><th scope="row"><code>prompt-mean</code></th><td>1 / (P U<sub>q</sub>)</td><td>1</td></tr>
+<tr><th scope="row"><code>token-sum</code></th><td>1</td><td>T</td></tr>
+<tr><th scope="row"><code>seq-mean-token-sum</code></th><td>1 / N</td><td>T / N</td></tr>
+<tr><th scope="row"><code>seq-mean-token-sum-norm</code></th><td>1 / (N C)</td><td>T / (N C)</td></tr>
+</tbody>
+</table></div>
+<p>后三种模式都先把有效 token 的损失求和。<code>token-sum</code> 直接使用总和。<code>seq-mean-token-sum</code> 对每条序列的损失总和取平均，因而除以序列数 <i>N</i>。带 <code>-norm</code> 的版本在此基础上再除以 <i>C</i>。</p>
+<p>这三种模式与 <code>token-mean</code> 在同一个 batch 内给各位置分配的相对权重相同，差别体现在不同 batch 之间。固定序列数和 <i>C</i>，当平均长度翻倍时，<code>token-mean</code> 的系数之和仍为 1，其余三种的系数之和都会翻倍。</p>
+<p><code>seq-mean-token-sum-norm</code> 中的 <i>C</i> 由 <code>loss_scale_factor</code> 指定，未设置时小米分支取 loss mask 的最后一维长度。<a href="https://arxiv.org/html/2503.20783v1#S3.SS1">Dr. GRPO</a> 的实现示例用固定的最大生成长度归一化，从而去掉单条回答实际长度对每个 token 系数的影响。</p>
+
+<h3 id="loss-agent" data-anchor="loss-agent">多轮轨迹与分段训练<a class="heading-link" href="#loss-agent" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>在 Harness RL 中，一次 rollout 可能因为<a href="#uni-opencode-split">上下文压缩</a>拆成多条训练序列。如果一条轨迹拆成三段，另一条保持完整，直接按四条序列平均，前者会占 75% 的权重。若希望两次尝试各占一半，就要先按轨迹 ID 合并各段的损失和有效长度，再对两条轨迹取平均。</p>
+<p>Prompt Mean 的分组依据是题目 ID。只要各段沿用同一 ID，且每个训练位置恰好计入一次，拆分前后该题的分子和分母都不变。小米的 <a href="https://github.com/XiaomiMiMo/verl/blob/79090e58195e80a9cfe251c95ae7a78a2132b6e2/verl/trainer/ppo/v1/trainer_base.py#L2211-L2222">Trainer</a> 用 <code>uid</code> 归组，用 <code>response_mask</code> 统计有效位置，在拆分到不同 GPU 和 microbatch 之前计算权重。整题没有有效 token 时，计算 <i>P</i> 会跳过该题。</p>
+<p>这也解释了为什么要在完整的更新批次上统计分母。以 Token Mean 为例，若各个 microbatch 分别计算局部均值，再把均值等权平均，有效 token 更少的 microbatch 就会放大其中每个位置的权重。</p>
+<p class="refs"><a href="https://github.com/verl-project/verl/blob/10a69d3903d278dd273e195cac99808d3c156f03/verl/trainer/ppo/core_algos.py#L1170-L1210">verl 上游 · 五种模式</a> · <a href="https://github.com/XiaomiMiMo/verl/blob/79090e58195e80a9cfe251c95ae7a78a2132b6e2/verl/trainer/ppo/core_algos.py#L1160-L1256">MiMo verl · 六种模式与 prompt 权重</a> · <a href="https://github.com/XiaomiMiMo/verl/blob/79090e58195e80a9cfe251c95ae7a78a2132b6e2/tests/trainer/ppo/test_prompt_mean_loss_on_cpu.py#L39-L93">不等长题组与跨卡聚合测试</a></p>
+</section>
+
 <section class="chapter algorithm" id="algorithm">
 <h2 data-anchor="algorithm">Algorithm<a class="heading-link" href="#algorithm" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead">本章介绍大语言模型后训练中常用的算法。我们先从 PPO、GRPO 和 DAPO 讲起，比较不同方法如何估计优势、分配训练权重和控制策略更新幅度。随后讨论 Long-Horizon Agent 的奖励设计与推理预算，最后介绍 Supervised Fine-Tuning（SFT）、On-Policy Distillation（OPD）和 Model Merging。</p>
@@ -1588,7 +1660,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 </figure>
 <h3 id="algo-dapo-tokens" data-anchor="algo-dapo-tokens">Token-Level Policy Gradient Loss<a class="heading-link" href="#algo-dapo-tokens" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>GRPO 对每条回答单独取平均。一条 900 token 的回答中，每个位置的归一化系数只有 100 token 回答的九分之一。这样既削弱了长解中有用推理步骤的反馈，也削弱了对重复和无意义续写的惩罚。</p>
-<p>DAPO 将分母换成同组所有回答的 token 总数。只看聚合方式，记每个位置的裁剪目标为 <i>ℓᵢ,ₜ</i>，两者的差别可以写成</p>
+<p>DAPO 将分母换成同组所有回答的 token 总数。只看<a href="#loss-prompt">聚合方式</a>，记每个位置的裁剪目标为 <i>ℓᵢ,ₜ</i>，两者的差别可以写成</p>
 <div class="algo-math">\underbrace{\frac1G\sum_{i=1}^G\frac1{|o_i|}\sum_{t=1}^{|o_i|}\ell_{i,t}}_{\mathrm{GRPO}}\qquad\allowbreak \underbrace{\frac{\sum_{i=1}^G\sum_{t=1}^{|o_i|}\ell_{i,t}}{\sum_{i=1}^G |o_i|}}_{\mathrm{DAPO}}</div>
 <p>对上面的两条回答，100 token 的短回答和 900 token 的长回答在 GRPO 中各占一半权重，在 DAPO 中分别占 10% 和 90%。下图中，按回答平均的对照组先出现生成长度快速增长，随后生成熵急剧上升。按 token 平均后，两条曲线的变化都更平缓。</p>
 <figure class="chart paper-chart" id="fig-dapo-4">
@@ -3181,6 +3253,6 @@ python3 -B pipeline.py generate \
   <ul class="search-results" aria-label="搜索结果" id="search-results"></ul>
 </dialog>
 <script src="./assets/katex/katex.min.js"></script>
-<script src="./script.js?v=11"></script>
+<script src="./script.js?v=12"></script>
 </body>
 </html>

@@ -691,6 +691,42 @@ table.wide-first th:first-child {
   font-size: .84rem;
   line-height: 1.65;
 }
+/* Loss aggregation: colors identify sequences across every reduction. */
+.loss-demo { font-variant-numeric: tabular-nums; }
+.loss-demo :is(.loss-legend, .loss-bar, .loss-values) > :nth-child(1) { --series: light-dark(#53319b, #c7afff); }
+.loss-demo :is(.loss-legend, .loss-bar, .loss-values) > :nth-child(2) { --series: light-dark(#977bd6, #9375d0); }
+.loss-demo :is(.loss-legend, .loss-bar, .loss-values) > :nth-child(3) { --series: light-dark(#116956, #84d8bd); }
+.loss-demo :is(.loss-legend, .loss-bar, .loss-values) > :nth-child(4) { --series: light-dark(#4fab91, #44977f); }
+.loss-controls, .loss-row-title { display: flex; align-items: center; justify-content: space-between; gap: .3rem; flex-wrap: wrap; }
+.loss-controls strong { font-size: 1rem; color: var(--heading); }
+.loss-controls label { color: var(--muted); }
+.loss-controls select { color: var(--ink); background: var(--paper); font: inherit; padding: .33rem .5rem; border-radius: .32rem; border: 1px solid var(--line); }
+.loss-legend, .loss-values { display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem; }
+.loss-legend { margin: .95rem 0; padding-bottom: .85rem; border-bottom: 1px solid var(--line); }
+.loss-legend span::before, .loss-values span::before { content: ""; display: inline-block; width: .65em; height: .65em; border-radius: .12em; background: var(--series); margin-right: .36em; }
+.loss-rows > div + div { margin-top: 1.05rem; }
+.loss-row-title strong { font-weight: 620; }
+.loss-bar { display: flex; border-radius: .22rem; overflow: hidden; margin: .28rem 0; }
+.loss-bar span { background: var(--series); height: 1.14rem; print-color-adjust: exact; }
+.loss-values { color: var(--muted); font-size: .85rem; }
+.loss-modes :is(td, th:not(:first-child)) { text-align: center; vertical-align: middle; }
+.loss-modes td { font-family: KaTeX_Main, serif; font-size: 1rem; }
+.loss-modes code { background: none; font-size: .85rem; }
+.loss-modes tr:nth-child(4) th, .loss-modes tr:nth-child(4) td { border-top: 2px solid var(--muted); }
+@container (max-width: 36rem) {
+  .loss-legend { grid-template-columns: repeat(2, 1fr); font-size: .8rem; }
+  .loss-values { font-size: clamp(.72rem, 3.2cqi, .84rem); gap: .12rem; }
+  .loss-demo { padding: .75rem; font-size: .84rem; }
+  .loss-modes :is(th, td) { padding: .45rem .2rem; font-size: .8rem; }
+  .loss-modes th:first-child { width: 44%; padding-left: .45rem; }
+  .loss-modes code { font-size: .77rem; padding: 0; }
+  #loss-aggregation .algo-math { font-size: min(1.12rem, 5.2cqi); }
+}
+@container (max-width: 25rem) {
+  .loss-values { grid-template-columns: repeat(2, 1fr); font-size: .8rem; }
+  .loss-controls label { display: flex; width: 100%; justify-content: space-between; align-items: center; }
+}
+
 /* Harbor file layout. The tree lines track row heights when labels wrap. */
 .harbor-tree { --indent: 1.42rem; --branch: color-mix(in srgb, var(--muted) 42%, var(--paper)); }
 .harbor-tree ul { list-style: none; margin: 0; padding-left: var(--indent); }

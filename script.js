@@ -120,10 +120,64 @@
     if (!frame) frame = requestAnimationFrame(updateToc);
   }
 
+  // Four sequences, grouped by prompt. A zero length denotes a filtered row.
+  const scenario = document.querySelector("#loss-scenario");
+  function renderLossWeights() {
+    const lengths = {
+      base: [100, 300, 800, 800],
+      long: [100, 300, 800, 1600],
+      filtered: [100, 300, 800, 0],
+      equal: [500, 500, 500, 500]
+    }[scenario.value];
+    const labels = ["A₁", "A₂", "B₁", "B₂"];
+    const total = lengths.reduce((a, b) => a + b);
+    const active = lengths.filter(Boolean).length;
+    const totals = [lengths[0] + lengths[1], lengths[2] + lengths[3]];
+    const modes = [
+      ["Token Mean", lengths.map(n => n / total)],
+      ["Sequence Mean", lengths.map(n => n ? 1 / active : 0)],
+      ["Prompt Mean", lengths.map((n, i) => n / (2 * totals[Math.floor(i / 2)]))]
+    ];
+    const percent = value => Math.round(value * 1000) / 10 + "%";
+    const chart = scenario.closest("figure");
+    chart.querySelector(".loss-legend").replaceChildren(...labels.map((name, i) => {
+      const item = document.createElement("span");
+      item.textContent = name + " · " + (lengths[i] ? lengths[i] + " tokens" : "已过滤");
+      return item;
+    }));
+    const rows = modes.map(([name, weights]) => {
+      const row = document.createElement("div");
+      const title = document.createElement("div");
+      const a = weights[0] + weights[1];
+      title.className = "loss-row-title";
+      const mode = document.createElement("strong");
+      mode.textContent = name;
+      title.append(mode, "A " + percent(a) + "　B " + percent(1 - a));
+      const bar = document.createElement("div");
+      bar.className = "loss-bar";
+      bar.setAttribute("aria-hidden", "true");
+      const values = document.createElement("div");
+      values.className = "loss-values";
+      weights.forEach((weight, i) => {
+        const segment = document.createElement("span");
+        segment.style.width = weight * 100 + "%";
+        bar.append(segment);
+        const value = document.createElement("span");
+        value.textContent = labels[i] + " " + percent(weight);
+        values.append(value);
+      });
+      row.append(title, bar, values);
+      return row;
+    });
+    chart.querySelector(".loss-rows").replaceChildren(...rows);
+  }
+  scenario.addEventListener("change", renderLossWeights);
+  renderLossWeights();
+
   // TeX line breaks separate the main terms. Narrow columns use the additional
   // breakpoints marked with \allowbreak, without changing the equation.
   function renderEquations(page) {
-    if (!window.katex || !page.classList.contains("algorithm") || page.dataset.typeset) return;
+    if (!window.katex || !page.querySelector(".algo-math") || page.dataset.typeset) return;
     const options = {
       displayMode: true,
       throwOnError: false,
