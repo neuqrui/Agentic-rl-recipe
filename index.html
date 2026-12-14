@@ -1411,14 +1411,15 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <div class="algo-math">r_t(\theta)=\frac{\pi_\theta(a_t\mid s_t)}{\pi_{\theta_{\mathrm{old}}}(a_t\mid s_t)},\qquad\allowbreak L^{\mathrm{CPI}}(\theta)=\hat{\mathbb E}_t[r_t(\theta)\hat A_t]</div>
 <p>这里的 <i>rₜ</i>(θ) 表示新旧策略对同一动作的概率比，与 TD error 中的即时奖励 <i>rₜ</i> 含义不同。</p>
 <h3 id="algo-ppo-clip" data-anchor="algo-ppo-clip">Clipped Surrogate Objective<a class="heading-link" href="#algo-ppo-clip" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>一批轨迹刚采集完时，新旧策略相同，概率比 <i>r</i> 等于 1。直接最大化 <i>rÂ</i> 会持续鼓励模型提高正优势动作的概率、降低负优势动作的概率。在同一批数据上反复优化，策略就可能偏离旧策略太远。</p>
-<p>如果只用 <code>clip</code> 把 <i>r</i> 限制在 [1 − ε, 1 + ε]，区间两侧的裁剪项都会变成常数。设 <i>Â</i> = +1、ε = 0.2。一个值得鼓励的动作，概率却降到了原来的 0.6 倍。此时即使把 <i>r</i> 从 0.6 提高到 0.7，裁剪项仍然等于 0.8，模型得不到调高概率的信号。</p>
-<p><a href="https://arxiv.org/pdf/1707.06347#page=3">PPO 论文式（7）</a> 同时保留原始项和裁剪项，逐个样本取两者的较小值。</p>
+<p>在第一次更新前，当前策略和采样策略相同，概率比 <i>r</i> = 1。如果在同一批样本上反复最大化原始代理目标，概率比可能偏离 1 很远，导致策略更新幅度过大。<a href="https://arxiv.org/pdf/1707.06347#page=3">PPO 论文第 3 节</a>从概率比入手，修改了这个目标。</p>
+<p>先看 <code>clip</code> 操作。原始目标中，单个样本的贡献为 <i>rÂ</i>。将其中的概率比裁剪到 [1 − ε, 1 + ε] 内，就得到裁剪项。</p>
+<div class="algo-math">\operatorname{clip}(r,1-\epsilon,1+\epsilon)\,\hat A</div>
+<p>一旦 <i>r</i> 越过区间边界，继续向外移动就不会改变裁剪项的值。这就消除了把概率比推得更远的激励。但如果更新方向有误，原始目标会继续下降，裁剪项却停在边界上，低估了这次更新的损失。</p>
+<p>我们希望<strong>限制策略更新给代理目标带来的额外收益，同时保留策略朝错误方向更新所受到的惩罚</strong>。为此，PPO 在<a href="https://arxiv.org/pdf/1707.06347#page=3">式（7）</a>中引入 <code>min</code>，对每个样本取原始项和裁剪项中较小的一个。</p>
 <div class="algo-math">\ell(r,\hat A)=\min\!\bigl(r\hat A,\,\allowbreak \operatorname{clip}(r,1-\epsilon,1+\epsilon)\hat A\bigr)</div>
-<p><strong>取 <code>min</code> 的目的，是只限制让目标变好的那一侧。</strong>概率比越界后，如果原始项继续增大，PPO 就选取已经变平的裁剪项。如果原始项继续减小，PPO 就保留原始项的斜率，让梯度推动策略纠偏。这样，PPO 最大化的是未裁剪目标的一个下界。</p>
-<p>按优势的正负展开，就能看出哪一侧会进入平台区。</p>
+<p>这样得到的目标是原始代理目标的下界。概率比越界后，若原始项继续增大，<code>min</code> 就选取停在边界上的裁剪项。若原始项继续减小，<code>min</code> 就保留原始项。具体裁掉哪一侧，取决于优势的符号。</p>
 <div class="algo-math">\ell(r,\hat A)=\begin{cases}\min(r,1+\epsilon)\hat A,&amp;\hat A\ge 0,\\ \max(r,1-\epsilon)\hat A,&amp;\hat A&lt;0.\end{cases}</div>
-<p>当优势为负时，两项都乘了一个负数，大小关系随之反转。取较小的目标值，就等价于取较大的概率比再乘以负优势，这就是第二行出现 <code>max</code> 的原因。</p>
+<p>第二行出现 <code>max</code>，是因为乘以负优势会反转大小关系。两个概率比中，较大的那个乘以负优势后，得到的目标值反而更小。</p>
 <figure class="ppo-clip-figure" id="ppo-clip-curves">
   <div class="ppo-clip-key" aria-hidden="true"><span>仅用 clip</span><span>取 min 后的 PPO-Clip</span></div>
   <div class="ppo-clip-panels">
@@ -1464,16 +1465,18 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
       </g>
     </svg>
   </div>
-  <figcaption>ε = 0.2。阴影标出取 <code>min</code> 后恢复梯度的区间，其他位置两条曲线重合。根据<a href="https://arxiv.org/pdf/1707.06347#page=3">原论文图 1 和式（7）</a>绘制。</figcaption>
+  <figcaption>ε = 0.2。虚线表示裁剪项，实线表示 PPO-Clip 目标。阴影标出两者的差异。根据<a href="https://arxiv.org/pdf/1707.06347#page=3">原论文图 1 和式（7）</a>绘制。</figcaption>
 </figure>
+<p><strong>正优势（Â = +1）。</strong>从 <i>r</i> = 1 向右看，提高动作概率会增大目标值，直到实线在 1.2 处变平。即使 <i>r</i> 增至 1.4，目标也只有 1.2。反过来，降低动作概率会使目标变差。看左侧阴影区，当 <i>r</i> 降到 0.6 时，裁剪项停在 0.8，原始项降至 0.6，<code>min</code> 保留了原始项。</p>
+<p><strong>负优势（Â = −1）。</strong>从 <i>r</i> = 1 向左看，降低动作概率会增大目标值，直到实线在 0.8 处变平。即使 <i>r</i> 降到 0.6，目标也只有 −0.8。反过来，提高动作概率会使目标变差。看右侧阴影区，当 <i>r</i> 增至 1.4 时，裁剪项停在 −1.2，原始项降至 −1.4，<code>min</code> 同样保留了原始项。</p>
 <h3 id="algo-ppo-gradient" data-anchor="algo-ppo-gradient">单个 token 的策略梯度<a class="heading-link" href="#algo-ppo-gradient" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>图中曲线的斜率决定了这个位置对策略梯度的贡献。记当前策略对采样 token 的 logprob 为 <i>zₜ</i>，旧策略的 logprob 和优势在本轮更新中固定。概率比是两个 logprob 之差的指数，因此它对 <i>zₜ</i> 的导数就是概率比本身。</p>
 <div class="algo-math">r_t(\theta)=\exp(z_t-z_t^{\mathrm{old}}),\qquad\allowbreak \frac{\partial r_t}{\partial z_t}=r_t(\theta)</div>
 <p>记该位置的裁剪目标为 ℓₜ。由链式法则，策略梯度可以写成</p>
 <div class="algo-math">\nabla_\theta\ell_t=\frac{\partial\ell_t}{\partial r_t}\,r_t(\theta)\allowbreak {}\times\nabla_\theta\log\pi_\theta(a_t\mid s_t)</div>
-<p>看左图，设 Â = +1、ε = 0.2。当概率比从 0.6 升到 0.7 时，目标随之从 0.6 升到 0.7，斜率为 1。一旦 <i>r</i> &gt; 1.2，<code>min</code> 就选中常数项。概率比从 1.3 升到 1.4，目标仍是 1.2，斜率为 0。</p>
+<p>回到图中的 <i>r</i> = 1.4。正优势曲线已经进入平台，目标在这一段恒为 1.2，对概率比求导得到 0。</p>
 <div class="algo-math">\ell_t=\min(r_t,1.2)=1.2,\qquad\allowbreak \frac{\partial\ell_t}{\partial r_t}=0\quad\Longrightarrow\quad\nabla_\theta\ell_t=0</div>
-<p>再看右图，设 Â = −1。同样取 <i>r</i> = 1.3，<code>min</code> 会从 −1.3 和 −1.2 中选出 −1.3。此时斜率为 −1，梯度仍会推动模型降低这个动作的概率。负优势样本要等到 <i>r</i> &lt; 0.8 才进入平台。</p>
+<p>在相同的概率比下，负优势曲线的斜率仍为 −1。代入链式法则，目标对当前 logprob 的导数为 −1 × 1.4 = −1.4，最大化目标仍会推动模型降低这个动作的概率。</p>
 <p><strong>梯度为零只针对这一次反向传播中该位置的 PPO-Clip 策略项。</strong>模型参数由各个位置共享，其他位置的梯度仍会改变模型。下一次计算时，同一上下文中这个 token 的概率也可能随之变化。如果概率比回到裁剪区间内，这个位置就会重新贡献策略梯度。</p>
 <h3 id="algo-ppo-next" data-anchor="algo-ppo-next">多轮更新<a class="heading-link" href="#algo-ppo-next" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>采样时保存动作、旧 logprob 和旧价值预测。拿到奖励后，我们为这批数据计算一次优势和价值目标。接下来的多轮 minibatch 更新中，Actor 重新计算当前 logprob，Critic 重新计算当前价值预测。概率比的分母、优势和价值目标保持固定，直到下一轮采样。</p>
