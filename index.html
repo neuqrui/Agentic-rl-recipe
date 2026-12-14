@@ -7,7 +7,7 @@
 <meta name="description" content="长程 Agent RL 的训练方法、编程、工具调用、搜索、电脑操作与专业工作五类 Agent 评测、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="./assets/katex/katex.min.css">
-<link rel="stylesheet" href="./styles.css?v=18">
+<link rel="stylesheet" href="./styles.css?v=19">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -1399,11 +1399,64 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <div class="algo-math">\begin{aligned}\mathbb E_{a\sim\pi_\theta(\cdot\mid s)}[f(a)]&amp;=\sum_a \pi_\theta(a\mid s)f(a)\\&amp;=\sum_a \pi_{\theta_{\rm old}}(a\mid s)\frac{\pi_\theta(a\mid s)}{\pi_{\theta_{\rm old}}(a\mid s)}f(a)\\&amp;=\mathbb E_{a\sim\pi_{\theta_{\rm old}}(\cdot\mid s)}\!\left[\frac{\pi_\theta(a\mid s)}{\pi_{\theta_{\rm old}}(a\mid s)}f(a)\right].\end{aligned}</div>
 <p>例如，一个动作的概率从 0.10 变成 0.15，估计新策略下的期望时，这个动作在旧样本中的每次出现就要赋予 1.5 倍权重。把 <i>f</i> 换成基于旧策略估计的优势，便得到 PPO 裁剪前的代理目标。</p>
 <div class="algo-math">r_t(\theta)=\frac{\pi_\theta(a_t\mid s_t)}{\pi_{\theta_{\mathrm{old}}}(a_t\mid s_t)},\qquad\allowbreak L^{\mathrm{CPI}}(\theta)=\hat{\mathbb E}_t[r_t(\theta)\hat A_t]</div>
-<p>这里的 <i>rₜ</i>(θ) 表示概率比，和 TD error 中的即时奖励 <i>rₜ</i> 含义不同。这个等式只修正<strong>给定状态下的动作分布</strong>。状态本身仍由旧策略访问，优势也基于旧策略估计。因此，即使概率比计算完全准确，代理目标也不能保证策略大幅更新后的真实回报。</p>
+<p>这里的 <i>rₜ</i>(θ) 表示新旧策略对同一动作的概率比，与 TD error 中的即时奖励 <i>rₜ</i> 含义不同。</p>
 <h3 id="algo-ppo-clip" data-anchor="algo-ppo-clip">Clipped Surrogate Objective<a class="heading-link" href="#algo-ppo-clip" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>若一个动作的优势为正，直接最大化概率比与优势的乘积，会不断鼓励模型提高该动作的概率。同一批样本反复使用时，少数比率极大的动作就可能主导更新。PPO-Clip 同时计算原始项和裁剪项，并取两者中的较小值。把这个选择按优势符号展开，单个样本的贡献为</p>
-<div class="algo-math">\begin{cases}\min(r_t(\theta),1+\epsilon)\hat A_t,&amp;\hat A_t\ge 0,\\ \max(r_t(\theta),1-\epsilon)\hat A_t,&amp;\hat A_t&lt;0.\end{cases}</div>
-<p>正优势只限制继续增大概率的收益，负优势只限制继续减小概率的收益。这保留了向相反方向纠偏的梯度。<a href="https://arxiv.org/pdf/1707.06347#page=3">原论文图 1</a> 分别画出了两种情况下的单侧平台。其他样本更新共享参数时，实际概率比仍可能越过边界。</p>
+<p>一批轨迹刚采集完时，新旧策略相同，概率比 <i>r</i> 等于 1。直接最大化 <i>rÂ</i> 会持续鼓励模型提高正优势动作的概率、降低负优势动作的概率。在同一批数据上反复优化，策略就可能偏离旧策略太远。</p>
+<p>如果只用 <code>clip</code> 把 <i>r</i> 限制在 [1 − ε, 1 + ε]，一旦越界，这个样本的梯度就会变成零。设 <i>Â</i> = +1、ε = 0.2。一个值得鼓励的动作，概率却降到了原来的 0.6 倍。此时即使把 <i>r</i> 从 0.6 提高到 0.7，裁剪项仍然等于 0.8，模型得不到调高概率的信号。</p>
+<p><a href="https://arxiv.org/pdf/1707.06347#page=3">PPO 论文式（7）</a> 同时保留原始项和裁剪项，逐个样本取两者的较小值。</p>
+<div class="algo-math">\ell(r,\hat A)=\min\!\bigl(r\hat A,\,\allowbreak \operatorname{clip}(r,1-\epsilon,1+\epsilon)\hat A\bigr)</div>
+<p><strong>取 <code>min</code> 的目的，是只限制让目标变好的那一侧。</strong>概率比越界后，如果原始项继续增大，PPO 就选取已经变平的裁剪项。如果原始项继续减小，PPO 就保留原始项的斜率，让梯度推动策略纠偏。这样，PPO 最大化的是未裁剪目标的一个下界。</p>
+<p>按优势的正负展开，就能看出哪一侧会进入平台区。</p>
+<div class="algo-math">\ell(r,\hat A)=\begin{cases}\min(r,1+\epsilon)\hat A,&amp;\hat A\ge 0,\\ \max(r,1-\epsilon)\hat A,&amp;\hat A&lt;0.\end{cases}</div>
+<p>当优势为负时，两项都乘了一个负数，大小关系随之反转。取较小的目标值，就等价于取较大的概率比再乘以负优势，这就是第二行出现 <code>max</code> 的原因。</p>
+<figure class="ppo-clip-figure" id="ppo-clip-curves">
+  <div class="ppo-clip-key" aria-hidden="true"><span>仅用 clip</span><span>取 min 后的 PPO-Clip</span></div>
+  <div class="ppo-clip-panels">
+    <svg viewBox="0 0 392 258" role="img" aria-labelledby="ppo-positive-title ppo-positive-desc">
+      <defs>
+        <g id="ppo-clip-axes">
+          <path fill="none" stroke="var(--line)" d="M50 56H362M50 88H362M50 120H362M50 152H362M50 184H362"/>
+          <path fill="none" stroke="var(--muted)" stroke-dasharray="3 4" opacity=".55" d="M154 38V194M258 38V194"/>
+          <path fill="none" stroke="var(--muted)" d="M50 34V194H368"/>
+          <text x="50" y="20" text-anchor="start">目标值</text>
+          <g transform="translate(0 212)">
+            <text x="50">0.4</text><text x="102">0.6</text><text x="154">0.8</text>
+            <text x="206">1.0</text><text x="258">1.2</text><text x="310">1.4</text><text x="362">1.6</text>
+          </g>
+          <text x="206" y="233">概率比 r</text>
+        </g>
+      </defs>
+      <title id="ppo-positive-title">正优势，Â = +1</title>
+      <desc id="ppo-positive-desc">仅使用 clip 时，概率比低于 0.8 或高于 1.2 都会进入平台。取 min 后，目标在 1.2 之前随概率比增大而上升，之后保持在 1.2。</desc>
+      <text class="clip-title" x="206" y="19">正优势　Â = +1</text>
+      <g transform="translate(0 22)">
+        <use href="#ppo-clip-axes"/>
+        <g class="clip-values"><text y="60">1.2</text><text y="92">1.0</text><text y="124">0.8</text><text y="156">0.6</text><text y="188">0.4</text></g>
+        <path class="clip-difference" d="M50 120H154L50 184Z"/>
+        <path class="clip-only" d="M50 120H154L258 56H362"/>
+        <path class="clip-min" d="M50 184L258 56H362"/>
+        <circle class="clip-knee" cx="258" cy="56" r="4"/>
+        <text class="clip-flat" x="310" y="43">梯度为 0</text>
+      </g>
+    </svg>
+    <svg viewBox="0 0 392 258" role="img" aria-labelledby="ppo-negative-title ppo-negative-desc">
+      <title id="ppo-negative-title">负优势，Â = −1</title>
+      <desc id="ppo-negative-desc">仅使用 clip 时，概率比低于 0.8 或高于 1.2 都会进入平台。取 min 后，目标在 0.8 之前保持在负 0.8，之后随概率比增大而下降。</desc>
+      <text class="clip-title" x="206" y="19">负优势　Â = −1</text>
+      <g transform="translate(0 22)">
+        <use href="#ppo-clip-axes"/>
+        <g class="clip-values"><text y="60">−0.8</text><text y="92">−1.0</text><text y="124">−1.2</text><text y="156">−1.4</text><text y="188">−1.6</text></g>
+        <path class="clip-difference" d="M258 120H362V184Z"/>
+        <path class="clip-only" d="M50 56H154L258 120H362"/>
+        <path class="clip-min" d="M50 56H154L362 184"/>
+        <circle class="clip-knee" cx="154" cy="56" r="4"/>
+        <text class="clip-flat" x="102" y="43">梯度为 0</text>
+      </g>
+    </svg>
+  </div>
+  <figcaption>ε = 0.2。阴影标出取 <code>min</code> 后恢复梯度的区间，其他位置两条曲线重合。根据<a href="https://arxiv.org/pdf/1707.06347#page=3">原论文图 1 和式（7）</a>绘制。</figcaption>
+</figure>
+<p>回到刚才的正优势样本，<i>r</i> 从 0.6 升到 0.7 时，PPO 目标也从 0.6 升到 0.7，直到 1.2 才进入平台。负优势时方向相反，<i>r</i> 降到 0.8 后，继续降低概率才不再增加收益。</p>
 <h3 id="algo-ppo-next" data-anchor="algo-ppo-next">多轮更新<a class="heading-link" href="#algo-ppo-next" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>每轮采样开始前固定旧策略，保存动作、旧 logprob 和价值估计。算好优势后，对这一批数据做多轮 minibatch 更新。计算概率比时只重算当前策略的 logprob，分母始终对应生成样本时的策略。下一轮采样时才刷新旧策略。</p>
 <h3 id="algo-ppo-summary" data-anchor="algo-ppo-summary">PPO 的联合优化目标<a class="heading-link" href="#algo-ppo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>

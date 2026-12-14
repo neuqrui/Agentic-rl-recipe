@@ -1234,3 +1234,32 @@ table.wide-first th:first-child {
 }
 
 .algorithm .length-rule { font-size: min(1.16rem, 3.86cqi); }
+
+/* PPO §3. The solid curve coincides with the dashed one except in the shaded region. */
+.ppo-clip-figure {
+  --clip-only: #b25a12;
+  margin: 1.55rem 0 1.15rem;
+  padding-block: 1rem .8rem;
+  border-block: 1px solid var(--line);
+  break-inside: avoid;
+}
+:root[data-theme="dark"] .ppo-clip-figure { --clip-only: #ffc182; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .ppo-clip-figure { --clip-only: #ffc182; }
+}
+.ppo-clip-key { display: flex; gap: .45rem 1.6rem; justify-content: center; flex-wrap: wrap; font-size: .85rem; margin-bottom: 1rem; }
+.ppo-clip-key span { display: flex; align-items: center; gap: .45rem; }
+.ppo-clip-key span::before { content: ""; width: 1.9rem; border-top: 3px solid var(--link); }
+.ppo-clip-key span:first-child::before { border-top: 2px dashed var(--clip-only); }
+.ppo-clip-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.ppo-clip-panels svg { width: 100%; max-width: 29rem; height: auto; margin-inline: auto; fill: var(--muted); text-anchor: middle; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ppo-clip-panels .clip-title { fill: var(--heading); font-weight: 650; font-size: 16px; }
+.ppo-clip-panels .clip-values { transform: translateX(40px); text-anchor: end; }
+.ppo-clip-panels .clip-difference { fill: var(--link); opacity: .12; }
+.ppo-clip-panels .clip-only { stroke: var(--clip-only); stroke-width: 2.4; stroke-dasharray: 6 4; fill: none; }
+.ppo-clip-panels .clip-min { stroke: var(--link); stroke-width: 3.2; stroke-linejoin: round; fill: none; }
+.ppo-clip-panels .clip-knee, .ppo-clip-panels .clip-flat { fill: var(--link); }
+.ppo-clip-figure figcaption { margin-top: .7rem; color: var(--muted); font-size: .86rem; }
+@container (max-width: 41rem) {
+  .ppo-clip-panels { grid-template-columns: minmax(0, 1fr); }
+}
