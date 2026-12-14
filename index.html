@@ -7,7 +7,7 @@
 <meta name="description" content="长程 Agent RL 的训练方法、编程、工具调用、搜索、电脑操作与专业工作五类 Agent 评测、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="./assets/katex/katex.min.css">
-<link rel="stylesheet" href="./styles.css?v=20">
+<link rel="stylesheet" href="./styles.css?v=21">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -1507,7 +1507,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　02</p>
 <h2 data-anchor="algo-grpo">GRPO<a class="heading-link" href="#algo-grpo" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead">数学推理任务通常只在回答结束时给出奖励。PPO 需要训练 Critic，用稀疏的终局奖励学习每个前缀的价值。当 Critic 和策略模型规模相近时，训练它还需要额外的显存和计算资源。<a href="https://arxiv.org/html/2402.03300v1#S4.SS1">DeepSeekMath</a> 提出的 Group Relative Policy Optimization（GRPO）省去了 Critic，直接用同一道题下多条回答的奖励估计基线。</p>
-<figure class="chart" id="grpo-comparison">
+<figure class="chart paper-chart" id="grpo-comparison">
 <a href="https://arxiv.org/html/2402.03300v1/GRPO.svg" aria-label="查看 PPO 与 GRPO 对比原图"><img src="https://arxiv.org/html/2402.03300v1/GRPO.svg" width="450" height="198" loading="lazy" alt="PPO 通过 Value Model 和 GAE 估计优势。GRPO 对同一问题采样多条回答，由 Group Computation 汇总奖励并计算优势。"></a>
 <figcaption>PPO 用 Value Model 和 GAE 估计优势，GRPO 通过组内比较估计优势。图引自 <a href="https://arxiv.org/html/2402.03300v1#S4.F4">DeepSeekMath 图 4</a>。</figcaption>
 </figure>
@@ -1560,21 +1560,53 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h2 data-anchor="algo-dapo">DAPO<a class="heading-link" href="#algo-dapo" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead">在 Qwen2.5-32B-Base 上复现 GRPO 时，字节跳动 Seed 等团队观察到策略熵过早下降、有效题组减少和截断奖励噪声等问题。<a href="https://arxiv.org/html/2503.14476v1#S3">DAPO（Decoupled Clip and Dynamic Sampling Policy Optimization）</a> 从探索、采样、损失聚合和奖励构造四个环节改进了长推理训练。</p>
 <h3 id="algo-dapo-higher" data-anchor="algo-dapo-higher">Clip-Higher<a class="heading-link" href="#algo-dapo-higher" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>训练早期，作者观察到同一问题的多条回答逐渐趋同，策略熵快速下降。<a href="https://arxiv.org/html/2503.14476v1#S2.F2">图 2(b)</a> 对比了调整裁剪上界前后的熵曲线。理解这种现象，可以先看 PPO 的上界给不同动作留下了多少增长空间。</p>
+<p>训练早期，作者观察到同一问题的多条回答逐渐趋同。下图中，两组实验的生成熵起初都在下降。采用 Clip-Higher 后，紫色曲线在 0.4 附近趋稳，青色对照曲线则继续下降，接近于零。</p>
+<figure class="chart paper-chart compact-plot" id="fig-dapo-2b">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2503.14476v1/3.1.1.svg"><img loading="lazy" src="https://arxiv.org/html/2503.14476v1/3.1.1.svg" width="576" height="384" alt="提高裁剪上界后生成熵在 0.4 附近波动，未调整时逐渐接近零。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2503.14476v1#S2.F2">DAPO 图 2(b)</a>　调整裁剪上界前后的生成熵。横轴为训练步数，纵轴为生成熵。</figcaption>
+</figure>
 <p>沿用论文 §3.1 的例子，两个动作的旧概率分别为 0.01 和 0.9。裁剪上界为 1.2 时，前者的概率只要升到 0.012，正优势项就进入平台区。后者对应的阈值为 0.9 × 1.2 = 1.08，已经超出概率能达到的范围。相同的相对上界，对低概率动作的探索限制更明显。</p>
 <p>DAPO 将上下界解耦，在实验中固定下界为 0.8，把上界提高到 1.28。这样，模型有更大空间提高低概率动作的概率，同时保留了负优势一侧原有的限制。</p>
 <div class="algo-math">\operatorname{clip}\!\bigl(r_{i,t}(\theta),1-\varepsilon_{\rm low},1+\varepsilon_{\rm high}\bigr),\quad\allowbreak \varepsilon_{\rm low}=0.20,\quad\varepsilon_{\rm high}=0.28</div>
 <h3 id="algo-dapo-dynamic" data-anchor="algo-dapo-dynamic">Dynamic Sampling<a class="heading-link" href="#algo-dapo-dynamic" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>训练越充分，越多问题会被稳定答对。按二元正确性计算奖励时，全对和全错的组都没有可用的相对优势。<a href="https://arxiv.org/html/2503.14476v1#S3.F3">图 3(b)</a> 显示，训练后期，32 次采样全部答对的题目占比接近 60%。固定每批的题目数，并不能固定有梯度信号的题目数。</p>
+<p>用二元奖励计算组内优势时，全对和全错的题组都无法提供相对优势。下图统计了同一问题采样 32 次、全部答对的题目占比。训练后期，仅这一类就占了近 60%。每批采样的题目数保持不变，能提供学习信号的题组却越来越少。</p>
+<figure class="chart paper-chart compact-plot" id="fig-dapo-3b">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2503.14476v1/3.2.1.svg"><img loading="lazy" src="https://arxiv.org/html/2503.14476v1/3.2.1.svg" width="576" height="384" alt="全对题组的占比随训练步数从接近零上升至接近 60%。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2503.14476v1#S3.F3">DAPO 图 3(b)</a>　随着训练推进，32 次采样全部答对的题目占比逐渐上升。</figcaption>
+</figure>
 <p>DAPO 先多采样一些问题。对每道题保留整组回答，条件是至少有一条正确、也至少有一条错误。如果合格的题组不够，就继续采样，直到凑齐目标批量。组内失败的回答同样参与学习，它们为正确回答提供了比较基准。</p>
-<p>额外采样会增加生成量，也会改变进入更新的题目分布。<a href="https://arxiv.org/html/2503.14476v1#S4.F6">图 6</a> 给出了作者在基线配置下的效率对比。在这组实验中，动态采样更早达到了相同的评测水平。</p>
+<p>动态采样增加了每次更新前的采样量，也提高了每个 batch 中有效题组的比例。在论文的基线实验中，采用动态采样的模型用更少的更新步数达到了相近的 AIME 成绩。</p>
+<figure class="chart paper-chart medium-plot" id="fig-dapo-6">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2503.14476v1/4.1.1.svg"><img loading="lazy" src="https://arxiv.org/html/2503.14476v1/4.1.1.svg" width="768" height="384" alt="启用动态采样后约 2300 步达到图示分数，对照组约需 6100 步。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2503.14476v1#S4.F6">DAPO 图 6</a>　两条竖虚线标出两组实验达到相近 AIME avg@32 时的训练步数。</figcaption>
+</figure>
 <h3 id="algo-dapo-tokens" data-anchor="algo-dapo-tokens">Token-Level Policy Gradient Loss<a class="heading-link" href="#algo-dapo-tokens" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>GRPO 对每条回答单独取平均。一条 900 token 的回答中，每个位置的归一化系数只有 100 token 回答的九分之一。这样既削弱了长解中有用推理步骤的反馈，也削弱了对重复和无意义续写的惩罚。</p>
 <p>DAPO 将分母换成同组所有回答的 token 总数。只看聚合方式，记每个位置的裁剪目标为 <i>ℓᵢ,ₜ</i>，两者的差别可以写成</p>
 <div class="algo-math">\underbrace{\frac1G\sum_{i=1}^G\frac1{|o_i|}\sum_{t=1}^{|o_i|}\ell_{i,t}}_{\mathrm{GRPO}}\qquad\allowbreak \underbrace{\frac{\sum_{i=1}^G\sum_{t=1}^{|o_i|}\ell_{i,t}}{\sum_{i=1}^G |o_i|}}_{\mathrm{DAPO}}</div>
-<p>对于前面这两条回答，外层权重从各占一半变成了 10% 和 90%。这里比较的是归一化系数，实际梯度还取决于各位置的优势和裁剪状态。<a href="https://arxiv.org/html/2503.14476v1#S3.F4">图 4</a> 中，按回答平均的对照组出现了生成长度快速增长、随后策略熵急剧上升的现象。按 token 平均后，两条曲线都更平缓。</p>
+<p>对上面的两条回答，100 token 的短回答和 900 token 的长回答在 GRPO 中各占一半权重，在 DAPO 中分别占 10% 和 90%。下图中，按回答平均的对照组先出现生成长度快速增长，随后生成熵急剧上升。按 token 平均后，两条曲线的变化都更平缓。</p>
+<figure class="chart paper-chart" id="fig-dapo-4">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2503.14476v1/3.3.1.svg"><img loading="lazy" src="https://arxiv.org/html/2503.14476v1/3.3.1.svg" width="576" height="384" alt="图 4(a) 对照组的生成熵快速升至 3 以上，使用 token 级损失后曲线更平缓。"></a>
+<a href="https://arxiv.org/html/2503.14476v1/3.3.2.svg"><img loading="lazy" src="https://arxiv.org/html/2503.14476v1/3.3.2.svg" width="576" height="384" alt="图 4(b) 按回答平均时，平均回答长度在训练早期迅速超过 4000 token。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2503.14476v1#S3.F4">DAPO 图 4</a>　（a）生成熵　（b）平均回答长度。紫色按 token 平均，青色按回答平均。</figcaption>
+</figure>
 <h3 id="algo-dapo-length" data-anchor="algo-dapo-length">Overlong Reward Shaping<a class="heading-link" href="#algo-dapo-length" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>达到生成上限只说明回答没有在预算内结束。若统一给截断样本负奖励，一段原本有效的推理也可能因为没有写完而受到惩罚。作者先尝试 Overlong Filtering，屏蔽截断样本的损失，观察到训练更稳定，见<a href="https://arxiv.org/html/2503.14476v1#S3.F5">图 5</a>。</p>
+<p>达到生成上限只说明回答没有在预算内结束。若统一给截断样本负奖励，一段有效的推理也可能因为没有写完而受到惩罚。作者先尝试了 Overlong Filtering，屏蔽截断样本的损失。下图中，未过滤的对照组在约 3600 步后出现了明显的生成熵尖峰。</p>
+<figure class="chart paper-chart" id="fig-dapo-5">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2503.14476v1/3.4.1.svg"><img loading="lazy" src="https://arxiv.org/html/2503.14476v1/3.4.1.svg" width="576" height="384" alt="图 5(a) 启用和关闭超长样本过滤时的 AIME avg@32 曲线。"></a>
+<a href="https://arxiv.org/html/2503.14476v1/3.4.2.svg"><img loading="lazy" src="https://arxiv.org/html/2503.14476v1/3.4.2.svg" width="576" height="384" alt="图 5(b) 未过滤时生成熵在训练后期突然上升，过滤后未出现同样的尖峰。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2503.14476v1#S3.F5">DAPO 图 5</a>　（a）AIME avg@32　（b）生成熵。青色为启用 Overlong Filtering 的实验组，紫色为对照组。</figcaption>
+</figure>
 <p>Soft Overlong Punishment 进一步把长度代价加到正确性奖励上。进入缓冲区之前不扣分，进入之后按超出长度线性扣分，到上限时扣 1 分。<a href="https://arxiv.org/html/2503.14476v1#S3.E13">式（13）</a> 中的两个参数分别是生成上限和缓冲区长度。</p>
 <div class="algo-math length-rule">R_{\rm length}(y)=\begin{cases}0,&amp;|y|\le L_{\rm max}-L_{\rm cache}\\ \frac{(L_{\rm max}-L_{\rm cache})-|y|}{L_{\rm cache}},&amp;L_{\rm max}-L_{\rm cache}&lt;|y|\le L_{\rm max}\\ -1,&amp;L_{\rm max}&lt;|y|\end{cases}</div>
 <p>原实验在超过 16,384 token 后开始扣分，缓冲区为 4,096 token，生成上限为 20,480。这个惩罚改变的是组内标准化之前的奖励。上一节的 Token-Level Loss 则改变给定优势之后每个位置的权重。</p>
@@ -1618,7 +1650,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <div class="algo-math">\nabla_\theta J_i=\frac{s_i\hat A_i}{T_i}\sum_t\nabla_\theta\log\pi_\theta(y_{it}\mid h_{it})</div>
 <p>每个动作的梯度方向仍由自身的 logprob 决定，但它们共享同一个标量权重。若目标进入平台区，整条回答的这项梯度同时归零。</p>
 <p>设两个动作的概率比分别为 1.6 和 0.625，几何平均恰好为 1。若优势为正、裁剪上界为 1.2，逐 token 裁剪会让第一个动作进入平台区。GSPO 则保留两个动作。这个例子也说明，序列平均值接近 1 时，局部概率仍可能发生很大变化。</p>
-<p><a href="https://arxiv.org/html/2507.18071v1#S5.F2">原论文图 2</a> 中，GSPO 与 GRPO 的 token 裁剪比例相差约两个数量级。GSPO 裁掉了更多 token，训练效率却更高。这里的裁剪比例统计的是落入平台区的位置，无法单独反映保留下来的梯度有多大价值。</p>
+<p>在论文的对照实验中，GSPO 平均有 15% 的 token 被裁剪，GRPO 只有 0.13%。两者相差约两个数量级。GSPO 一次裁剪会影响整条回答，这也解释了为什么比较两种方法时要区分裁剪的粒度。</p>
+<figure class="chart paper-chart" id="fig-gspo-2">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2507.18071v1/clipping.svg"><img loading="lazy" src="https://arxiv.org/html/2507.18071v1/clipping.svg" width="684" height="177" alt="GSPO 与 GRPO 的平均 token 裁剪比例分别为 0.15 和 0.0013。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2507.18071v1#S5.F2">GSPO 图 2</a>　训练期间被裁剪的 token 占比。横轴以小数表示。</figcaption>
+</figure>
 <h3 id="algo-gspo-token" data-anchor="algo-gspo-token">GSPO-token<a class="heading-link" href="#algo-gspo-token" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>如果某次工具调用有独立的过程奖励，我们可能希望各步使用不同的优势，同时仍按序列判断偏移。GSPO-token 为每个动作构造一个数值等于 <i>sᵢ</i> 的比率，但让梯度只经过当前动作。用 <i>pᵢₜ</i> 表示当前策略对该动作的概率，sg 表示停止梯度。</p>
 <div class="algo-math">s_{it}=\mathrm{sg}(s_i)\frac{p_{it}}{\mathrm{sg}(p_{it})}</div>
@@ -1661,7 +1699,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>当少数动作的比率很大时，截断可以防止它们主导整个批次。代价是这些动作的贡献被系统性低估。即使截断比例很低，也要看被截断的动作集中在正优势还是负优势一侧。</p>
 <p>单个样本的梯度权重有上限，并不保证更新后的策略落在某个固定区间内。尤其在同一批轨迹上反复更新时，已经大幅升高概率的成功动作依然会被鼓励。此时需要结合更新次数、实际概率比和策略熵来判断变化幅度。</p>
 <p class="algo-note"><a href="#algo-gspo">GSPO</a> 改变的是衡量偏移的单位。CISPO 改变的是超出范围后保留多少梯度。两者分别处理更新中的不同选择。</p>
-<p><a href="https://arxiv.org/html/2506.13585v1#S3.F2">MiniMax-M1 图 2</a> 在 Qwen2.5-32B-Base 上比较了三种更新方法。CISPO 用约一半的训练步数达到了与 DAPO 相近的 AIME 2024 表现。该比较使用相同的数学训练集，横轴是训练步数，不能直接换算成端到端耗时。</p>
+<p>MiniMax-M1 在同一数学训练集上用 Qwen2.5-32B-Base 比较了三种方法。以 AIME 2024 的 avg@32 达到约 34% 为参照，CISPO 所需的训练步数约为 DAPO 的一半。</p>
+<figure class="chart paper-chart compact-plot" id="fig-minimax-m1-2">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2506.13585v1/acc_compare_cropped.svg"><img loading="lazy" src="https://arxiv.org/html/2506.13585v1/acc_compare_cropped.svg" width="1583" height="1265" alt="CISPO、DAPO 和 GRPO 在 AIME 2024 上的 avg@32 随训练步数的变化。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2506.13585v1#S3.F2">MiniMax-M1 图 2</a>　箭头标出了 CISPO 和 DAPO 达到相近分数时的训练步数差。</figcaption>
+</figure>
 <h3 id="algo-cispo-summary" data-anchor="algo-cispo-summary">CISPO 的优化目标<a class="heading-link" href="#algo-cispo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <figure class="objective policy-objective" id="algo-cispo-formula">
 <div class="main-equation">
@@ -1684,7 +1728,14 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h2 data-anchor="algo-icepop">IcePop<a class="heading-link" href="#algo-icepop" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead">相同的模型权重交给两个执行引擎，得到的动作概率也可能不同。<a href="https://ringtech.notion.site/icepop">IcePop</a> 单独估计并筛选这种偏差。下面以 <a href="https://arxiv.org/html/2602.15763v1#S3.SS2">GLM-5 §3.2</a> 的 Reasoning RL 为例，说明它如何与 GRPO 结合。</p>
 <h3 id="algo-icepop-split" data-anchor="algo-icepop-split">Training–Inference Mismatch<a class="heading-link" href="#algo-icepop-split" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>一条轨迹由推理引擎采集，随后由 Trainer 重算动作概率。<a href="https://arxiv.org/html/2506.13585v1#S3.F3">MiniMax-M1 图 3</a> 把同一批 token 在两端得到的概率画成散点图。如果两端完全一致，所有点都应落在对角线上。即便参数完全相同，数值精度、计算内核或 MoE 路由差异也可能改变分布。若把新策略概率直接除以采样概率，就会把这种差异和参数更新混在一起。</p>
+<p>推理引擎采集轨迹，Trainer 用相同的权重重算每个 token 的概率。即便参数完全相同，数值精度、计算内核或 MoE 路由差异也可能改变概率分布。若把新策略概率直接除以采样概率，就会把这种差异和参数更新混在一起。</p>
+<figure class="chart paper-chart" id="fig-minimax-m1-3">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2506.13585v1/precision_comparison.png"><img loading="lazy" src="https://arxiv.org/html/2506.13585v1/precision_comparison.png" width="886" height="809" alt="修复前，训练端和推理端的 token 概率相关系数约为 0.9873。"></a>
+<a href="https://arxiv.org/html/2506.13585v1/precision_comparison_v2.png"><img loading="lazy" src="https://arxiv.org/html/2506.13585v1/precision_comparison_v2.png" width="886" height="809" alt="修复后，两端的 token 概率相关系数约为 0.9971。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2506.13585v1#S3.F3">MiniMax-M1 图 3</a>　横轴为推理端概率，纵轴为训练端概率。每个点对应一个 token，修复后散点更集中在对角线附近。</figcaption>
+</figure>
 <p>固定同一段历史、同一个动作。用 <i>μ</i> 表示旧权重在推理端实际采样的概率，<i>p₀</i> 表示旧权重在训练端重算的概率，<i>pθ</i> 表示当前权重在训练端的概率。</p>
 <div class="algo-math">\frac{p_\theta}{\mu}=\underbrace{\frac{p_\theta}{p_0}}_{r}\cdot\underbrace{\frac{p_0}{\mu}}_{\rho}</div>
 <i>r</i> 比较同一个训练引擎中的新旧权重，反映策略更新。<i>ρ</i> 固定权重、比较两个引擎，反映训练与推理的差异。第一次更新前 <i>r</i> 可以恰好等于 1，<i>ρ</i> 仍可能偏离 1。
@@ -1763,7 +1814,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h3 id="algo-sapo-temp" data-anchor="algo-sapo-temp">Asymmetric Temperatures<a class="heading-link" href="#algo-sapo-temp" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>对优势为负且当前概率已经很大的动作，硬裁剪仍可能保留很大的梯度。若正负两侧都用相同强度抑制偏移，又可能过早削弱正向学习。SAPO 将两侧温度分开调节。这里的 τ 乘在偏移量上，因此数值越大，有效区间越窄。若给负优势设置更大的 τ，偏移较大的负反馈就会更快衰减。特别是一个失败动作的概率已经大幅上升时，普通 PPO 仍会按大比率推动其下降，SAPO 则能减弱这类高幅度更新。</p>
 <p>平滑衰减会同时作用于两个方向。它能降低极端样本对单步梯度的影响，也可能削弱本来有益的纠偏。比较算法时，需要把概率比、优势符号和目标函数的导数放在一起看。</p>
-<p><a href="https://arxiv.org/html/2511.20347v1#S4.F4">SAPO 图 4</a> 比较了从 Qwen3-30B-A3B-Base 冷启动模型继续训练的结果。在该设置下，GRPO-R2 和 GSPO 的曲线早期出现崩溃，SAPO 的训练保持稳定。这个结果依赖论文的模型与超参数设置。</p>
+<p>作者从同一个基于 Qwen3-30B-A3B-Base 的冷启动模型出发，比较了三种 RL 算法。约 1300 步后，GRPO-R2 和 GSPO 的训练奖励先后下降，SAPO 的训练奖励和验证成绩仍保持上升趋势。</p>
+<figure class="chart paper-chart" id="fig-sapo-4">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2511.20347v1/combined_results_algo.svg"><img loading="lazy" src="https://arxiv.org/html/2511.20347v1/combined_results_algo.svg" width="1887" height="1332" alt="SAPO、GSPO 和 GRPO-R2 的训练奖励以及 HMMT25、平均 AIME 和 AIME25 验证成绩。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2511.20347v1#S4.F4">SAPO 图 4</a>　蓝色为 SAPO，橙色为 GSPO，绿色为 GRPO-R2。四个面板分别展示训练奖励和三项验证指标。</figcaption>
+</figure>
 <h3 id="algo-sapo-summary" data-anchor="algo-sapo-summary">SAPO 的优化目标<a class="heading-link" href="#algo-sapo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>保留组内优势和按回答平均的方式，用可微函数替代硬裁剪。该函数本身参与反向传播。</p>
 <figure class="objective policy-objective" id="algo-sapo-formula">
@@ -1834,7 +1891,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>对 [1, 1, 0, 0]，中心化优势为 [+0.5, +0.5, −0.5, −0.5]。两个通过解的质量系数分别为 1 和 0.5 时，公共系数为 4/3。最终正优势变为 2/3 和 1/3，两者之和仍为 1。</p>
 <p>实现中可以给公共系数设置上限，防止过度放大，再对整个组重新中心化。此时负优势也可能改变，上述守恒关系只对未截断的中间结果严格成立。</p>
 <p class="algo-note">与 <a href="#algo-grs">GRS</a> 的关键差异在于运算顺序。全通过组的二元优势全为零，GAR 没有可分配的正优势。GRS 在计算优势之前改变奖励，仍可能让这样的组产生信号。</p>
-<p><a href="https://arxiv.org/html/2610.11959v1#S4.SS3.SSS2">MiMo-V2.6 图 8</a> 对比了 DeepSWE v1.1 上的两次代码 RL 实验。在没有在线评分的对照组里，轮数和生成长度快速上升。加入评分后，轮数大体稳定，通过率的提升持续到第 52 步。两组使用的模型都是 MiMo-V2.6-Flash，训练 batch size 为 128。</p>
+<p>MiMo-V2.6 在 DeepSWE v1.1 上用 MiMo-V2.6-Flash 对比了两组代码 RL 实验，训练 batch size 均为 128。对照组的平均交互轮数和生成长度快速上升。启用 GAR 后，交互轮数大体稳定，训练后期的通过率也更高。</p>
+<figure class="chart paper-chart" id="fig-mimo-v2-6-8">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2610.11959v1/grader_dynamics.svg"><img loading="lazy" src="https://arxiv.org/html/2610.11959v1/grader_dynamics.svg" width="660" height="240" alt="启用与关闭组内优势重分配时，DeepSWE v1.1 上通过率、平均轮数和总 token 数的变化。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2610.11959v1#S4.F8">MiMo-V2.6 图 8</a>　（a）通过率　（b）交互轮数　（c）总 token 数。橙色为启用 GAR 的实验组。</figcaption>
+</figure>
 <h3 id="algo-gar-summary" data-anchor="algo-gar-summary">GAR 的优势重分配<a class="heading-link" href="#algo-gar-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <figure class="objective" id="algo-gar-formula">
 <div class="main-equation">
@@ -2063,7 +2126,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>Teacher-Prefix OPD 使用专家执行时留下的历史，SFT-Prefix OPD 使用示范中的历史。两种方法都只借用决策前的上下文，后续动作来自当前学生。这一点把它们与直接模仿固定答案的 SFT 区分开。</p>
 <p>前缀采样提高了稀有状态的可达性，但给定一个接近完成的工作区，并不能教会学生怎样从空白状态到达那里。完整学生采样仍然负责训练跨轮决策之间的依赖关系。</p>
 <h3 id="algo-mopd2-summary" data-anchor="algo-mopd2-summary">前缀采样与完整 rollout<a class="heading-link" href="#algo-mopd2-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p id="algo-mopd2-formula">MiMo-V2.6 在图 13 中保留了 Standard MOPD，并增加两种单轮前缀分支。给定前缀只参与条件计算，蒸馏损失只覆盖学生新生成的部分。原报告没有规定这三类数据必须采用同一套固定混合比例。 <a href="https://arxiv.org/html/2610.11959v1#S5.SS6">MiMo-V2.6 · §5.6 ↗</a></p>
+<p id="algo-mopd2-formula">MiMo-V2.6 保留了 Standard MOPD，并增加两种单轮前缀分支。给定前缀只参与条件计算，蒸馏损失只覆盖学生新生成的部分。</p>
+<figure class="chart paper-chart" id="fig-mimo-v2-6-13">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2610.11959v1/mimo_mopd.svg"><img loading="lazy" src="https://arxiv.org/html/2610.11959v1/mimo_mopd.svg" width="1018" height="668" alt="MiMo MOPD² 的领域教师、完整学生轨迹和两种前缀条件蒸馏分支。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2610.11959v1#S5.F13">MiMo-V2.6 图 13</a>　Standard MOPD 使用完整学生轨迹。右侧两条分支分别从教师轨迹和 SFT 数据中提取前缀。</figcaption>
+</figure>
 <p class="refs"><a href="https://arxiv.org/html/2610.11959v1#S5.SS6">MiMo-V2.6 §5.6 图 13</a></p>
 </section>
 
@@ -2078,7 +2147,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>随着前段策略改善，学生会更经常到达后期的验证、复核与提交阶段。若前段师生差距收窄，但完整任务仍因收尾行为而失败，就需要扩大采样长度。已经达到目标的领域不一定需要同时扩展。</p>
 <p>这与 <a href="#algo-mopd2">多前缀蒸馏</a> 的差别在于，前者延长学生从头执行的距离，后者直接改变学生开始生成的位置。两种方法都节省长轨迹开销，却覆盖了不同的状态分布。</p>
 <h3 id="algo-horizon-summary" data-anchor="algo-horizon-summary">分阶段训练的目标<a class="heading-link" href="#algo-horizon-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p id="algo-horizon-formula">MiniMax-M4 在各阶段沿用 MOPD 的式（34），改变学生实际生成、教师实际评分的轨迹范围。分子和分母都只统计当前阶段采到的 token。图 19 在 DeepSWE v1.1、ProgramBench 和 AutomationBench 上对比分阶段扩展与全长 MOPD，虚线标出各次扩展的时点。 <a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS4">MiniMax-M4 · §6.3.4 ↗</a></p>
+<p id="algo-horizon-formula">MiniMax-M4 在各阶段沿用 MOPD 的式（34），改变学生实际生成、教师实际评分的轨迹范围。分子和分母都只统计当前阶段采到的 token。下图按训练消耗的 GPU 小时数，对比分阶段扩展与全长 MOPD 的得分。</p>
+<figure class="chart paper-chart" id="fig-minimax-m4-19">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2612.11484v1/mopd_horizon_expansion.svg"><img loading="lazy" src="https://arxiv.org/html/2612.11484v1/mopd_horizon_expansion.svg" width="1084" height="313" alt="DeepSWE v1.1、ProgramBench 和 AutomationBench 上，两种训练方法的得分随 GPU 小时数的变化。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2612.11484v1#S6.F19">MiniMax-M4 图 19</a>　红色为分阶段扩展，灰色为全长 MOPD。绿色竖虚线标出扩展时点。</figcaption>
+</figure>
 <p class="refs"><a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS4">MiniMax-M4 §6.3.4 图 19</a> · <a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS5">MiniMax-M4 §6.3.5</a></p>
 </section>
 
@@ -3089,6 +3164,13 @@ python3 -B pipeline.py generate \
     <nav class="toc-links" data-toc></nav>
   </aside>
 </div>
+<dialog id="figure-viewer" aria-labelledby="figure-name">
+  <div class="figure-tools">
+    <strong id="figure-name"></strong>
+    <button type="button" autofocus>关闭</button>
+  </div>
+  <div class="figure-scroll" tabindex="0"><img alt=""></div>
+</dialog>
 <dialog class="search-dialog" id="search-dialog" aria-label="搜索文档">
   <div class="search-heading">
     <span class="search-icon" aria-hidden="true"></span>
@@ -3099,6 +3181,6 @@ python3 -B pipeline.py generate \
   <ul class="search-results" aria-label="搜索结果" id="search-results"></ul>
 </dialog>
 <script src="./assets/katex/katex.min.js"></script>
-<script src="./script.js?v=10"></script>
+<script src="./script.js?v=11"></script>
 </body>
 </html>

@@ -286,6 +286,28 @@
     }
   }
 
+  const viewer = document.querySelector("#figure-viewer");
+  const preview = viewer.querySelector("img");
+  for (const img of document.querySelectorAll(".paper-chart img")) {
+    const link = img.closest("a");
+    link.setAttribute("aria-haspopup", "dialog");
+    link.addEventListener("click", event => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !img.naturalWidth) return;
+      event.preventDefault();
+      const figure = img.closest("figure");
+      viewer.querySelector("#figure-name").textContent = figure.querySelector("figcaption a").textContent;
+      preview.src = img.currentSrc;
+      preview.alt = img.alt;
+      viewer.showModal();
+      preview.parentElement.scrollTo(0, 0);
+    });
+  }
+  viewer.querySelector("button").addEventListener("click", () => viewer.close());
+  viewer.addEventListener("click", event => {
+    if (event.target === viewer) viewer.close();
+  });
+  window.addEventListener("hashchange", () => viewer.close());
+
   function openSearch() {
     if (!dialog.open) dialog.showModal();
     searchBox.focus();
@@ -298,7 +320,7 @@
     if (event.target === dialog || event.target.closest("[data-close-search]")) dialog.close();
   });
   document.addEventListener("keydown", event => {
-    if (event.isComposing) return;
+    if (event.isComposing || viewer.open) return;
     if (event.key === "Escape" && nav.classList.contains("is-open")) setDrawer(false, true);
     if (event.key === "/" && !dialog.open && !event.target.closest("input,textarea,[contenteditable]")) {
       event.preventDefault();

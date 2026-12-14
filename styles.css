@@ -1121,7 +1121,27 @@ table.wide-first th:first-child {
 .algorithm h2 { overflow-wrap: anywhere; text-wrap: balance; }
 .algorithm h3 { text-wrap: balance; }
 .algorithm i { font-family: "Times New Roman", serif; font-size: 1.07em; }
-#grpo-comparison img { width: 100%; background: white; padding: .5rem; }
+/* Paper figures keep the original plot colors in either theme. */
+.paper-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: .65rem;
+  margin-inline: auto;
+}
+.paper-chart img { width: 100%; background: white; padding: .5rem; cursor: zoom-in; }
+.paper-chart.compact-plot .paper-panels { max-width: 33rem; }
+.paper-chart.medium-plot .paper-panels { max-width: 41rem; }
+.paper-chart figcaption a { white-space: nowrap; font-weight: 600; }
+#figure-viewer {
+  width: min(72rem, 96vw); max-width: none; max-height: 96dvh;
+  border: 0; padding: 0; border-radius: .5rem; color: var(--ink); background: var(--paper);
+}
+#figure-viewer::backdrop { background: #100b22ad; }
+.figure-tools { display: flex; align-items: center; justify-content: space-between; padding: .5rem 1rem; }
+.figure-tools button { padding: .28rem .75rem; color: var(--link); border-radius: .35rem; border: 1px solid var(--line); background: var(--surface); }
+.figure-scroll { overflow: auto; max-height: calc(96dvh - 4rem); overscroll-behavior: contain; background: white; }
+.figure-scroll img { display: block; width: 100%; min-width: 45rem; padding: 1rem; }
+@media print { #figure-viewer { display: none; } }
 .grpo-steps { min-width: 0; font-variant-numeric: tabular-nums; }
 .grpo-steps :is(th, td) { text-align: center; padding-inline: .25rem; }
 .algorithm .algo-note { border-inline-start: 3px solid var(--focus); padding: .15rem .85rem; color: var(--muted); font-size: .93rem; }
