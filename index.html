@@ -7,7 +7,7 @@
 <meta name="description" content="长程 Agent RL 的训练方法、编程、工具调用、搜索、电脑操作与专业工作五类 Agent 评测、开源训练系统，以及基于 4×H200 的 Agentic post training 全流程实践。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="./assets/katex/katex.min.css">
-<link rel="stylesheet" href="./styles.css?v=19">
+<link rel="stylesheet" href="./styles.css?v=20">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -1506,21 +1506,39 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-grpo">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　02</p>
 <h2 data-anchor="algo-grpo">GRPO<a class="heading-link" href="#algo-grpo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead"><a href="https://arxiv.org/html/2402.03300v1#S4">DeepSeekMath</a> 提出了 Group Relative Policy Optimization（GRPO）。在数学推理中，最终答案通常容易验证，中间推理过程的价值却很难逐步标注。GRPO 用同题多次采样的结果估计基线，省去了 PPO 中单独训练的 Critic。</p>
+<p class="lead">数学推理任务通常只在回答结束时给出奖励。PPO 需要训练 Critic，用稀疏的终局奖励学习每个前缀的价值。当 Critic 和策略模型规模相近时，训练它还需要额外的显存和计算资源。<a href="https://arxiv.org/html/2402.03300v1#S4.SS1">DeepSeekMath</a> 提出的 Group Relative Policy Optimization（GRPO）省去了 Critic，直接用同一道题下多条回答的奖励估计基线。</p>
+<figure class="chart" id="grpo-comparison">
+<a href="https://arxiv.org/html/2402.03300v1/GRPO.svg" aria-label="查看 PPO 与 GRPO 对比原图"><img src="https://arxiv.org/html/2402.03300v1/GRPO.svg" width="450" height="198" loading="lazy" alt="PPO 通过 Value Model 和 GAE 估计优势。GRPO 对同一问题采样多条回答，由 Group Computation 汇总奖励并计算优势。"></a>
+<figcaption>PPO 用 Value Model 和 GAE 估计优势，GRPO 通过组内比较估计优势。图引自 <a href="https://arxiv.org/html/2402.03300v1#S4.F4">DeepSeekMath 图 4</a>。</figcaption>
+</figure>
 <h3 id="algo-grpo-group" data-anchor="algo-grpo-group">Group Relative Advantage<a class="heading-link" href="#algo-grpo-group" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在只给最终答案打分的任务中，Critic 需要从稀疏的终局信号学习每个前缀的价值。<a href="https://arxiv.org/html/2402.03300v1#S4.SS1">DeepSeekMath §4.1</a> 指出，和策略模型规模相当的价值模型还会增加显存和训练开销。GRPO 利用了另一种可得的信息，同一个问题可以由旧策略独立回答多次。</p>
-<p>对问题 <i>q</i> 采样 <i>G</i> 条回答，分别得到奖励。组内均值估计这道题在当前采样策略下的平均表现，组内标准差决定相对分数的尺度。在 Outcome Supervision 下，同一回答的每个 token 共享一个优势。</p>
+<p>给定问题 <i>q</i>，我们用旧策略采样 <i>G</i> 条回答，构成一个组。GRPO 用组内奖励的均值作为基线，用标准差衡量奖励的波动幅度。根据评分的粒度，论文给出了两种计算优势的方法。</p>
+<p><strong><a href="https://arxiv.org/html/2402.03300v1#S4.SS1.SSS2">Outcome Supervision</a></strong> 对每条回答只给一个分数。将组内奖励记为向量 <b>r</b>，其中 <i>rᵢ</i> 是第 <i>i</i> 条回答的得分。标准化后，同一条回答的每个 token 共享一个优势。</p>
 <div class="algo-math">\hat A_{i,t}=\widetilde r_i=\frac{r_i-\operatorname{mean}(\mathbf r)}{\operatorname{std}(\mathbf r)}</div>
 <p>奖励为 [1, 1, 0, 0] 时，按总体标准差计算，成功解的优势为 +1。奖励为 [1, 0, 0, 0] 时，唯一成功解的优势变成 √3。成功越少见，一次成功相对本组平均表现的偏离就越大。</p>
+<h3 id="algo-grpo-credit" data-anchor="algo-grpo-credit">Process Supervision<a class="heading-link" href="#algo-grpo-credit" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>即使模型先推错了一步，随后又纠正了错误，Outcome Supervision 也会给这两步相同的优势。<a href="https://arxiv.org/html/2402.03300v1#S4.SS1.SSS3">DeepSeekMath §4.1.3</a> 用过程奖励模型（Process Reward Model，PRM）给每个推理步骤打分，再把步骤奖励转换为 token 级优势。</p>
+<p><strong>在同一道题的所有回答之间做标准化。</strong>对第 <i>i</i> 条回答，用 index(<i>j</i>) 表示第 <i>j</i> 步最后一个 token 的位置，PRM 给这一步的分数就记在这里。同一题下的全部步骤分数构成 <b>R</b>，共享一组均值和标准差。</p>
+<div class="algo-math">\widetilde r_i^{\mathrm{index}(j)}=\allowbreak \frac{r_i^{\mathrm{index}(j)}-\operatorname{mean}(\mathbf R)}{\operatorname{std}(\mathbf R)}</div>
+<p><strong>在每条回答内部从后往前累加。</strong>对位置 <i>t</i> 的 token，只累加结束位置大于或等于 <i>t</i> 的步骤奖励。这样，同一步内的所有 token 共享一个优势，等于当前步骤与后续步骤的标准化奖励之和。</p>
+<div class="algo-math">\hat A_{i,t}=\sum_{\mathrm{index}(j)\ge t}\widetilde r_i^{\mathrm{index}(j)}</div>
+<p>假设同一道题采样了两条回答，各有三步，PRM 分别给出 [1, 1, 0] 和 [0, 0, 1]。六个分数的均值和总体标准差都是 0.5。第一条回答的标准化奖励为 [+1, +1, −1]，按下表从最后一步往前算。</p>
+<div class="scroll">
+<table class="grpo-steps" aria-label="第一条回答各步骤的奖励与 token 优势">
+<thead><tr><th scope="col">步骤</th><th scope="col">标准化奖励</th><th scope="col">步内 token 的优势</th></tr></thead>
+<tbody>
+<tr><th scope="row">第 3 步</th><td>−1</td><td>−1</td></tr>
+<tr><th scope="row">第 2 步</th><td>+1</td><td>1 − 1 = <strong>0</strong></td></tr>
+<tr><th scope="row">第 1 步</th><td>+1</td><td>1 + 1 − 1 = <strong>1</strong></td></tr>
+</tbody>
+</table>
+</div>
+<p>第 2 步自身的标准化奖励是 +1，后续第 3 步的 −1 把它抵消了，所以第 2 步的优势为 0。第 1 步的奖励在第 2 步开始前就已确定，不参与第 2 步的优势计算。</p>
 <h3 id="algo-grpo-objective" data-anchor="algo-grpo-objective">Token-Level Clipping 与 KL Regularization<a class="heading-link" href="#algo-grpo-objective" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>组内比较只改变优势的来源。更新时仍然逐 token 比较当前策略与旧策略，在每个位置应用 PPO 的裁剪规则。每条回答先除以自身长度，再在同题的 <i>G</i> 条回答之间平均。因此一条长回答与一条短回答拥有相同的外层权重。</p>
-<p>还要区分两个基准。旧策略负责采样，为概率比提供分母，每轮采样时会刷新。参考策略则用于约束模型相对于固定起点的偏离。DeepSeekMath 把 KL 惩罚直接放入优化目标，避免把这项惩罚混进组内奖励的标准化过程。</p>
-<h3 id="algo-grpo-credit" data-anchor="algo-grpo-credit">Outcome Supervision 与 Process Supervision<a class="heading-link" href="#algo-grpo-credit" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在 Long-Horizon Agent 中，一条成功轨迹可能包含无效调用和后续修复。只有终局奖励时，两个动作都会分到正优势。组内比较告诉我们哪条回答更好，无法仅凭这个分数确定哪一步起了作用。</p>
-<p>如果能给各个推理步骤打分，论文还给出了 Process Supervision 版本。先对同组的步骤奖励做标准化，再把当前位置及其后各步的标准化奖励相加。一个早期动作会接收更多后续反馈，末尾动作不会再分到此前步骤的分数。</p>
+<p>得到优势后，GRPO 沿用 PPO 的裁剪规则，逐 token 计算当前策略与旧策略的概率比。计算整组目标时，先在每条回答内对 token 取平均，再对同题的 <i>G</i> 条回答取平均。这样，每条回答在组内的权重都是 1/<i>G</i>。</p>
+<p>计算概率比和 KL 正则项时，我们用到两个不同的基准。<strong>旧策略</strong>生成这批回答，提供概率比的分母。<strong>参考策略</strong>为 KL 正则项提供基准，约束当前策略的偏移。GRPO 先用组内奖励计算优势，再从裁剪目标中减去 KL 惩罚，因此 KL 项不参与奖励标准化。</p>
 <h3 id="algo-grpo-next" data-anchor="algo-grpo-next">组内奖励的方差<a class="heading-link" href="#algo-grpo-next" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>当一组回答全对或全错时，二元奖励的标准差为零。实现中需要跳过该组，或在分母加入小常数使相对优势为零。此时 KL 项仍可能产生梯度。<a href="#algo-dapo-dynamic">DAPO 的 Dynamic Sampling</a> 进一步在采样阶段处理这一问题。</p>
-<p><a href="https://arxiv.org/html/2402.03300v1#S4">DeepSeekMath 的实验</a> 中，7B Instruct 模型经过这一轮 RL 后，MATH 得分从 46.8% 提升到 51.7%。这是同一模型在 RL 前后的变化，不能单独归因于移除 Critic。</p>
+<p>在 Outcome Supervision 下，如果一组回答全对或全错，二元奖励的标准差就为零。实现中可以跳过该组，或在分母加入小常数使相对优势为零。<a href="#algo-dapo-dynamic">DAPO 的 Dynamic Sampling</a> 进一步在采样阶段处理这一问题。</p>
 <h3 id="algo-grpo-summary" data-anchor="algo-grpo-summary">GRPO 的优化目标<a class="heading-link" href="#algo-grpo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>从问题分布 <i>P</i>(<i>Q</i>) 中抽取问题 <i>q</i>，旧策略生成 <i>G</i> 条回答。每个位置先计算裁剪目标，再减去相对参考策略的 KL 惩罚。</p>
 <figure class="objective policy-objective" id="algo-grpo-formula">

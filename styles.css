@@ -106,6 +106,7 @@ h1, .chapter > h2 { font-size: clamp(1.75rem, 2.75vw, 2.35rem); font-weight: 560
 h3 { font-size: 1.29rem; margin: 1.8rem 0 .58rem; letter-spacing: -.02em; }
 h4 { font-size: 1.08rem; margin: 1.35rem 0 .48rem; }
 p { margin: .65rem 0 .98rem; }
+main :is(p, figcaption) { text-wrap: pretty; }
 main p:not(.tagline):not(.small):not(.refs),
 main li,
 .case-body dd {
@@ -1120,6 +1121,9 @@ table.wide-first th:first-child {
 .algorithm h2 { overflow-wrap: anywhere; text-wrap: balance; }
 .algorithm h3 { text-wrap: balance; }
 .algorithm i { font-family: "Times New Roman", serif; font-size: 1.07em; }
+#grpo-comparison img { width: 100%; background: white; padding: .5rem; }
+.grpo-steps { min-width: 0; font-variant-numeric: tabular-nums; }
+.grpo-steps :is(th, td) { text-align: center; padding-inline: .25rem; }
 .algorithm .algo-note { border-inline-start: 3px solid var(--focus); padding: .15rem .85rem; color: var(--muted); font-size: .93rem; }
 .algo-map { margin: .65rem 0 1.6rem; }
 .algo-map > div { display: grid; grid-template-columns: minmax(9rem, 26%) 1fr; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid var(--line); font-size: .94rem; }
