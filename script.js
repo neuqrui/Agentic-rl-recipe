@@ -369,35 +369,6 @@
   window.addEventListener("hashchange", () => route());
   window.addEventListener("scroll", scheduleToc, {passive: true});
   window.addEventListener("resize", scheduleToc);
-  // Compare per-token derivatives before batch averaging or regularization.
-  const lab = document.querySelector(".gradient-lab");
-  if (lab) {
-    const slider = lab.querySelector("#policy-ratio");
-    const rows = lab.querySelectorAll(".grad-results > div");
-    function drawGradients() {
-      const ratio = slider.valueAsNumber / 100;
-      const advantage = Number(lab.querySelector("input:checked").value);
-      const positive = advantage > 0;
-      const clipped = upper => (positive ? ratio > upper : ratio < 0.8) ? 0 : ratio;
-      const temperature = positive ? 4 : 8;
-      const gate = 1 / (1 + Math.exp(-temperature * (ratio - 1)));
-      const weights = [
-        clipped(1.2), clipped(1.28), Math.min(1.2, ratio),
-        ratio > 0.8 && ratio < 1.2 ? ratio : 0,
-        ratio * 4 * gate * (1 - gate)
-      ];
-      lab.querySelector("#ratio-out").value = ratio.toFixed(2);
-      slider.setAttribute("aria-valuetext", ratio.toFixed(2));
-      lab.classList.toggle("negative", !positive);
-      rows.forEach((row, index) => {
-        const value = weights[index] * advantage;
-        row.querySelector("i").style.width = Math.abs(value) * 50 / 1.8 + "%";
-        row.querySelector("output").value = (value > 0 ? "+" : "") + value.toFixed(2);
-      });
-    }
-    lab.addEventListener("input", drawGradients);
-    drawGradients();
-  }
 
   root.classList.add("docs-ready");
   route();

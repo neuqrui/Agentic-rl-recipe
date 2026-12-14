@@ -1125,25 +1125,10 @@ table.wide-first th:first-child {
 .algo-map > div { display: grid; grid-template-columns: minmax(9rem, 26%) 1fr; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid var(--line); font-size: .94rem; }
 .algo-map dt { font-weight: 640; }
 .algo-map dd { margin: 0; }
-.gradient-lab { margin: 1.2rem 0; border: 1px solid var(--line); padding: 1.1rem; border-radius: .42rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
-.gradient-lab input { accent-color: var(--link); cursor: pointer; }
-.grad-controls, .grad-controls div, .grad-scale { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .45rem; }
-#ratio-out { font-weight: bold; color: var(--link); }
-#policy-ratio { display: block; width: 100%; margin: 1rem 0 0; }
-.grad-scale, .gradient-lab figcaption { color: var(--muted); font-size: .82rem; line-height: 1.65; }
-.grad-results { margin: .6rem 0 1rem; }
-.grad-results > div { display: grid; grid-template-columns: 7rem 1fr 3.2rem; align-items: center; gap: .55rem; padding: .25rem 0; }
-.grad-results output { text-align: right; }
-.grad-results span { position: relative; height: 1rem; background: var(--surface); }
-.grad-results span::before { content: ""; position: absolute; inset: -.4rem auto -.4rem 50%; width: 1px; background: var(--muted); }
-.grad-results i { position: absolute; left: 50%; height: 100%; background: var(--focus); border-radius: 0 .15rem .15rem 0; }
-.negative .grad-results i { left: auto; right: 50%; background: #cc7039; border-radius: .15rem 0 0 .15rem; }
 @media (max-width: 720px) {
   main .algorithm p:not(.tagline):not(.small):not(.refs) { text-align: left; }
   .algo-map > div { display: block; }
   .algo-map dd { margin-top: .16rem; }
-  .gradient-lab { padding: .75rem; }
-  .grad-results > div { grid-template-columns: 5.7rem 1fr 2.6rem; font-size: .8rem; gap: .35rem; }
 }
 
 /* Chapter numbers and optimization objectives */
@@ -1229,3 +1214,23 @@ table.wide-first th:first-child {
 @container (max-width: 41rem) {
   .policy-objective .main-equation .algo-math { font-size: min(1.25rem, 4.85cqi); }
 }
+
+.algorithm h3 + .objective { margin-top: .85rem; }
+.algorithm .objective figcaption a { white-space: normal; }
+.algorithm .objective figcaption { margin-top: .85rem; }
+.algorithm .dapo-results { margin: 1.65rem 0 .9rem; break-inside: avoid; }
+.dapo-results figcaption { font-size: .88rem; color: var(--muted); }
+.dapo-results ol { list-style: none; padding: .9rem 0; border-block: 1px solid var(--line); margin: .55rem 0; }
+.dapo-results li { display: grid; grid-template-columns: 13rem 1fr 3rem; align-items: center; gap: .8rem; font-size: .9rem; padding-block: .2rem; }
+.dapo-results li span { text-align: left; }
+.dapo-results li strong { text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
+.dapo-results li i { height: .65rem; }
+.dapo-results li i::before { display: block; content: ""; width: var(--score); height: 100%; background: var(--focus); }
+.dapo-results li:last-child { color: var(--link); font-weight: 650; }
+.dapo-results li:last-child i::before { background: var(--link); }
+@container (max-width: 32rem) {
+  .dapo-results li { grid-template-columns: minmax(0,1fr) 3rem; gap: .08rem .75rem; padding-block: .35rem; }
+  .dapo-results li i { grid-row: 2; grid-column: 1/-1; height: .42rem; }
+}
+
+.algorithm .length-rule { font-size: min(1.16rem, 3.86cqi); }
