@@ -1485,7 +1485,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h3 id="algo-ppo-next" data-anchor="algo-ppo-next">多轮更新<a class="heading-link" href="#algo-ppo-next" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>采样时保存动作、旧 logprob 和旧价值预测。拿到奖励后，我们为这批数据计算一次优势和价值目标。接下来的多轮 minibatch 更新中，Actor 重新计算当前 logprob，Critic 重新计算当前价值预测。概率比的分母、优势和价值目标保持固定，直到下一轮采样。</p>
 <h3 id="algo-ppo-summary" data-anchor="algo-ppo-summary">PPO 的联合优化目标<a class="heading-link" href="#algo-ppo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>当 Actor 和 Critic 共享参数时，论文把三项放在一起最大化。策略项根据优势调整动作概率，熵奖励 <i>S</i> 鼓励探索。由于 Critic 要最小化预测误差，价值损失 <i>L</i><sup>VF</sup> 在联合目标中带负号。即使某个位置的策略项进入平台，价值损失和熵奖励仍可能在该位置产生梯度。</p>
+<p>当 Actor 和 Critic 共享参数时，论文把三项放在一起最大化。策略项根据优势调整动作概率，熵奖励 <i>S</i> 鼓励探索。由于 Critic 要最小化预测误差，价值损失 <i>L</i><sup>VF</sup> 在联合目标中带负号。</p>
 <figure class="objective policy-objective" id="algo-ppo-formula">
 <div class="main-equation">
 <div class="algo-math">L_t^{\mathrm{CLIP+VF+S}}(\theta)=\allowbreak \hat{\mathbb E}_t\Bigl[ \htmlClass{key-term}{L_t^{\mathrm{CLIP}}(\theta)}\allowbreak {}-c_1 L_t^{\mathrm{VF}}(\theta)+c_2 S[\pi_\theta](s_t)\Bigr]</div>
