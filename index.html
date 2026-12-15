@@ -1706,22 +1706,34 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-gspo">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　04</p>
 <h2 data-anchor="algo-gspo">GSPO<a class="heading-link" href="#algo-gspo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">Qwen 团队提出了 <a href="https://arxiv.org/html/2507.18071v1">Group Sequence Policy Optimization（GSPO）</a>，将重要性采样（IS）和裁剪从 token 级移到 sequence 级。GSPO 用各 token 概率比的几何平均值作为整条回答的 IS 权重，并据此决定是否裁剪。</p>
-<h3 id="algo-gspo-sequence" data-anchor="algo-gspo-sequence">序列奖励与逐 token 裁剪<a class="heading-link" href="#algo-gspo-sequence" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在只有终局奖励的 GRPO 中，整条回答共享一个优势。尽管如此，更新时每个 token 都有独立的概率比。某个 token 可能因越界而停止贡献梯度，紧邻它的动作却仍然参与更新。模型最终只得到一次整体评价，更新却可能集中在少量局部位置。</p>
-<p>GSPO 保留同题组内的优势估计，把裁剪判断改到序列层面。它需要一个量来描述在相同条件下，当前策略对整条回答的偏好相对旧策略变化了多少。</p>
+<p class="lead">Qwen 团队提出了 <a href="https://arxiv.org/html/2507.18071v1">Group Sequence Policy Optimization（GSPO）</a>，将重要性采样（IS）和裁剪从 token-level 改为 sequence-level。GSPO 用各 token 概率比的几何平均值作为整条回答的 IS 权重，并据此决定是否裁剪。</p>
+<h3 id="algo-gspo-sequence" data-anchor="algo-gspo-sequence">From Token-Level to Sequence-Level IS<a class="heading-link" href="#algo-gspo-sequence" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>先看 <a href="https://arxiv.org/html/2507.18071v1#S2.E2">GSPO 论文式（2）和（3）</a>中的 GRPO。给定问题 <i>x</i>，旧策略采样 <i>G</i> 条回答。第 <i>i</i> 条回答 <i>yᵢ</i> 只在结束时获得一次奖励，所有 token 共享一个组内优势。IS 权重则在每个位置单独计算。</p>
+<div class="algo-math">w_{i,t}(\theta)=\frac{\pi_\theta(y_{i,t}\mid x,y_{i,&lt;t})}{\pi_{\theta_{\mathrm{old}}}(y_{i,t}\mid x,y_{i,&lt;t})},\qquad\allowbreak \widehat A_{i,t}=\widehat A_i</div>
+<p>给定相同的前缀，<i>w</i><sub>i,t</sub>(θ) 比较新旧策略生成同一个 token 的概率。把第 <i>i</i> 条回答对 GRPO 目标的贡献单独写出来，就能看到裁剪发生在求和之前。</p>
+<div class="algo-math">J_i^{\mathrm{GRPO}}(\theta)=\frac{1}{|y_i|}\sum_{t=1}^{|y_i|}\allowbreak \min\!\Bigl(w_{i,t}(\theta)\widehat A_i,\,\allowbreak \mathrm{clip}\bigl(w_{i,t}(\theta),1-\varepsilon,1+\varepsilon\bigr)\widehat A_i\Bigr)</div>
+<p><a href="https://arxiv.org/html/2507.18071v1#S3">论文第 3 节</a>指出，同题的多条回答一旦走到不同的前缀，后续 token 就来自不同的条件分布。对某个具体前缀，我们通常只采到一个后续 token。作者认为，逐位置估计的权重会给梯度引入噪声，这种影响在长回答中会累积。</p>
+<p>GSPO 选择让 <strong>IS 权重与奖励采用相同的粒度</strong>。回到<a href="https://arxiv.org/html/2507.18071v1#S3.E4">式（4）</a>的重要性采样恒等式，用行为策略采样的对象 <i>z</i> 来估计目标策略下的期望。</p>
+<div class="algo-math">\mathbb E_{z\sim\pi_{\mathrm{tar}}}\bigl[f(z)\bigr]\allowbreak =\mathbb E_{z\sim\pi_{\mathrm{beh}}}\!\left[\frac{\pi_{\mathrm{tar}}(z)}{\pi_{\mathrm{beh}}(z)}f(z)\right]</div>
+<p>在语言生成中，给定问题 <i>x</i>，令 <i>z</i> 为完整回答 <i>y</i>，令 <i>f</i>(<i>y</i>) 为奖励 <i>r</i>(<i>x</i>, <i>y</i>)。用旧策略采样，估计当前策略的期望奖励，就得到原文<a href="https://arxiv.org/html/2507.18071v1#S4.E5">式（5）</a>。</p>
+<div class="algo-math">\mathbb E_{x\sim\mathcal D,\,y\sim\pi_\theta(\cdot\mid x)}\bigl[r(x,y)\bigr]\allowbreak =\mathbb E_{x\sim\mathcal D,\,y\sim\pi_{\theta_{\mathrm{old}}}(\cdot\mid x)}\allowbreak \left[\frac{\pi_\theta(y\mid x)}{\pi_{\theta_{\mathrm{old}}}(y\mid x)}\,r(x,y)\right]</div>
+<p>此时分子和分母分别是新旧策略生成整条回答的概率。根据自回归分解，这两个概率都可以写成逐位置条件概率的乘积。将相同位置的分子和分母配对，就得到 token-level 权重与 sequence-level 似然比之间的关系。</p>
+<div class="algo-math">\frac{\pi_\theta(y_i\mid x)}{\pi_{\theta_{\mathrm{old}}}(y_i\mid x)}\allowbreak =\prod_{t=1}^{|y_i|}\frac{\pi_\theta(y_{i,t}\mid x,y_{i,&lt;t})}{\pi_{\theta_{\mathrm{old}}}(y_{i,t}\mid x,y_{i,&lt;t})}\allowbreak =\prod_{t=1}^{|y_i|}w_{i,t}(\theta)</div>
 <h3 id="algo-gspo-ratio" data-anchor="algo-gspo-ratio">Length Normalization<a class="heading-link" href="#algo-gspo-ratio" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>自回归策略给一串动作的概率是各步条件概率的乘积。把新旧策略的序列概率相除，得到所有 token 概率比的连乘。单步比率哪怕都只有 1.01，连续 1,000 步的乘积也会超过两万。直接用它做裁剪，判断结果将高度依赖长度。</p>
-<p>记第 <i>i</i> 条回答的长度为 <i>Tᵢ</i>，即原文的 |<i>yᵢ</i>|。GSPO 对联合比率取 <i>Tᵢ</i> 次方根。实际计算时先对每个动作的新旧 logprob 作差，取平均后再求指数。</p>
-<div class="algo-math">s_i=\left(\prod_{t=1}^{T_i} r_{it}\right)^{1/T_i}=\exp\left(\frac{1}{T_i}\sum_t\log r_{it}\right)</div>
-<p>这样，上面的 1,000 步仍得到 1.01。<i>sᵢ</i> 描述的是每步平均对数概率的变化，经过长度归一化后，它已经不同于严格的整条轨迹重要性比。在本文讨论的多轮 Agent 场景中，连乘只包含模型动作，工具输出作为条件保留。</p>
+<p>连乘会放大长度的影响。假设每个位置的概率比都是 1.01，生成 10 个 token 后，联合似然比约为 1.10。换成 1,000 个 token，联合似然比就超过了 20,000。每一步的相对变化完全相同，两条回答却很难共用一个裁剪区间。</p>
+<p>为降低比率的方差，让不同长度的回答使用统一的裁剪范围，GSPO 在<a href="https://arxiv.org/html/2507.18071v1#S4.E8">式（8）</a>中对联合似然比取 |<i>yᵢ</i>| 次方根，定义长度归一化后的重要性权重 <i>sᵢ</i>(θ)。</p>
+<div class="algo-math">s_i(\theta)=\left(\frac{\pi_\theta(y_i\mid x)}{\pi_{\theta_{\mathrm{old}}}(y_i\mid x)}\right)^{\!1/|y_i|}\allowbreak =\left(\prod_{t=1}^{|y_i|}w_{i,t}(\theta)\right)^{\!1/|y_i|}</div>
+<p>这就是几何平均。实际计算时，可以先对每个位置的新旧 logprob 作差，沿回答取平均，最后再求指数。</p>
+<div class="algo-math">s_i(\theta)=\exp\!\left(\frac{1}{|y_i|}\sum_{t=1}^{|y_i|}\log w_{i,t}(\theta)\right)</div>
+<p>上面两条回答的 <i>sᵢ</i>(θ) 都是 1.01。式（5）给出了完整回答的 IS 权重，式（8）在此基础上引入长度归一化。GSPO 将后者用于策略加权和裁剪。</p>
 <h3 id="algo-gspo-gradient" data-anchor="algo-gspo-gradient">Sequence-Level Clipping<a class="heading-link" href="#algo-gspo-gradient" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>当不同位置的比率指向相反方向时，逐 token 裁剪会留下部分更新、丢掉另一部分。把序列比率代入 PPO 的裁剪形式，整条回答只计算一次目标。</p>
-<div class="algo-math">J_i=\min(s_i\hat A_i,\mathrm{clip}(s_i,1-\epsilon,1+\epsilon)\hat A_i)</div>
-<p>当目标没有进入平台区，对它求导得到</p>
-<div class="algo-math">\nabla_\theta J_i=\frac{s_i\hat A_i}{T_i}\sum_t\nabla_\theta\log\pi_\theta(y_{it}\mid h_{it})</div>
-<p>每个动作的梯度方向仍由自身的 logprob 决定，但它们共享同一个标量权重。若目标进入平台区，整条回答的这项梯度同时归零。</p>
-<p>设两个动作的概率比分别为 1.6 和 0.625，几何平均恰好为 1。若优势为正、裁剪上界为 1.2，逐 token 裁剪会让第一个动作进入平台区。GSPO 则保留两个动作。这个例子也说明，序列平均值接近 1 时，局部概率仍可能发生很大变化。</p>
+<p>GSPO 沿用 GRPO 的组内优势估计，将 <i>sᵢ</i>(θ) 与整条回答的优势相乘。对照前面的 GRPO 公式，可以看到，GRPO 在求和前分别裁剪每个 token，GSPO 则对整条回答做一次 sequence-level 裁剪。</p>
+<div class="algo-math">J_i^{\mathrm{GSPO}}(\theta)=\min\!\Bigl(s_i(\theta)\widehat A_i,\,\allowbreak \mathrm{clip}\bigl(s_i(\theta),1-\varepsilon,1+\varepsilon\bigr)\widehat A_i\Bigr)</div>
+<p>沿用<a href="https://arxiv.org/html/2507.18071v1#S4.SS2">原文 §4.2</a> 的分析，暂时忽略裁剪。对 <i>sᵢ</i>(θ) 的指数形式求导，得到单条回答对策略梯度的贡献。</p>
+<div class="algo-math">\nabla_\theta J_i^{\mathrm{GSPO}}(\theta)=\frac{s_i(\theta)\widehat A_i}{|y_i|}\allowbreak \sum_{t=1}^{|y_i|}\nabla_\theta\log\pi_\theta(y_{i,t}\mid x,y_{i,&lt;t})</div>
+<p>在 GRPO 中，每个 token 的 logprob 梯度乘以各自的 <i>w</i><sub>i,t</sub>(θ)。在 GSPO 中，共享的 <i>sᵢ</i>(θ) 可以提到求和号外。加回裁剪后，一旦目标进入平台区，整条回答的策略梯度一起归零。</p>
+<p>例如，两个 token 的概率比分别为 1.6 和 0.625，它们的几何平均值恰好为 1。假设优势为正，为便于比较，两种方法都把上界设为 1.2。GRPO 会裁掉第一个位置的策略梯度，GSPO 则保留两个位置的梯度。</p>
+<p>实际训练中，几何平均会使比率更集中。<a href="https://arxiv.org/html/2507.18071v1#S4.E8">原文 §4.1</a> 指出，GSPO 和 GRPO 的裁剪范围通常处于不同的数量级。</p>
 <p>在论文的对照实验中，GSPO 平均有 15% 的 token 被裁剪，GRPO 只有 0.13%。两者相差约两个数量级。GSPO 一次裁剪会影响整条回答，这也解释了为什么比较两种方法时要区分裁剪的粒度。</p>
 <figure class="chart paper-chart" id="fig-gspo-2">
 <div class="paper-panels">
@@ -1730,18 +1742,17 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <figcaption><a href="https://arxiv.org/html/2507.18071v1#S5.F2">GSPO 图 2</a>　训练期间被裁剪的 token 占比。横轴以小数表示。</figcaption>
 </figure>
 <h3 id="algo-gspo-token" data-anchor="algo-gspo-token">GSPO-token<a class="heading-link" href="#algo-gspo-token" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>如果某次工具调用有独立的过程奖励，我们可能希望各步使用不同的优势，同时仍按序列判断偏移。GSPO-token 为每个动作构造一个数值等于 <i>sᵢ</i> 的比率，但让梯度只经过当前动作。用 <i>pᵢₜ</i> 表示当前策略对该动作的概率，sg 表示停止梯度。</p>
-<div class="algo-math">s_{it}=\mathrm{sg}(s_i)\frac{p_{it}}{\mathrm{sg}(p_{it})}</div>
-<p>前向计算时分子、分母的数值相同。反向传播时分母固定，因此每个动作可以接收自己的优势。所有 token 共享同一优势时，这一写法恢复原来的序列梯度。</p>
-<p class="algo-note">GSPO 的比率经过整条序列平均，分布通常比逐 token 比率更集中。选取裁剪范围时需要观察序列比率的分布，直接照搬逐 token 的阈值可能几乎不触发裁剪。</p>
-<h3 id="algo-gspo-summary" data-anchor="algo-gspo-summary">GSPO 的优化目标<a class="heading-link" href="#algo-gspo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>回到序列级的 GSPO。每条回答只计算一次裁剪目标，长度归一化已经包含在序列比率中。</p>
+<p>在多轮 Agent 训练中，计算概率比时只计入模型生成的动作，工具返回作为后续动作的条件。不同工具调用还可能得到不同的过程奖励。<a href="https://arxiv.org/html/2507.18071v1#S4.SS3">GSPO-token</a> 保留 sequence-level 的重要性权重，同时允许每个 token 使用自己的优势。原文<a href="https://arxiv.org/html/2507.18071v1#S4.E15">式（15）</a>用停止梯度操作 sg 构造每个位置的比率。</p>
+<div class="algo-math">s_{i,t}(\theta)=\mathrm{sg}\bigl[s_i(\theta)\bigr]\allowbreak {}\cdot\frac{\pi_\theta(y_{i,t}\mid x,y_{i,&lt;t})}{\mathrm{sg}\bigl[\pi_\theta(y_{i,t}\mid x,y_{i,&lt;t})\bigr]}</div>
+<p>前向计算时，分式的值为 1，每个位置都得到相同的 <i>sᵢ</i>(θ)。反向传播时，梯度只经过分子中当前 token 的概率，因此可以分别给各位置的梯度乘上对应的优势。若所有 token 共享同一优势，就得到与 GSPO 相同的策略梯度。</p>
+<h3 id="algo-gspo-summary" data-anchor="algo-gspo-summary">GSPO Objective<a class="heading-link" href="#algo-gspo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>将每条回答的 sequence-level 裁剪目标在同题的 <i>G</i> 条回答上取平均，再对问题和采样结果取期望，就得到 GSPO 的优化目标。</p>
 <figure class="objective policy-objective" id="algo-gspo-formula">
 <div class="main-equation">
 <div class="algo-math">\mathcal J_{\mathrm{GSPO}}(\theta)={}&amp;\mathbb E_{x\sim\mathcal D,\,\{y_i\}_{i=1}^{G}\sim\pi_{\theta_{\mathrm{old}}}(\cdot\mid x)}\\&amp;\Biggl[\frac1G\sum_{i=1}^G\allowbreak \min\!\Bigl(\htmlClass{key-term}{s_i(\theta)}\widehat A_i,\,\allowbreak \mathrm{clip}\!\bigl(s_i(\theta),1-\varepsilon,1+\varepsilon\bigr)\widehat A_i\Bigr)\Biggr]</div>
 <a class="eq-number" href="https://arxiv.org/html/2507.18071v1#S4.E6" title="GSPO · 式 6–8" aria-label="GSPO · 式 6–8">(6)</a>
 </div>
-<p class="equation-where">其中，<i>x</i> 表示问题，<i>yᵢ</i> 表示第 <i>i</i> 条回答。组内优势与序列比率分别为</p>
+<p class="equation-where">其中，<i>x</i> 表示问题，<i>yᵢ</i> 表示第 <i>i</i> 条回答。组内优势与长度归一化后的 IS 权重分别为</p>
 <div class="policy-definitions">
 <div class="algo-math">\widehat A_i=\frac{r(x,y_i)-\mathrm{mean}(\{r(x,y_i)\}_{i=1}^{G})}{\mathrm{std}(\{r(x,y_i)\}_{i=1}^{G})}</div>
 <div class="algo-math">s_i(\theta)=\left(\frac{\pi_\theta(y_i\mid x)}{\pi_{\theta_{\mathrm{old}}}(y_i\mid x)}\right)^{1/|y_i|}\allowbreak =\exp\!\left(\frac1{|y_i|}\sum_{t=1}^{|y_i|}\log\frac{\pi_\theta(y_{i,t}\mid x,y_{i,&lt;t})}{\pi_{\theta_{\mathrm{old}}}(y_{i,t}\mid x,y_{i,&lt;t})}\right)</div>
