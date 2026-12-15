@@ -827,7 +827,7 @@
 
 <p>读技术报告时，我们经常会看到“导出为 Harbor 格式”这样的描述。<a href="https://arxiv.org/html/2612.11484v1#S6.SS1.SSS1">MiniMax-M4 的 MSynth</a> 用 <strong>Query、World、Verifier</strong> 描述一道任务，分别对应用户目标、可交互的环境和验收规则。<a href="https://arxiv.org/html/2611.21003v1#S5.SS6">K2-Horizon 的 PRism</a> 在构建仓库修复任务时，先验证原始代码无法通过测试、应用参考补丁后可以通过，再把通过筛选的任务导出为 Harbor 格式。</p>
 
-<p>这里可以把 Harbor 分成两部分来理解。<strong>Task Format</strong> 规定一道题如何打包，其他兼容这一格式的系统也能读取任务。<strong>Harbor Runner</strong> 负责把任务跑起来，包括创建 Sandbox、调用 Agent、执行验证和汇总结果。技术报告中提到采用 Harbor 格式时，还需要单独看它用什么系统调度 Rollout 和更新模型。</p>
+<p>这里可以把 Harbor 分成两部分来理解。<strong>Task Format</strong> 规定一道题如何打包，其他兼容这一格式的系统也能读取任务。<strong>Harbor Runner</strong> 负责把任务跑起来，包括创建 Sandbox、调用 Agent、执行验证和汇总结果。</p>
 
 <h3 id="harbor-task" data-anchor="harbor-task">Task 目录结构<a class="heading-link" href="#harbor-task" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>一个 <strong>Task</strong> 对应一道可独立运行的题目。我们以 Terminal-Bench 2.1 的 <a href="https://github.com/harbor-framework/terminal-bench-2-1/tree/main/tasks/count-dataset-tokens">count-dataset-tokens</a> 为例。题目要求 Agent 筛选数据集中的指定样本，用给定的 Tokenizer 统计两列文本的 token 总数，最后将结果写入 <code>/app/answer.txt</code>。下面列出了这道 Linux 单步任务中与执行和评分有关的文件。</p>
@@ -909,7 +909,7 @@
 </figure>
 
 <p>上图使用<a href="https://docs.harborframework.com/tasks/separate-verifier">共享环境验证</a>。Agent 结束后，Harbor 将测试文件放到同一个 Sandbox 的 <code>/tests/</code> 中，Verifier 可以直接读取 <code>/app/answer.txt</code>。若任务采用独立环境验证，两个 Sandbox 的文件系统彼此隔离，出题者就需要明确哪些文件会交给 Verifier。</p>
-<div class="scroll"><table><thead><tr><th scope="col">验证模式</th><th scope="col">Verifier 能读取的内容</th><th scope="col">适用场景</th></tr></thead><tbody>
+<div class="scroll"><table class="nowrap-col"><thead><tr><th scope="col">验证模式</th><th scope="col">Verifier 能读取的内容</th><th scope="col">适用场景</th></tr></thead><tbody>
 <tr><td><code>shared</code></td><td>沿用 Agent 的容器，直接检查运行后的工作区和服务状态。</td><td>验收原环境中的配置、进程或数据库变化。</td></tr>
 <tr><td><code>separate</code></td><td>独立启动验证环境，接收指定的 Artifacts 和发布到 <code>/logs/artifacts/</code> 的文件。</td><td>在干净的依赖环境里重跑提交代码，或用专用软件验收交付物。</td></tr>
 </tbody></table></div>
@@ -920,7 +920,7 @@
 <p><strong>Reward 与运行状态需要分别记录。</strong> <code>/logs/verifier/reward.txt</code> 保存单个数值，<code>/logs/verifier/reward.json</code> 可以保存多个具名数值，两者同时存在时 Harbor 优先读取 JSON。Verifier 正常写出 0 表示本题按规则得了零分。脚本异常退出、超时或没有生成有效的 Reward 文件，则要先检查验证过程，不能据此认定 Agent 做错了题。</p>
 
 <h3 id="harbor-trajectory" data-anchor="harbor-trajectory">Trajectory 与多步任务<a class="heading-link" href="#harbor-trajectory" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>一次 Trial 的 Reward 描述完成情况，Trajectory 记录 Agent 如何得到这个结果。支持 <a href="https://docs.harborframework.com/agents/atif">ATIF</a>（Agent Trajectory Interchange Format）的 Agent 会在 Trial 结果中写出 <code>agent/trajectory.json</code>，保存消息、工具调用、观测等信息。用它可以回看模型做过哪些操作。若要把轨迹直接用于策略训练，还需要核对是否记录了真实采样的 token ID、动作掩码和所需的采样概率。</p>
+<p>一次 Trial 的 Reward 描述完成情况，Trajectory 记录 Agent 如何得到这个结果。支持 <a href="https://docs.harborframework.com/agents/atif">ATIF</a>（Agent Trajectory Interchange Format）的 Agent 会在 Trial 结果中写出 <code>agent/trajectory.json</code>，保存消息、工具调用、观测等信息。用它可以回看模型做过哪些操作。</p>
 
 <p>一个 Task 即使只给出一条指令，Agent 也可以连续调用多次模型和工具。Harbor 的 <a href="https://docs.harborframework.com/tasks/multi-step">Multi-step Task</a> 则由出题者预先定义多个阶段，每个阶段都有独立的指令，也可以单独设置验收条件。根目录的 <code>task.toml</code> 用 <code>[[steps]]</code> 声明执行顺序，每个阶段的名称对应 <code>steps/</code> 下的一个子目录。</p>
 
