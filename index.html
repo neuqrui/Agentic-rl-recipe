@@ -1728,7 +1728,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <figcaption><a href="https://arxiv.org/html/2507.18071v1#S5.F2">GSPO 图 2</a>　训练期间被裁剪的 token 占比。横轴以小数表示。</figcaption>
 </figure>
 <h3 id="algo-gspo-token" data-anchor="algo-gspo-token">GSPO-token<a class="heading-link" href="#algo-gspo-token" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>多轮 Agent 训练可以对不同工具调用分别评分。GSPO-token 保留整条回答共享的 <i>sᵢ</i>(θ)，同时允许每个位置使用各自的优势。它通过停止梯度操作，使每个位置在前向计算时得到相同的权重，反向传播时只对当前 token 的 logprob 求导。</p>
+<p>标准 GSPO 中，一条回答里的所有 token 共享同一个概率比和同一个优势。在多轮 Agent 训练中，如果我们能给每轮工具调用分别打分，就可以给不同轮次的 token 分配不同的优势。<strong>GSPO-token 让这些 token 继续共享整条回答的概率比，同时保留各自的优势。</strong></p>
+<p>沿用上面两个 token 的例子，整条回答的概率比为 1，处在裁剪区间内。现在假设第一个 token 的优势是 +1，第二个是 −1。我们希望鼓励第一个动作、抑制第二个动作。如果直接把同一个 <i>sᵢ</i>(θ) 分别乘以 +1 和 −1 再求平均，两项会完全抵消，梯度也就为零。</p>
+<p>为此，论文给每个位置单独构造了一个权重。记 <i>p<sub>i,t</sub></i> 为当前策略在给定前缀下生成第 <i>t</i> 个 token 的概率。<i>sg</i> 表示 stop-gradient，即保留数值，求导时将它视为常数。</p>
+<div class="algo-math">s_{i,t}(\theta)=\operatorname{sg}\!\left[s_i(\theta)\right]\cdot\frac{p_{i,t}}{\operatorname{sg}\!\left[p_{i,t}\right]}</div>
+<p><strong>前向计算时</strong>，分子和分母的数值相同，分式等于 1。两个位置用于裁剪的概率比仍然都是 <i>sᵢ</i>(θ)。</p>
+<p><strong>反向传播时</strong>，整条回答的概率比和分母都视为常数，只有分子参与求导。分式对模型参数的梯度就是当前 token 的概率梯度除以概率本身，即 <span class="formula">∇<i>p</i> / <i>p</i> = ∇ log <i>p</i></span>。</p>
+<p>回到上面的例子，+1 乘的是第一个 token 的 logprob 梯度，−1 乘的是第二个 token 的 logprob 梯度。两个梯度通常不同，所以即使优势之和为零，这两个位置给出的更新信号也不一定抵消。</p>
 <h3 id="algo-gspo-summary" data-anchor="algo-gspo-summary">GSPO Objective<a class="heading-link" href="#algo-gspo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>在标准 GSPO 中，<i>Âᵢ</i> 是第 <i>i</i> 条回答的奖励在同题的 <i>G</i> 条回答中标准化后的优势。将它与 <i>sᵢ</i>(θ) 代入裁剪目标，再对这 <i>G</i> 条回答取平均。</p>
 <figure class="objective policy-objective" id="algo-gspo-formula">
