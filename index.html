@@ -1452,7 +1452,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-ppo">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　01</p>
 <h2 data-anchor="algo-ppo">PPO<a class="heading-link" href="#algo-ppo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">采集一批轨迹的开销很大，尤其当每次尝试都包含工具调用和环境交互时。我们希望用同一批样本做多轮更新，但经过几次更新后，当前策略可能已经明显偏离采样时的策略。Schulman 等人在 <a href="https://arxiv.org/pdf/1707.06347">Proximal Policy Optimization Algorithms</a> 中提出了 PPO。下面讨论其中的 PPO-Clip，理解它如何在复用数据的同时限制单次更新。</p>
+<p class="lead">Schulman 等人提出了 <a href="https://arxiv.org/pdf/1707.06347">Proximal Policy Optimization（PPO）</a>，让策略模型可以复用同一批样本进行多轮更新。其中，PPO-Clip 通过裁剪新旧策略的概率比，限制策略大幅更新给代理目标带来的额外收益。</p>
 <h3 id="algo-ppo-policy" data-anchor="algo-ppo-policy">Policy Gradient<a class="heading-link" href="#algo-ppo-policy" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>给定状态 <i>sₜ</i>，策略 π 生成动作 <i>aₜ</i>。在语言模型里，状态对应当前可见的历史，动作对应下一个 token。工具返回会改变历史，只有模型采样的动作才进入策略梯度。</p>
 <p>同样是完成任务，如果模型从当前状态出发几乎总能成功，这次成功就没有提供多少新信息。优势函数 <i>A</i> 用执行某个动作的预期回报减去该状态下的平均预期回报。用它的估计值给对数概率梯度加权，就得到论文式（1）中的估计量。</p>
@@ -1578,7 +1578,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-grpo">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　02</p>
 <h2 data-anchor="algo-grpo">GRPO<a class="heading-link" href="#algo-grpo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">数学推理任务通常只在回答结束时给出奖励。PPO 需要训练 Critic，用稀疏的终局奖励学习每个前缀的价值。当 Critic 和策略模型规模相近时，训练它还需要额外的显存和计算资源。<a href="https://arxiv.org/html/2402.03300v1#S4.SS1">DeepSeekMath</a> 提出的 Group Relative Policy Optimization（GRPO）省去了 Critic，直接用同一道题下多条回答的奖励估计基线。</p>
+<p class="lead">DeepSeek 团队在 <a href="https://arxiv.org/html/2402.03300v1#S4.SS1">DeepSeekMath</a> 中提出了 Group Relative Policy Optimization（GRPO）。GRPO 对同一道题采样多条回答，用组内奖励的均值估计基线，从而省去单独训练的 Critic。</p>
 <figure class="chart paper-chart" id="grpo-comparison">
 <a href="https://arxiv.org/html/2402.03300v1/GRPO.svg" aria-label="查看 PPO 与 GRPO 对比原图"><img src="https://arxiv.org/html/2402.03300v1/GRPO.svg" width="450" height="198" loading="lazy" alt="PPO 通过 Value Model 和 GAE 估计优势。GRPO 对同一问题采样多条回答，由 Group Computation 汇总奖励并计算优势。"></a>
 <figcaption>PPO 用 Value Model 和 GAE 估计优势，GRPO 通过组内比较估计优势。图引自 <a href="https://arxiv.org/html/2402.03300v1#S4.F4">DeepSeekMath 图 4</a>。</figcaption>
@@ -1630,7 +1630,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-dapo">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　03</p>
 <h2 data-anchor="algo-dapo">DAPO<a class="heading-link" href="#algo-dapo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">在 Qwen2.5-32B-Base 上复现 GRPO 时，字节跳动 Seed 等团队观察到策略熵过早下降、有效题组减少和截断奖励噪声等问题。<a href="https://arxiv.org/html/2503.14476v1#S3">DAPO（Decoupled Clip and Dynamic Sampling Policy Optimization）</a> 从探索、采样、损失聚合和奖励构造四个环节改进了长推理训练。</p>
+<p class="lead">字节跳动 Seed 等团队提出了 <a href="https://arxiv.org/html/2503.14476v1#S3">DAPO（Decoupled Clip and Dynamic sAmpling Policy Optimization）</a>，在 GRPO 的基础上引入四项改进。DAPO 将裁剪上下界分开设置，动态筛选题组，按 token 聚合损失，并对超长回答施加分段长度惩罚。</p>
 <h3 id="algo-dapo-higher" data-anchor="algo-dapo-higher">Clip-Higher<a class="heading-link" href="#algo-dapo-higher" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>训练早期，作者观察到同一问题的多条回答逐渐趋同。下图中，两组实验的生成熵起初都在下降。采用 Clip-Higher 后，紫色曲线在 0.4 附近趋稳，青色对照曲线则继续下降，接近于零。</p>
 <figure class="chart paper-chart compact-plot" id="fig-dapo-2b">
@@ -1706,7 +1706,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-gspo">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　04</p>
 <h2 data-anchor="algo-gspo">GSPO<a class="heading-link" href="#algo-gspo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">当奖励只对整条回答给出时，GRPO 仍然对每个 token 分别裁剪。Qwen 团队在 <a href="https://arxiv.org/html/2507.18071v1">Group Sequence Policy Optimization（GSPO）</a> 中将概率比和裁剪都移到序列层面，使奖励、重要性权重和更新决策作用于同一个对象。</p>
+<p class="lead">Qwen 团队提出了 <a href="https://arxiv.org/html/2507.18071v1">Group Sequence Policy Optimization（GSPO）</a>，将重要性采样（IS）和裁剪从 token 级移到 sequence 级。GSPO 用各 token 概率比的几何平均值作为整条回答的 IS 权重，并据此决定是否裁剪。</p>
 <h3 id="algo-gspo-sequence" data-anchor="algo-gspo-sequence">序列奖励与逐 token 裁剪<a class="heading-link" href="#algo-gspo-sequence" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>在只有终局奖励的 GRPO 中，整条回答共享一个优势。尽管如此，更新时每个 token 都有独立的概率比。某个 token 可能因越界而停止贡献梯度，紧邻它的动作却仍然参与更新。模型最终只得到一次整体评价，更新却可能集中在少量局部位置。</p>
 <p>GSPO 保留同题组内的优势估计，把裁剪判断改到序列层面。它需要一个量来描述在相同条件下，当前策略对整条回答的偏好相对旧策略变化了多少。</p>
@@ -1754,7 +1754,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-cispo">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　05</p>
 <h2 data-anchor="algo-cispo">CISPO<a class="heading-link" href="#algo-cispo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">提高裁剪上界只能推迟进入平台区的时间。动作一旦越过上界，正优势仍无法使它继续更新。<a href="https://arxiv.org/html/2506.13585v1#S3">MiniMax-M1</a> 提出的 Clipped Importance Sampling Policy Optimization（CISPO）将裁剪作用在重要性权重上，保留对所选动作 logprob 的求导路径。</p>
+<p class="lead">MiniMax 团队在 <a href="https://arxiv.org/html/2506.13585v1#S3">MiniMax-M1</a> 中提出了 Clipped Importance Sampling Policy Optimization（CISPO）。CISPO 将裁剪后的 IS 权重视为常数，用它加权采样 token 的 logprob，使概率比越界的 token 仍能贡献策略梯度。</p>
 <h3 id="algo-cispo-slope" data-anchor="algo-cispo-slope">低概率 token 与裁剪平台<a class="heading-link" href="#algo-cispo-slope" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>MiniMax 团队观察到，一些引出反思或重新检查的 token 在初始模型下很少出现。只要它们的概率略有上升，新旧概率比就可能大幅增加。在每批生成数据做 16 轮更新的实验中，第一轮之后这些位置就可能无法继续提供正向梯度。<a href="https://arxiv.org/html/2506.13585v1#S3.SS1">论文 §3.1</a> 将这一现象作为修改裁剪方式的动机。</p>
 <p>以正优势动作为例。它的旧概率为 0.01，新概率为 0.015。虽然绝对概率还很低，概率比已经达到 1.5。若 PPO 的上界是 1.2，该样本继续增加概率的直接梯度已经归零。长推理里，一个改变解题方向的罕见动作也可能遇到这种情况。</p>
@@ -1798,7 +1798,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-icepop">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　06</p>
 <h2 data-anchor="algo-icepop">IcePop<a class="heading-link" href="#algo-icepop" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">相同的模型权重交给两个执行引擎，得到的动作概率也可能不同。<a href="https://ringtech.notion.site/icepop">IcePop</a> 单独估计并筛选这种偏差。下面以 <a href="https://arxiv.org/html/2602.15763v1#S3.SS2">GLM-5 §3.2</a> 的 Reasoning RL 为例，说明它如何与 GRPO 结合。</p>
+<p class="lead"><a href="https://ringtech.notion.site/icepop">IcePop</a> 固定模型权重，用训练端和推理端对同一 token 给出的概率之比校正采样偏差。<a href="https://arxiv.org/html/2602.15763v1#S3.SS2">GLM-5</a> 在 Reasoning RL 中将这项校正与 GRPO 的策略更新分开计算，并过滤概率比超出容许范围的 token。</p>
 <h3 id="algo-icepop-split" data-anchor="algo-icepop-split">Training–Inference Mismatch<a class="heading-link" href="#algo-icepop-split" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>推理引擎采集轨迹，Trainer 用相同的权重重算每个 token 的概率。即便参数完全相同，数值精度、计算内核或 MoE 路由差异也可能改变概率分布。若把新策略概率直接除以采样概率，就会把这种差异和参数更新混在一起。</p>
 <figure class="chart paper-chart" id="fig-minimax-m1-3">
@@ -1841,7 +1841,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-direct-is">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　07</p>
 <h2 data-anchor="algo-direct-is">Direct Double-sided Importance Sampling<a class="heading-link" href="#algo-direct-is" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">在异步 RL 中，一批轨迹可能来自多个版本的策略。若沿用 IcePop 的分解方式，Trainer 需要找到每段对应的旧权重并重算概率。<a href="https://arxiv.org/html/2602.15763v1#S4.SS1.SSS2.Px2">GLM-5 的 Direct Double-sided Importance Sampling</a> 直接用采样端记录的 logprob 作为分母，省去了历史模型的重算。</p>
+<p class="lead"><a href="https://arxiv.org/html/2602.15763v1#S4.SS1.SSS2.Px2">GLM-5</a> 在异步 Agent RL 中采用 Direct Double-sided Importance Sampling。Trainer 直接计算当前策略概率与 rollout 时记录的采样概率之比，只保留比率处于上下界之间的 token，无需加载历史权重重算旧策略概率。</p>
 <h3 id="algo-direct-is-behavior" data-anchor="algo-direct-is-behavior">Rollout Log-Probabilities<a class="heading-link" href="#algo-direct-is-behavior" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>一次 Agent 执行可能在等待工具时经历策略更新。即使整条轨迹最终只有一个分数，不同位置也可能由不同的参数版本生成。对每个动作，采样端都需要保存实际生成的 token 及其当时的 logprob。Trainer 在完全相同的历史上计算当前 logprob，两者相减后取指数。</p>
 <div class="algo-math">r_t=\exp\left(\log p_{\theta,t}-\log\mu_t\right)</div>
@@ -1875,7 +1875,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-sapo">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　08</p>
 <h2 data-anchor="algo-sapo">SAPO<a class="heading-link" href="#algo-sapo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">硬裁剪会在边界处突然切断梯度。两个优势相近、概率比只差一点的 token，可能只有一个还能参与更新。Qwen 团队提出的 <a href="https://arxiv.org/html/2511.20347v1">Soft Adaptive Policy Optimization（SAPO）</a> 用随概率比连续变化的函数调节梯度，并分别控制正、负优势的衰减速度。</p>
+<p class="lead">Qwen 团队提出的 <a href="https://arxiv.org/html/2511.20347v1">Soft Adaptive Policy Optimization（SAPO）</a> 用平滑门控替代硬裁剪。它为正、负优势分别设置温度参数，控制概率比偏离 1 时梯度权重的衰减速度。</p>
 <h3 id="algo-sapo-gate" data-anchor="algo-sapo-gate">Soft Gating<a class="heading-link" href="#algo-sapo-gate" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>设 <i>r</i> 是当前动作的新旧策略概率比，<i>σ</i> 是 Sigmoid 函数。SAPO 用下面这个函数代替裁剪目标中的概率比，并按优势正负分别选择温度参数 <i>τ</i>。</p>
 <div class="algo-math">f_\tau(r)=\frac{4}{\tau}\sigma\left(\tau(r-1)\right)</div>
@@ -1915,7 +1915,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-grm">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　奖励与优势　·　09</p>
 <h2 data-anchor="algo-grm">Agentic GRM<a class="heading-link" href="#algo-grm" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">代码可以运行测试，开放任务却常常连统一的评分尺度都没有。<a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS2">Kimi K3</a> 采用 Agentic Generative Reward Model（Agentic GRM），让具备工具能力的评审读取交付物、制定标准，再通过同题候选的两两比较获得相对奖励。</p>
+<p class="lead"><a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS2">Kimi K3</a> 在开放式任务中采用 Agentic Generative Reward Model（Agentic GRM）。评审模型调用工具检查交付物，根据任务要求制定评分标准，再通过同题回答的两两比较计算相对奖励。</p>
 <h3 id="algo-grm-evidence" data-anchor="algo-grm-evidence">基于交付物的评审<a class="heading-link" href="#algo-grm-evidence" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>如果任务要求交付一份分析结果，模型声称自己完成了分析，不能证明文件中真的有正确的计算。评审需要读到最终文件或环境状态，并能够查询判断所依赖的证据。评分过程因此也可以是一次带工具调用的 Agent 执行。</p>
 <p>先读交付物，再从任务要求整理评分标准。评审对同题候选复用这些标准，逐项给出判断并记录分数。对于可以直接核验的事实，确定性检查可以先给出结果，让模型集中评价难以写成程序的部分。</p>
@@ -1932,7 +1932,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-grs">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　奖励与优势　·　10</p>
 <h2 data-anchor="algo-grs">GRS<a class="heading-link" href="#algo-grs" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">当同一组补丁全部通过测试时，二元奖励给不出任何排序信息。<a href="https://arxiv.org/html/2610.11959v1#S4.E2">MiMo-V2.6</a> 的 Groupwise Reward Synthesis（GRS）先离线比较多条解法，找出测试没有覆盖的质量差异，再将这些差异写成训练时可复用的评分标准。</p>
+<p class="lead"><a href="https://arxiv.org/html/2610.11959v1#S4.E2">MiMo-V2.6</a> 的 Groupwise Reward Synthesis（GRS）通过离线比较同一道题的多种解法，提炼出可复用的评分标准。训练时，Grader 结合测试结果、实现质量和解题过程，为每条轨迹计算奖励。</p>
 <h3 id="algo-grs-offline" data-anchor="algo-grs-offline">Offline Rubrics<a class="heading-link" href="#algo-grs-offline" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>离线阶段让多个 Agent 独立解题。评审同时读取题面、仓库与操作轨迹，比较不同解法、遗漏和验证过程。多条轨迹帮助发现评分维度，最终标准还要能从题面与环境中得到支持。某个正确解使用的私有函数名，就不宜变成其他正确解也必须满足的条件。</p>
 <p>这些标准分成两类。实现标准检查行为覆盖、边界处理和改动范围。过程标准检查模型有没有收集相关证据、验证改动是否生效。两类标准固定后，训练时不需要重新组织整组候选进行比较。</p>
@@ -1954,7 +1954,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-gar">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　奖励与优势　·　11</p>
 <h2 data-anchor="algo-gar">GAR<a class="heading-link" href="#algo-gar" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">在有成功也有失败的题组里，二元奖励能区分成败，却会给所有成功解相同的优势。<a href="https://arxiv.org/html/2610.11959v1#S4.E3">MiMo-V2.6</a> 使用 Groupwise Advantage Redistribution（GAR），在保留成败信号的同时，把更多正优势分给质量更高的补丁。</p>
+<p class="lead"><a href="https://arxiv.org/html/2610.11959v1#S4.E3">MiMo-V2.6</a> 的 Groupwise Advantage Redistribution（GAR）在组内优势计算完成后，对通过测试的解法进行在线比较，再按质量重新分配正优势。质量更高的补丁获得更强的正反馈。</p>
 <h3 id="algo-gar-rank" data-anchor="algo-gar-rank">Online Grading<a class="heading-link" href="#algo-gar-rank" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>线上 Grader 一起读取同一组的补丁、测试输出和执行记录。若有充分证据表明某次通过依赖泄露答案，先把其奖励改为零，再重新计算组内统计。此后只在有效成功解之间比较方案是否恰当、改动是否必要、是否引入额外副作用。</p>
 <p>设初始优势为中心化的二元分数 <i>Aᵢ = Rᵢ − R̄</i>，通过集合为 <i>P</i>。评审给每个通过解分配一个介于 0 和 1 之间的正系数 <i>fᵢ</i>。如果直接乘上系数，所有正优势的总量都会缩小，负优势的相对影响随之增加。</p>
@@ -1987,7 +1987,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-segment">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　奖励与优势　·　12</p>
 <h2 data-anchor="algo-segment">Segment-Level Behavioral Penalties<a class="heading-link" href="#algo-segment" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">模型可能先发出无效的工具调用，重试后仍然完成任务。若所有动作都接收同一个正优势，无效调用也会受到鼓励。<a href="https://arxiv.org/html/2610.11959v1#S4.E5">MiMo-V2.6</a> 将可以由规则定位的错误标到对应 token 上，分别调整这些位置和其余位置的优势。</p>
+<p class="lead"><a href="https://arxiv.org/html/2610.11959v1#S4.E5">MiMo-V2.6</a> 的分段行为惩罚将反馈定位到出错的 token。对于无效工具名、参数格式错误等片段，训练时屏蔽它们在正优势轨迹中获得的正反馈，并放大它们在负优势轨迹中受到的惩罚。</p>
 <h3 id="algo-segment-local" data-anchor="algo-segment-local">错误片段定位<a class="heading-link" href="#algo-segment-local" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>先用规则检查模型生成的工具名、参数格式与必要标记。一次工具调用可能跨越多个 token，只有能够可靠定位到错误的片段才进入标记集合。工具执行失败本身不足以证明模型构造了非法请求。</p>
 <p>令 <i>hᵢₜ</i> 为错误标记，1 表示这个动作属于错误片段，0 表示没有标记。这里的范围只包含模型生成且原本参与训练的 token，环境观测先由损失掩码排除。</p>
@@ -2014,7 +2014,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-length">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　奖励与优势　·　13</p>
 <h2 data-anchor="algo-length">Group-Relative Length Penalty<a class="heading-link" href="#algo-length" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">固定长度上限很难兼顾简单修复与跨文件排查。前者可能早已完成却反复验证，后者可能尚未找到原因就开始被扣分。<a href="https://arxiv.org/html/2610.11959v1#S4.E4">MiMo-V2.6</a> 用同题成功解的长度分布估计合理开销，并根据通过率决定是否启用惩罚。</p>
+<p class="lead"><a href="https://arxiv.org/html/2610.11959v1#S4.E4">MiMo-V2.6</a> 用同一道题中成功解的长度分布设定参考长度。只有当组内通过率超过门槛时，才根据成功轨迹超出参考长度的比例扣减奖励。</p>
 <h3 id="algo-length-quantile" data-anchor="algo-length-quantile">通过率门槛与参考长度<a class="heading-link" href="#algo-length-quantile" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>如果一组里只有极少数成功解，模型可能还在探索可行的推理路径。过早压缩这些轨迹会让稀缺的正反馈变弱。因此先检查通过率，只有超过预设门槛的组才进入长度比较。未达到门槛的组保留原任务奖励。</p>
 <p>对符合条件的组，只取成功解的生成 token 数，从中选取一个分位数作为参考长度 <i>ℓ*</i>。按题计算参考值，能让需要大量检索和验证的任务拥有更长的正常区间。</p>
@@ -2038,7 +2038,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-effort">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　奖励与优势　·　14</p>
 <h2 data-anchor="algo-effort">Reasoning Effort RL<a class="heading-link" href="#algo-effort" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">同一个推理预算对简单问题可能过于宽松，对难题又可能不足。<a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS2">Kimi K3</a> 在 Reasoning Effort RL 中先估计每道题的典型开销，再逐步收紧预算，得到不同推理强度的专家。</p>
+<p class="lead"><a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS2">Kimi K3</a> 通过 Reasoning Effort RL 训练不同推理预算下的专家模型。训练先根据每道题的典型开销设定预算，再逐步收紧预算，对超出限额的轨迹统一给出负奖励。</p>
 <h3 id="algo-effort-baseline" data-anchor="algo-effort-baseline">Per-Problem Budget<a class="heading-link" href="#algo-effort-baseline" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>用初始策略估计问题 <i>x</i> 的典型用量 <i>b₀(x)</i>，再用一个可调系数 τ 缩放它。相同的预算档位下，复杂任务可以拥有更大的绝对额度。训练时一旦累计用量 <i>T</i> 超过阈值，就把整条轨迹的任务奖励覆盖为 −1。</p>
 <p>对普通推理，预算可以只统计思考 token。对 Agent，跨轮累计输出还应计入工具参数。否则模型可能把长推理转移到工具调用里，表面上缩短了思考，实际执行成本却没有降低。</p>
@@ -2062,7 +2062,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-turns">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　奖励与优势　·　15</p>
 <h2 data-anchor="algo-turns">Joint Reasoning and Turn Penalties<a class="heading-link" href="#algo-turns" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">压缩每轮思考长度后，Agent 仍可能通过增加调用轮数来反复试错。<a href="https://arxiv.org/html/2612.11484v1#S6.E28">MiniMax-M4</a> 把思考 token 和交互轮数同时计入成本，给同题同预算的尝试建立比较基准。</p>
+<p class="lead"><a href="https://arxiv.org/html/2612.11484v1#S6.E28">MiniMax-M4</a> 将推理长度和交互轮数共同纳入奖励计算。对于同一问题、同一预算档位下的轨迹，分别估计两项开销的参考值，对超出参考值的部分施加惩罚。</p>
 <h3 id="algo-turns-subgroup" data-anchor="algo-turns-subgroup">同题同预算的成本基准<a class="heading-link" href="#algo-turns-subgroup" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>将问题和预算档位相同的轨迹分成一组。分别取推理长度和交互轮数的较低分位数 <i>qℓ</i> 与 <i>qₙ</i> 作为参照。只计算超出参照值的部分，再用相应的尺度归一化，避免 token 数的量级淹没轮次成本。</p>
 <p>只计算正的超额，低于参照值的部分不再额外加分。γ 调节交互成本的相对权重。用组内基准能减少长任务普遍达到扣分上限、各条轨迹之间又失去差异的现象。</p>
@@ -2086,7 +2086,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-sft">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　SFT 与 Distillation　·　16</p>
 <h2 data-anchor="algo-sft">Supervised Fine-Tuning<a class="heading-link" href="#algo-sft" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">基础模型能够续写文本，却未必知道何时调用工具、如何组织参数，以及在工具返回后怎样继续。<a href="https://arxiv.org/html/2610.30949v1#S4.SS3">IQuest-Q1</a> 在 RL 之前用 Supervised Fine-Tuning（SFT）学习这些交互行为。训练时最重要的选择之一，是把轨迹中的哪些位置作为预测目标。</p>
+<p class="lead">Supervised Fine-Tuning（SFT）用示范中的历史作为输入，训练模型预测下一个目标 token。<a href="https://arxiv.org/html/2610.30949v1#S4.SS3">IQuest-Q1</a> 在 RL 之前用 Agent 轨迹进行 SFT，让模型学习如何选择工具、生成参数并根据工具返回结果继续执行任务。</p>
 <h3 id="algo-sft-mask" data-anchor="algo-sft-mask">Loss Mask<a class="heading-link" href="#algo-sft-mask" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>把一条示范展开成 token 序列。对位置 <i>t</i>，模型读到真实示范中的历史，然后预测接下来的 token。用掩码 <i>mₜ</i> 标记需要学习的位置。通常助手回答和工具调用参与训练，用户指令与工具返回只提供上下文。</p>
 <p>按有效 token 数取平均时，只有被选中的位置参与分子和分母的计算。工具输出即使非常长，也不会直接增加监督项。它仍然决定模型预测下一步时能看到哪些信息。屏蔽一个错误回合的损失，也不会将这个回合从后续历史中删除。</p>
@@ -2106,7 +2106,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-ftpo">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　SFT 与 Distillation　·　17</p>
 <h2 data-anchor="algo-ftpo">Final Token Preference Optimization<a class="heading-link" href="#algo-ftpo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">一段重复输出可能从某个预测位置开始。若对整条轨迹给负反馈，前面正确的内容也会受到影响。<a href="https://arxiv.org/html/2510.15061v1#S5.SS2">Antislop</a> 提出的 Final Token Preference Optimization（FTPO）将偏好信号定位到固定前缀之后的一个 token。这里的 Final 是所截样本的最后一个预测位置，它可以在原轨迹的中间。</p>
+<p class="lead"><a href="https://arxiv.org/html/2510.15061v1#S5.SS2">Antislop</a> 提出的 Final Token Preference Optimization（FTPO）在给定前缀后的单个预测位置上优化偏好，提高合适候选 token 相对于被拒绝 token 的分数。这里的 Final 指截取样本的最后一个位置，可以位于原轨迹中间。</p>
 <h3 id="algo-ftpo-margin" data-anchor="algo-ftpo-margin">Preference Margin<a class="heading-link" href="#algo-ftpo-margin" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>固定发生问题之前的前缀，将不希望继续生成的 token 记为 <i>r</i>，把合适的替代项放入集合 <i>C</i>。模型在这个位置给出一组 logits。对每个候选 <i>c</i>，比较它与被拒绝项的分数差。</p>
 <div class="algo-math">\Delta_c=y[c]-y[r]</div>
@@ -2136,7 +2136,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-opd">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　SFT 与 Distillation　·　18</p>
 <h2 data-anchor="algo-opd">On-Policy Distillation<a class="heading-link" href="#algo-opd" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">SFT 让学生在示范给定的历史上学习。部署后，一次错误选择就可能把学生带到示范未覆盖的状态。On-Policy Distillation（OPD）让学生自己生成轨迹，再由教师评价学生实际选择的动作。下面采用 <a href="https://arxiv.org/html/2610.30949v1#S4.E4">IQuest-Q1</a> 的采样 token 蒸馏目标。</p>
+<p class="lead">On-Policy Distillation（OPD）由学生模型生成轨迹，教师模型在学生实际访问的状态上提供监督。<a href="https://arxiv.org/html/2610.30949v1#S4.E4">IQuest-Q1</a> 用师生对同一采样 token 的 logprob 差构造蒸馏信号。</p>
 <h3 id="algo-opd-gap" data-anchor="algo-opd-gap">Sampled-Token Supervision<a class="heading-link" href="#algo-opd-gap" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>设 <i>μ</i> 为采样时的学生策略，<i>q</i> 为冻结教师。固定学生已经到达的历史和所选动作，计算教师与学生对同一 token 的对数概率差。</p>
 <div class="algo-math">\Delta_t=\log q(y_t\mid h_t)-\log\mu(y_t\mid h_t)</div>
@@ -2165,7 +2165,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-mopd">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　SFT 与 Distillation　·　19</p>
 <h2 data-anchor="algo-mopd">Multi-Teacher On-Policy Distillation<a class="heading-link" href="#algo-mopd" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">同一位教师未必同时擅长编程、检索与办公。<a href="https://arxiv.org/html/2612.11484v1#S6.E32">MiniMax-M4</a> 通过 Multi-Teacher On-Policy Distillation（MOPD）把多个专家的能力传给同一个学生。学生仍然负责生成，训练系统只需为每条轨迹选择合适的打分专家。</p>
+<p class="lead"><a href="https://arxiv.org/html/2612.11484v1#S6.E32">MiniMax-M4</a> 通过 Multi-Teacher On-Policy Distillation（MOPD）将多个领域专家的能力蒸馏到同一个学生模型中。学生生成轨迹后，系统按任务领域选择教师，对学生采样的 token 逐个打分。</p>
 <h3 id="algo-mopd-route" data-anchor="algo-mopd-route">Expert Routing<a class="heading-link" href="#algo-mopd-route" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>先从训练分布采样一道题及其预算档位。学生在指定条件下与环境交互，保存每一步的历史、动作和采样概率。MiniMax-M4 按领域 <i>d</i> 选择冻结专家，推理档位的比例在各领域内单独配置。专家对学生实际采样的 token 打分。</p>
 <p>在这种路由方式下，一个动作接收一个专家的反馈。教师不用各自生成一遍答案，学生也不必平均多个可能互相矛盾的分布。若学生在某个状态犯错，后续反馈仍然基于它实际到达的错误状态。</p>
@@ -2190,7 +2190,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-mopd2">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　SFT 与 Distillation　·　20</p>
 <h2 data-anchor="algo-mopd2">Multi-Prefix Multi-Teacher OPD<a class="heading-link" href="#algo-mopd2" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">在 Long-Horizon 任务中，如果学生很少走到最终验收阶段，擅长验收的教师也很少有机会提供反馈。<a href="https://arxiv.org/html/2610.11959v1#S5.SS6">MiMo-V2.6</a> 的 MOPD² 在完整学生 rollout 之外加入前缀条件采样，让学生从已有轨迹中的中间状态开始练习。</p>
+<p class="lead"><a href="https://arxiv.org/html/2610.11959v1#S5.SS6">MiMo-V2.6</a> 的 Multi-Prefix Multi-Teacher On-Policy Distillation（MOPD²）在完整学生 rollout 之外，加入来自教师轨迹和 SFT 数据的两类前缀。学生从这些前缀继续生成一个回合，直接学习长任务中间阶段的决策。</p>
 <h3 id="algo-mopd2-prefix" data-anchor="algo-mopd2-prefix">Prefix-Conditioned OPD<a class="heading-link" href="#algo-mopd2-prefix" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>把一条已有轨迹在每个助手回合开始前切开。若共有 <i>k</i> 个助手回合，就能得到 <i>k</i> 个不同长度的历史。每个历史包含此前的系统提示、用户消息、工具调用及其真实返回。</p>
 <p>学生从其中一个历史开始，独立生成下一轮。教师在同样的前缀和学生刚生成的内容上打分。若学生改了工具参数，原轨迹中对应的工具返回可能已经不再成立，因此不能把旧返回当作这次调用的真实结果继续拼接。</p>
@@ -2211,7 +2211,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-horizon">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　SFT 与 Distillation　·　21</p>
 <h2 data-anchor="algo-horizon">Staged Horizon Expansion<a class="heading-link" href="#algo-horizon" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">Long-Horizon 任务早期一旦走偏，学生可能继续生成大量低质量内容，教师还得为这些位置打分。<a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS4">MiniMax-M4</a> 的 Staged Horizon Expansion 先训练轨迹前段，再根据各领域的完成情况决定是否把采样和评分延长到终局。</p>
+<p class="lead"><a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS4">MiniMax-M4</a> 在多教师蒸馏中采用 Staged Horizon Expansion，分阶段延长学生生成和教师评分的轨迹范围。训练从较短的轨迹开始，再根据各领域的任务完成情况逐步放宽上限。</p>
 <h3 id="algo-horizon-truncated" data-anchor="algo-horizon-truncated">Truncated Rollout<a class="heading-link" href="#algo-horizon-truncated" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>终局奖励通常要等任务结束才能计算。逐 token 蒸馏只需要已有历史和学生采样的动作。即使任务还没交付，也能用教师对当前动作的打分更新学生。</p>
 <p>训练初期，学生可能很快偏离专家熟悉的状态。此时为后续很长的低质量轨迹支付采样和评分开销，收益有限。先把采样截在较短的范围内，能让同一预算覆盖更多任务的早期决策。</p>
@@ -2232,7 +2232,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-residual">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　Model Merging　·　22</p>
 <h2 data-anchor="algo-residual">Residual Model Merging<a class="heading-link" href="#algo-residual" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">多个专家共享同一个起点，直接相加完整权重会重复计入基座参数。<a href="https://arxiv.org/html/2610.30949v1#S4.SS6">IQuest-Q1</a> 的 Residual Model Merging 只组合各阶段或分支相对于参考 checkpoint 的增量，再控制合成更新的整体尺度。</p>
+<p class="lead"><a href="https://arxiv.org/html/2610.30949v1#S4.SS6">IQuest-Q1</a> 的 Residual Model Merging 合并各分支相对于参考 checkpoint 的参数增量。它对这些增量加权求和，校准整体尺度后再加回参考权重。</p>
 <h3 id="algo-residual-delta" data-anchor="algo-residual-delta">Task Vectors<a class="heading-link" href="#algo-residual-delta" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>选定参考 checkpoint <i>W₀</i>，将第 <i>i</i> 个分支的权重减去参考值，得到任务向量。最简单的合并方式是对增量加权求和，再加回参考权重。</p>
 <div class="algo-math">\Delta_i=W_i-W_0,\quad W_*=W_0+\sum_i a_i\Delta_i</div>
@@ -2257,7 +2257,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-iso-ram">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　Model Merging　·　23</p>
 <h2 data-anchor="algo-iso-ram">ISO-RAM<a class="heading-link" href="#algo-iso-ram" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">多个专家可能在同一方向上反复更新共享矩阵，却只改动少数路由专家。统一求和容易放大前者，统一平均又会稀释后者。<a href="https://arxiv.org/html/2611.21003v1#S6.SS4">K2-Horizon</a> 的 ISO-RAM 按参数块选择合并规则，分别处理密集方向更新和稀疏逐元素更新。</p>
+<p class="lead"><a href="https://arxiv.org/html/2611.21003v1#S6.SS4">K2-Horizon</a> 的 ISO-RAM 按参数块的更新特征选择合并方法。对于密集更新的矩阵，ISO-merger 合并奇异向量的方向变化。对于稀疏更新的参数，RAM 在每个位置只对改动超过阈值的专家取平均。</p>
 <h3 id="algo-iso-ram-iso" data-anchor="algo-iso-ram-iso">ISO-merger<a class="heading-link" href="#algo-iso-ram-iso" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>对一个权重矩阵做奇异值分解。基座矩阵写作 <i>W₀ = U₀ Σ₀ V₀ᵀ</i>。各专家可以改变奇异值，也可以改变左右奇异向量的方向。ISO-merger 固定基座的奇异值，主要合并方向上的变化。</p>
 <p>具体地，先对齐奇异向量的符号，将方向改动投影到基座的切空间并保留主要模式。再根据不同专家更新之间的内积计算组合系数，减轻相同方向被重复叠加的问题。组合后通过极分解恢复正交性，最终重构矩阵。</p>
