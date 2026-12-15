@@ -1706,7 +1706,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter algorithm" id="algo-gspo">
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　04</p>
 <h2 data-anchor="algo-gspo">GSPO<a class="heading-link" href="#algo-gspo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">Qwen 团队提出了 <a href="https://arxiv.org/html/2507.18071v1">Group Sequence Policy Optimization（GSPO）</a>，将重要性采样（IS）和裁剪从 token-level 改为 sequence-level。同一条回答中的所有 token 共享一个权重，即各 token 新旧策略概率比的<strong>几何平均</strong>。</p>
+<p class="lead">Qwen 团队提出了 <a href="https://arxiv.org/html/2507.18071v2">Group Sequence Policy Optimization（GSPO）</a>，将重要性采样（IS）和裁剪从 token-level 改为 sequence-level。同一条回答中的所有 token 共享一个权重，即各 token 新旧策略概率比的<strong>几何平均</strong>。</p>
 <h3 id="algo-gspo-sequence" data-anchor="algo-gspo-sequence">From Token-Level to Sequence-Level IS<a class="heading-link" href="#algo-gspo-sequence" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>在 GRPO 的 Outcome Supervision 中，我们给整条回答打分，同一条回答中的所有 token 共享一个优势。但每个 token 都有自己的概率比，裁剪也逐个位置进行。即使优势相同，有些位置的策略梯度会被裁掉，有些则会保留。</p>
 <p>这里有一个采样上的差别。给定同一个问题，我们可以从旧策略中采到 <i>G</i> 条完整回答。可一旦这些回答的前缀分叉，模型面对的就是不同的条件分布，每个具体前缀下往往只采到一个 token。Qwen 团队认为，直接用这个 token 的概率比给当前位置的梯度加权，会引入高方差的噪声。回答越长，噪声越容易累积。</p>
@@ -1719,13 +1719,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>计算时，我们可以逐 token 计算新旧策略的 logprob 之差，对这些差值取算术平均，再求指数。经过这一步，上面两条回答的权重都等于 1.01。</p>
 <h3 id="algo-gspo-gradient" data-anchor="algo-gspo-gradient">Sequence-Level Clipping<a class="heading-link" href="#algo-gspo-gradient" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>GSPO 用 <i>sᵢ</i>(θ) 对整条回答做一次裁剪判断。以两个 token 为例，假设新策略将第一个 token 的条件概率提高到原来的 2 倍，将第二个降到原来的一半。两项相乘恰好为 1，整条回答出现的概率没有改变。几何平均也等于 1，而直接取算术平均会得到 1.25。</p>
-<p>设这条回答的优势为正，裁剪上界为 1.2。GRPO 会裁掉第一个位置的策略梯度，保留第二个位置的梯度。GSPO 判断整条回答的权重为 1，两个位置都保留。若整条回答进入裁剪平台，所有位置的策略梯度会一起归零。</p>
+<p>设这条回答的优势为正。按<a href="https://arxiv.org/html/2507.18071v2#S5.SS1">论文的实验设置</a>，GRPO 的裁剪上界为 1.27，第一个位置的概率比为 2，策略梯度被裁掉，第二个位置的梯度仍然保留。GSPO 的裁剪上界为 1.0004，整条回答的权重为 1，两个位置都保留。若整条回答进入裁剪平台，所有位置的策略梯度会一起归零。</p>
 <p>在 Qwen 团队的对照实验中，GSPO 平均有 15% 的 token 被裁剪，GRPO 为 0.13%。</p>
 <figure class="chart paper-chart" id="fig-gspo-2">
 <div class="paper-panels">
-<a href="https://arxiv.org/html/2507.18071v1/clipping.svg"><img loading="lazy" src="https://arxiv.org/html/2507.18071v1/clipping.svg" width="684" height="177" alt="GSPO 与 GRPO 的平均 token 裁剪比例分别为 0.15 和 0.0013。"></a>
+<a href="https://arxiv.org/html/2507.18071v2/clipping.svg"><img loading="lazy" src="https://arxiv.org/html/2507.18071v2/clipping.svg" width="684" height="177" alt="GSPO 与 GRPO 的平均 token 裁剪比例分别为 0.15 和 0.0013。"></a>
 </div>
-<figcaption><a href="https://arxiv.org/html/2507.18071v1#S5.F2">GSPO 图 2</a>　训练期间被裁剪的 token 占比。横轴以小数表示。</figcaption>
+<figcaption><a href="https://arxiv.org/html/2507.18071v2#S5.F2">GSPO 图 2</a>　训练期间被裁剪的 token 占比。横轴以小数表示。</figcaption>
 </figure>
 <h3 id="algo-gspo-token" data-anchor="algo-gspo-token">GSPO-token<a class="heading-link" href="#algo-gspo-token" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>标准 GSPO 中，一条回答里的所有 token 共享同一个概率比和同一个优势。在多轮 Agent 训练中，如果我们能给每轮工具调用分别打分，就可以给不同轮次的 token 分配不同的优势。<strong>GSPO-token 让这些 token 继续共享整条回答的概率比，同时保留各自的优势。</strong></p>
@@ -1736,14 +1736,30 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p><strong>反向传播时</strong>，整条回答的概率比和分母都视为常数，只有分子参与求导。分式对模型参数的梯度就是当前 token 的概率梯度除以概率本身，即 <span class="formula">∇<i>p</i> / <i>p</i> = ∇ log <i>p</i></span>。</p>
 <p>回到上面的例子，+1 乘的是第一个 token 的 logprob 梯度，−1 乘的是第二个 token 的 logprob 梯度。两个梯度通常不同，所以即使优势之和为零，这两个位置给出的更新信号也不一定抵消。</p>
 <h3 id="algo-gspo-summary" data-anchor="algo-gspo-summary">GSPO Objective<a class="heading-link" href="#algo-gspo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在标准 GSPO 中，<i>Âᵢ</i> 是第 <i>i</i> 条回答的奖励在同题的 <i>G</i> 条回答中标准化后的优势。将它与 <i>sᵢ</i>(θ) 代入裁剪目标，再对这 <i>G</i> 条回答取平均。</p>
+<p>对于问题 <i>x</i>，旧策略采样 <i>G</i> 条回答。标准 GSPO 为每条回答计算一个组内优势和一个长度归一化的概率比，按回答裁剪，再对这 <i>G</i> 项取平均。</p>
 <figure class="objective policy-objective" id="algo-gspo-formula">
 <div class="main-equation">
 <div class="algo-math">\mathcal J_{\mathrm{GSPO}}(\theta)={}&amp;\mathbb E_{x\sim\mathcal D,\,\{y_i\}_{i=1}^{G}\sim\pi_{\theta_{\mathrm{old}}}(\cdot\mid x)}\\&amp;\Biggl[\frac1G\sum_{i=1}^G\allowbreak \min\!\Bigl(\htmlClass{key-term}{s_i(\theta)}\widehat A_i,\,\allowbreak \mathrm{clip}\!\bigl(s_i(\theta),1-\varepsilon,1+\varepsilon\bigr)\widehat A_i\Bigr)\Biggr]</div>
+<span class="eq-number" aria-label="GSPO 论文公式 5">(5)</span>
+</div>
+<p class="equation-where"><strong>Group Advantage</strong>　将第 <i>i</i> 条回答的奖励 <i>r</i>(<i>x</i>, <i>yᵢ</i>) 减去同组奖励的均值，再除以组内标准差。</p>
+<div class="main-equation">
+<div class="algo-math">\widehat A_i=\frac{r(x,y_i)-\operatorname{mean}\!\left(\{r(x,y_j)\}_{j=1}^{G}\right)}{\operatorname{std}\!\left(\{r(x,y_j)\}_{j=1}^{G}\right)}</div>
 <span class="eq-number" aria-label="GSPO 论文公式 6">(6)</span>
 </div>
+<p class="equation-where"><strong>Sequence-Level IS</strong>　整条回答的概率比取 |<i>yᵢ</i>| 次方根，等价于对各 token 的条件概率比取几何平均。</p>
+<div class="main-equation">
+<div class="algo-math">\htmlClass{key-term}{s_i(\theta)}=\left(\frac{\pi_\theta(y_i\mid x)}{\pi_{\theta_{\mathrm{old}}}(y_i\mid x)}\right)^{\!\frac{1}{|y_i|}}\allowbreak =\exp\!\left(\frac{1}{|y_i|}\sum_{t=1}^{|y_i|}\log\frac{\pi_\theta(y_{i,t}\mid x,y_{i,&lt;t})}{\pi_{\theta_{\mathrm{old}}}(y_{i,t}\mid x,y_{i,&lt;t})}\right)</div>
+<span class="eq-number" aria-label="GSPO 论文公式 7">(7)</span>
+</div>
+<p class="equation-where"><strong>Clipping Range</strong>　主公式用同一个 ε 表示两侧的裁剪幅度。<a href="https://arxiv.org/html/2507.18071v2#S5.SS1">Qwen3-30B-A3B 的对照实验</a>分别设置了上下界。</p>
+<div class="policy-definitions">
+<div class="algo-math">\varepsilon_{\mathrm{low}}=3\times10^{-4},\qquad\varepsilon_{\mathrm{high}}=4\times10^{-4}</div>
+<div class="algo-math">[1-\varepsilon_{\mathrm{low}},\,1+\varepsilon_{\mathrm{high}}]\allowbreak =[0.9997,\,1.0004]</div>
+</div>
+<figcaption>优势为正时，<i>sᵢ</i>(θ) 超过 1.0004 就进入裁剪平台。优势为负时，<i>sᵢ</i>(θ) 低于 0.9997 才进入裁剪平台。</figcaption>
 </figure>
-<p class="refs"><a href="https://arxiv.org/html/2507.18071v1#S3">GSPO §3 方法动机</a> · <a href="https://arxiv.org/html/2507.18071v1#S4.SS1">§4.1 权重与目标函数</a> · <a href="https://arxiv.org/html/2507.18071v1#S4.SS3">§4.3 GSPO-token</a></p>
+<p class="refs"><a href="https://arxiv.org/html/2507.18071v2#S3">GSPO §3 方法动机</a> · <a href="https://arxiv.org/html/2507.18071v2#S4.SS1">§4.1 权重与目标函数</a> · <a href="https://arxiv.org/html/2507.18071v2#S4.SS3">§4.3 GSPO-token</a></p>
 </section>
 
 <section class="chapter algorithm" id="algo-cispo">
