@@ -1828,8 +1828,8 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <figcaption><a href="https://ringtech.notion.site/icepop#271c8705a03280da99ddcc4e77015d2a">Ant Group · IcePop 图 1</a>　横轴为训练步数，纵轴为训练端与推理端的 logprob 绝对差值。绿线和橙线分别对应 MoE 模型 Ring-mini-2.0 和 Qwen3-30B-A3B，紫线对应 Dense 模型 Qwen3-4B。</figcaption>
 </figure>
 <p>MoE 的 Top-K 路由会放大细微的数值差异。当排名第 K 和第 K+1 的专家得分非常接近时，计算精度的微小差异就可能改变入选的专家。随着 MoE 层数增加，两端的路由差异还会逐层累积。</p>
-<p>这种差异会直接影响 GRPO 的裁剪判断。假设给定同一段上下文，推理引擎生成某个 token 的概率是 10%，Trainer 加载同一份权重后算出的概率却是 15%。如果直接用训练概率除以采样概率，得到的比值就是 1.5。</p>
-<p>假设这个 token 的优势为正。如果把 1.5 直接代入 GRPO，它就会超过 GLM-5 采用的裁剪上界 1.28，导致这个位置的策略梯度为零。问题在于，<strong>模型参数还没更新，概率比却已经触发了裁剪</strong>。这 50% 的相对增幅完全来自两个引擎的计算差异。</p>
+<p>以 <a href="#algo-grpo">GRPO</a> 为例，假设裁剪参数 ε = 0.2，区间为 [0.8, 1.2]。对于同一段上下文，推理引擎给某个正优势 token 的概率是 10%，Trainer 用相同的权重重算得到 15%。</p>
+<p>如果直接用 Trainer 重算的概率除以采样概率，得到的比值就是 15% / 10% = 1.5。这个比值超过了裁剪上界 1.2，该位置的策略梯度就会归零。也就是说，<strong>模型参数还没更新，仅凭两个引擎的计算差异，就可能触发 GRPO 的裁剪。</strong></p>
 <h3 id="algo-icepop-cancellation" data-anchor="algo-icepop-cancellation">Two Probability Ratios<a class="heading-link" href="#algo-icepop-cancellation" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>要衡量策略更新带来的变化，我们需要在同一个引擎上比较新旧策略。用 Trainer 在旧权重下重算的概率作为基准，就能把刚才的比值拆成两项。下面所有概率都针对同一个前缀下的同一个 token。</p>
 <div class="algo-math">\frac{\pi_{\theta}^{\rm train}}{\pi_{\rm old}^{\rm infer}}=\underbrace{\frac{\pi_{\theta}^{\rm train}}{\pi_{\rm old}^{\rm train}}}_{r\;\text{策略更新}}\;\times\;\underbrace{\frac{\pi_{\rm old}^{\rm train}}{\pi_{\rm old}^{\rm infer}}}_{\rho\;\text{训练与推理偏差}}</div>
@@ -1841,7 +1841,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h3 id="algo-icepop-pop" data-anchor="algo-icepop-pop">Importance Sampling and Token Filtering<a class="heading-link" href="#algo-icepop-pop" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>我们可以从采样次数来理解这个 1.5。假设在同一个前缀下独立采样 100 次，推理引擎平均会采到这个 token 10 次，而训练端旧策略平均会采到 15 次。每次采到它时，将它的梯度乘以 1.5，总权重的期望就从 10 变成了 15。反过来，如果推理引擎更容易采到某个 token，<i>ρ</i> 就小于 1，它的权重也会相应降低。</p>
 <p>当两端的概率相差很大时，直接加权会遇到两个问题。<strong><i>ρ</i> 过大</strong>时，少数样本的梯度会被大幅放大。<strong><i>ρ</i> 过小</strong>时，推理端采到该动作的频率远高于训练端的预期。<a href="https://ringtech.notion.site/icepop">IcePop 团队观察到</a>，即使每次只给这类样本很小的权重，它们引入的噪声仍可能随训练累积。</p>
-<p>因此，IcePop 只对两端概率接近的 token 做重要性加权，超出范围的 token 直接跳过。GLM-5 将这条规则记作 <code>pop</code>，取 β = 2，对应的保留区间为 [0.5, 2]。</p>
+<p>因此，IcePop 只对两端概率接近的 token 做重要性加权，超出范围的 token 直接跳过。我们用 <code>pop</code> 表示这条筛选规则。假设 β = 2，只要较大的概率不超过较小概率的 2 倍，就保留这个 token，对应的 <i>ρ</i> 取值范围为 [0.5, 2]。</p>
 <div class="algo-math">\operatorname{pop}(\rho,\,0.5,\,2)=\begin{cases}\rho,&amp;0.5\leq\rho\leq2\\0,&amp;\text{其他情况}\end{cases}</div>
 <p>回到开头的例子，<i>r</i> = 1，GRPO 保留了这个正优势 token 的梯度。<i>ρ</i> = 1.5，IcePop 再把这份梯度乘以 1.5。若 <i>ρ</i> 落在区间外，<code>pop</code> 就返回 0，无论优势为正还是为负，这个位置都不再贡献策略梯度。</p>
 <h3 id="algo-icepop-summary" data-anchor="algo-icepop-summary">GLM-5 Reasoning RL Objective<a class="heading-link" href="#algo-icepop-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
