@@ -1165,6 +1165,21 @@ table.wide-first th:first-child {
   margin-inline: auto;
 }
 .paper-chart img { width: 100%; background: white; padding: .5rem; cursor: zoom-in; }
+.paper-chart.paired .paper-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.paper-chart.triptych .paper-panels { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.paper-chart:is(.paired, .triptych) .paper-panels { align-items: center; gap: .35rem; }
+.paper-chart:is(.paired, .triptych) img { padding: .2rem; }
+.paper-results { min-width: 0; font-variant-numeric: tabular-nums; }
+.paper-results :is(th, td):not(:first-child) { text-align: right; }
+.paper-results td { white-space: nowrap; }
+.paper-results td:last-child { font-weight: 650; }
+.paper-results caption { font-size: .84rem; }
+@media (max-width: 680px) {
+  .paper-chart:is(.paired, .triptych) .paper-panels { grid-template-columns: 1fr; }
+  .paper-results { font-size: .79rem; }
+  .paper-results :is(th, td) { padding: .45rem .32rem; }
+  .paper-results th { text-wrap: balance; }
+}
 .paper-chart.compact-plot .paper-panels { max-width: 33rem; }
 .paper-chart.medium-plot .paper-panels { max-width: 41rem; }
 .paper-chart figcaption a { white-space: nowrap; font-weight: 600; }

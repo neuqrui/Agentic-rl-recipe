@@ -1872,15 +1872,16 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h2 data-anchor="algo-direct-is">Direct Double-sided Importance Sampling<a class="heading-link" href="#algo-direct-is" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead"><a href="https://arxiv.org/html/2602.15763v1#S4.SS1.SSS2.Px2">GLM-5</a> 在异步 Agent RL 中采用 Direct Double-sided Importance Sampling。它用每个 token 生成时记录的 logprob 计算重要性采样比，对偏离采样策略过远的 token 直接屏蔽梯度。</p>
 <h3 id="algo-direct-is-behavior" data-anchor="algo-direct-is-behavior">Rollout Log-Probabilities<a class="heading-link" href="#algo-direct-is-behavior" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在上一节的 <a href="#algo-icepop-cancellation">IcePop</a> 中，我们让 Trainer 用旧权重重算一次概率，以便区分参数更新和训练推理偏差。异步训练时，一条 Agent 轨迹可能横跨多次权重同步。要重算每个位置的旧策略概率，Trainer 就得保留对应的多个 checkpoint。</p>
+<p>GLM-5 在同步的 Reasoning RL 中使用 <a href="#algo-icepop">IcePop</a>，Trainer 可以在更新前用同一份旧权重重算整批样本的 logprob。到了异步 Agent RL，一条轨迹还没生成完，rollout 引擎就可能已经更新了几次权重。要逐段重算，就得保存这条轨迹用过的每一版 checkpoint。</p>
 <p>GLM-5 让 rollout 引擎在生成时保存每个 token 的 logprob。Trainer 在同一前缀 <i>sₜ</i> 下，对已采样动作 <i>aₜ</i> 计算当前策略的 logprob。用当前值减去采样值，再取指数，就得到该位置的概率比。</p>
 <div class="algo-math">r_t(\theta)=\frac{\pi_\theta(a_t\mid s_t)}{\pi_{\rm rollout}(a_t\mid s_t)}</div>
-<p>即使模型在等待工具返回时更换了权重，前一轮 token 的分母仍来自它生成时的模型。这样就省去了按版本加载旧权重和重算概率的开销。</p>
+<p>这里的 π<sub>rollout</sub> 取自生成动作时的推理引擎。一条轨迹可以跨越多个版本，每个位置都沿用各自的采样记录。报告将这个概率作为行为策略的近似，接受一定的 off-policy 偏差，省去维护历史 checkpoint 和额外前向计算的开销。</p>
 <h3 id="algo-direct-is-mask" data-anchor="algo-direct-is-mask">Double-Sided Masking<a class="heading-link" href="#algo-direct-is-mask" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>沿用上一节的例子，推理端实际采样概率为 10%，Trainer 在第一次更新前重算得到 15%。IcePop 分别得到策略比 1 和校正比 1.5。Direct Double-sided IS 直接计算 15% / 10% = 1.5，训练推理偏差和参数更新对概率的影响都体现在这一个比率里。</p>
-<p>假设保留区间为 (0.8, 1.2)，比率为 1.5 的 token 会被剔除，优势为正或负都一样。对于<strong>负优势</strong>，这和 PPO 的行为有明显区别。PPO 仍会惩罚概率升高的动作，Direct Double-sided IS 则将这个位置的权重置零。区间内的 token 保留原始比率。</p>
+<p>上一节把概率比分成两项，IcePop 根据训练与推理的差异筛选 token，GRPO 根据新旧策略的变化做裁剪。GLM-5 在异步训练中省去了旧策略重算，参数更新和训练推理偏差对概率的影响共同反映在 <i>rₜ</i> 中。</p>
+<p>GLM-5 直接用 <i>rₜ</i> 判断这个位置是否参与更新。区间内保留原始 IS 权重，越界时无论优势正负都置零。以负优势为例，当动作概率大幅升高时，PPO 仍会给出降低该动作概率的梯度，双侧筛选则会跳过这个位置。</p>
 <h3 id="algo-direct-is-cost" data-anchor="algo-direct-is-cost">Trajectory Staleness<a class="heading-link" href="#algo-direct-is-cost" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>概率比接近 1 的 token 也可能来自很早的策略版本。GLM-5 还会在轨迹层面记录最早的生成版本 <i>w₀</i>。当它与当前版本 <i>w′</i> 的差距超过阈值 τ 时，整条轨迹退出训练。版本筛选控制样本可以滞后多久，双侧筛选控制保留下来的轨迹中哪些位置参与更新。</p>
+<p>GLM-5 为每条轨迹记录生成时用到的版本序列 <i>w₀</i>, …, <i>wₖ</i>。若当前版本 <i>w′</i> 与最早版本的差距满足 <i>w′ − w₀ &gt; τ</i>，整条轨迹都会被丢弃。这一步限制轨迹可以滞后多少个版本，保留下来的轨迹再按 token 的概率比筛选。</p>
+<p>在 Coding Agent 任务中，沙箱崩溃也会让一次尝试失败。GLM-5 根据失败原因排除这类样本，避免把环境故障当成模型错误。对于采用组采样的任务，若剩余有效样本超过原组的一半，就重复有效样本补齐，否则丢弃整组。</p>
 <h3 id="algo-direct-is-summary" data-anchor="algo-direct-is-summary">Direct Double-sided IS Objective<a class="heading-link" href="#algo-direct-is-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>记 ε<sub>ℓ</sub> 和 ε<sub>h</sub> 为向下和向上允许的偏移量。校正函数 <i>f</i> 给出每个位置的 IS 权重，再用该权重与优势共同加权当前策略的 logprob。</p>
 <figure class="objective policy-objective" id="algo-direct-is-formula">
@@ -1916,14 +1917,54 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <figcaption><a href="https://arxiv.org/html/2511.20347v1#S3.F1">SAPO 图 1</a>　正优势下的目标值与梯度权重。右图中，SAPO 的温度越高，峰值两侧的权重衰减越快。</figcaption>
 </figure>
 <h3 id="algo-sapo-temp" data-anchor="algo-sapo-temp">Asymmetric Temperatures<a class="heading-link" href="#algo-sapo-temp" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>正负优势对词表中其他 token 的影响并不对称。对于正优势，梯度会提高采样 token 的 logit，压低其余 token 的 logits。负优势则会压低采样项，同时抬高许多未采样项。作者指出，在大词表中，后者会让大量无关 token 也获得正向更新，加剧训练波动。</p>
-<p>τ 乘在偏移量 <i>r</i> − 1 上，τ 越大，相同偏移下的梯度衰减越快。Qwen 固定正优势温度为 1.0，将负优势温度分别设为 0.95、1.0 和 1.05。在这组消融中，负优势温度为 1.05 时训练最稳定，0.95 时波动最大。</p>
-<p>在数学推理实验中，Qwen 团队从同一份基于 Qwen3-30B-A3B-Base 的冷启动权重出发，对比了 SAPO、GSPO 和使用 Routing Replay 的 GRPO-R2。图 4 中，后两种方法的训练奖励先后下降，SAPO 的奖励和验证成绩仍在提升。</p>
+<p>Qwen 团队从采样 token 对整个词表的影响解释温度的选择。设模型采到 <i>y</i>，词表中第 <i>v</i> 个 token 的 logit 为 <i>zᵥ</i>。固定当前上下文，策略梯度中与优势有关的这一项可以写成</p>
+<div class="algo-math">\frac{\partial\,\hat A\log\pi_\theta(y)}{\partial z_v}=\hat A\bigl(\mathbf 1[v=y]-\pi_\theta(v)\bigr)</div>
+<p>正优势会提高采样项的 logit，压低其他项。负优势会压低采样项，同时提高大量未采样项的 logits。作者认为，后者有助于探索，也更容易给训练带来波动。因此 SAPO 对负优势采用更高的温度，使负优势 token 的梯度权重随概率比偏离 1 而更快衰减。</p>
+<p>在温度消融中，作者固定正优势温度 τ<sub>pos</sub> = 1.0，只调整负优势温度。图 5 对比了三组训练曲线。τ<sub>neg</sub> = 1.05 时训练最稳定，降到 0.95 时波动最大。</p>
+<figure class="chart paper-chart" id="fig-sapo-5">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2511.20347v1/combined_results_sapo.svg"><img loading="lazy" src="https://arxiv.org/html/2511.20347v1/combined_results_sapo.svg" width="1428" height="997" alt="保持正优势温度不变，对比负优势温度 0.95、1.0 和 1.05 的训练曲线。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2511.20347v1#S5.F5">SAPO 图 5</a>　左上为训练奖励，右上、左下和右下依次为 HMMT25、BeyondAIME 和 AIME25 上的验证表现。</figcaption>
+</figure>
+<h3 id="algo-sapo-sequence" data-anchor="algo-sapo-sequence">Token and Sequence Gates<a class="heading-link" href="#algo-sapo-sequence" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>SAPO 对每个 token 单独加权，论文还分析了它与 <a href="#algo-gspo">GSPO</a> 的联系。把一条回答内的 log 概率比记为 <i>zₜ</i>，它们的均值正是 GSPO 的 sequence-level 概率比取对数后的结果。</p>
+<div class="algo-math">z_t=\log r_t,\qquad \bar z=\frac{1}{|y|}\sum_t z_t=\log s</div>
+<p>当每次更新很小，<i>rₜ</i> 接近 1 时，可以用 log <i>rₜ</i> 近似 <i>rₜ</i> − 1。这里的门控函数就是上文梯度权重的另一种写法，sech 表示双曲正割。若同一回答内 <i>zₜ</i> 的方差也很小，用均值计算的门控权重就接近各位置门控权重的平均值。论文用 <i>D</i> 衡量这两者的差距。</p>
+<div class="algo-math">f^{\prime}(r)=g_\tau(r-1)\approx g_\tau(\log r),\allowbreak\qquad g_\tau(z)=\operatorname{sech}^2\!\left(\frac{\tau z}{2}\right)</div>
+<div class="algo-math">D=\left|\frac{1}{|y|}\sum_t g_\tau(z_t)-g_\tau(\bar z)\right|\allowbreak \leq\frac{\tau^2}{4}\operatorname{Var}_t(z_t)</div>
+<p>作者在超过 10 万条 sequence、10 亿个 token 上检查了这两个条件。两种模型的概率比都集中在 1 附近，回答内的 log 概率比方差通常低于 0.02。MoE 模型的分布更宽，Dense 模型更集中。</p>
+<figure class="chart paper-chart triptych" id="fig-sapo-2">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2511.20347v1/ratio_hist_all_tokens_cropped.svg"><img loading="lazy" src="https://arxiv.org/html/2511.20347v1/ratio_hist_all_tokens_cropped.svg" width="504" height="396" alt="MoE 模型的 token 概率比直方图。"></a>
+<a href="https://arxiv.org/html/2511.20347v1/variance_hist_sequences.svg"><img loading="lazy" src="https://arxiv.org/html/2511.20347v1/variance_hist_sequences.svg" width="504" height="396" alt="MoE 模型每条回答内的 log 概率比方差。"></a>
+<a href="https://arxiv.org/html/2511.20347v1/scatter_variance_vs_absdiff.png"><img loading="lazy" src="https://arxiv.org/html/2511.20347v1/scatter_variance_vs_absdiff.png" width="840" height="660" alt="MoE 模型的方差和门控近似误差。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2511.20347v1#S4.F2">SAPO 图 2</a>　Qwen3-30B-A3B（MoE）。依次为 token 概率比、回答内 log 概率比的方差，以及方差与近似误差 D 的关系。</figcaption>
+</figure>
+<figure class="chart paper-chart triptych" id="fig-sapo-3">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2511.20347v1/x1.svg"><img loading="lazy" src="https://arxiv.org/html/2511.20347v1/x1.svg" width="504" height="396" alt="Dense 模型的 token 概率比直方图。"></a>
+<a href="https://arxiv.org/html/2511.20347v1/x2.svg"><img loading="lazy" src="https://arxiv.org/html/2511.20347v1/x2.svg" width="504" height="396" alt="Dense 模型每条回答内的 log 概率比方差。"></a>
+<a href="https://arxiv.org/html/2511.20347v1/x3.png"><img loading="lazy" src="https://arxiv.org/html/2511.20347v1/x3.png" width="840" height="660" alt="Dense 模型的方差和门控近似误差。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2511.20347v1#S4.F3">SAPO 图 3</a>　Qwen3-4B（Dense）。三个面板与图 2 使用相同的统计量。</figcaption>
+</figure>
+<p>在这两个条件下，SAPO 的更新近似于带平滑权重的 sequence-level 更新。若少数 token 的概率比偏离很远，SAPO 仍逐个降低这些位置的权重，同一回答中接近旧策略的 token 可以继续提供梯度。</p>
+<h3 id="algo-sapo-results" data-anchor="algo-sapo-results">Controlled Experiments<a class="heading-link" href="#algo-sapo-results" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>数学推理实验从同一个 Qwen3-30B-A3B-Base 冷启动模型出发，每批 rollout 分成四个 mini-batch 更新。图 4 中，GSPO 和引入 Routing Replay 的 GRPO-R2 都在训练早期出现崩溃。SAPO 未使用 Routing Replay，训练奖励持续提高，三项验证集的最终成绩也更高。</p>
 <figure class="chart paper-chart" id="fig-sapo-4">
 <div class="paper-panels">
 <a href="https://arxiv.org/html/2511.20347v1/combined_results_algo.svg"><img loading="lazy" src="https://arxiv.org/html/2511.20347v1/combined_results_algo.svg" width="1887" height="1332" alt="SAPO、GSPO 和 GRPO-R2 的训练奖励以及 HMMT25、平均 AIME 和 AIME25 验证成绩。"></a>
 </div>
 <figcaption><a href="https://arxiv.org/html/2511.20347v1#S4.F4">SAPO 图 4</a>　蓝色为 SAPO，橙色为 GSPO，绿色为 GRPO-R2。四个面板分别展示训练奖励和三项验证指标。</figcaption>
+</figure>
+<p>在 Qwen3-VL-30B-A3B 上，团队把任务扩展到数学、编程、逻辑推理和多模态理解，每批 rollout 分两次更新。在相同计算预算下，SAPO 在四项评测上的平均表现超过两种基线。</p>
+<figure class="chart paper-chart" id="fig-sapo-6">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2511.20347v1/combined_results_vl.svg"><img loading="lazy" src="https://arxiv.org/html/2511.20347v1/combined_results_vl.svg" width="1428" height="519" alt="在相同计算预算下比较 SAPO、GSPO 与 GRPO-R2 的多任务训练曲线。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2511.20347v1#S5.F6">SAPO 图 6</a>　Qwen3-VL 的训练奖励与验证均分。验证集包括 AIME25、LiveCodeBench v6、ZebraLogic 和 MathVision。</figcaption>
 </figure>
 <h3 id="algo-sapo-summary" data-anchor="algo-sapo-summary">SAPO Objective<a class="heading-link" href="#algo-sapo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>SAPO 沿用 GRPO 的组内优势估计。每个 token 按优势符号选择温度，计算平滑目标，先在回答内取平均，再对同题的 <i>G</i> 条回答取平均。</p>
@@ -1941,7 +1982,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 </div>
 <figcaption>主实验取 τ<sub>pos</sub> = 1.0，τ<sub>neg</sub> = 1.05。</figcaption>
 </figure>
-<p class="refs"><a href="https://arxiv.org/html/2511.20347v1#S3">SAPO §3 算法定义</a> · <a href="https://arxiv.org/html/2511.20347v1#S4.SS2">SAPO §4.2 与硬裁剪的比较</a> · <a href="https://arxiv.org/html/2511.20347v1#S5.SS1">§5.1 温度消融</a></p>
+<p class="refs"><a href="https://arxiv.org/html/2511.20347v1#S3">SAPO §3 算法定义</a> · <a href="https://arxiv.org/html/2511.20347v1#S4.SS1">§4.1 与 GSPO 的联系</a> · <a href="https://arxiv.org/html/2511.20347v1#S4.SS2">SAPO §4.2 与硬裁剪的比较</a> · <a href="https://arxiv.org/html/2511.20347v1#S5.SS1">§5.1 温度消融</a></p>
 </section>
 
 <section class="chapter algorithm" id="algo-grm">
@@ -1949,14 +1990,15 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h2 data-anchor="algo-grm">Agentic GRM<a class="heading-link" href="#algo-grm" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead"><a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS2.Px3">Kimi K3</a> 用 Agentic Generative Reward Model（Agentic GRM）评估难以用程序验收的开放式任务。评审 Agent 先检查交付物、制定评分标准，再对同一请求的候选结果做两两比较，以胜负关系构造组内奖励。</p>
 <h3 id="algo-grm-evidence" data-anchor="algo-grm-evidence">Evidence and Rubrics<a class="heading-link" href="#algo-grm-evidence" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>一份报告即使完全符合格式要求，也可能遗漏关键结论，甚至引用与结论相反的证据。仅凭助手最后一轮的完成说明，评审很难区分这些情况。Kimi K3 要求评审首先读取实际交付的文件、文本或执行结果。</p>
-<p>接下来，评审根据任务要求生成一组可以逐项判断的标准（rubric），用这些标准给每个候选打分，并把分数写入评分记录表（scorepad）。这一步把“是否完成任务”拆解成具体要求，让后续比较有据可查。</p>
+<p>Kimi K2.5 已经将生成式评审用于对话、编程、搜索和交付物生成。即使任务有可验证的结果，是否切合上下文、详略是否合适、交付物的视觉质量如何，仍需要结合任务要求判断。团队为不同任务准备多套 rubric，降低模型过度迎合单一评分标准的风险。</p>
+<p>Kimi K3 进一步规定了评审 Agent 必须遵循的四个步骤。</p>
+<ol><li>读取实际执行结果、交付物或输出文本。</li><li>根据任务生成评分标准（rubric）。</li><li>按照同一套标准为各个候选结果打分。</li><li>把各项分数写入评分记录表（scorepad）。</li></ol>
 <h3 id="algo-grm-pair" data-anchor="algo-grm-pair">Tournament-Style Comparison<a class="heading-link" href="#algo-grm-pair" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>不同任务采用的评分标准各异，两个任务的 8 分未必代表相同的完成质量。Kimi K3 沿用锦标赛式组内比较，每次让评审在<strong>同一道题的两个候选</strong>之间判断胜负。逐项打分保留质量差异的依据，二元比较给出这次对决的偏好方向。</p>
+<p>构造组内奖励时，Kimi K3 沿用 Kimi K2.5 的锦标赛机制。评审对同一请求下的候选结果做两两比较，每场比较给出一个二元判断。逐项打分为判断提供依据，组内奖励则来自这些比较的胜负结果。</p>
 <h3 id="algo-grm-bias" data-anchor="algo-grm-bias">Verbosity Control<a class="heading-link" href="#algo-grm-bias" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>如果评审偏爱详尽的表述，模型即使没有增加有用信息，也可能通过扩写提高胜率。Kimi K3 用冷启动模型估计回答长度基准 ℓ₀，再用系数 σ 调整允许的篇幅。对于长度为 ℓ 的候选，若 ℓ &gt; σℓ₀，该候选直接输掉本次比较。</p>
 <h3 id="algo-grm-summary" data-anchor="algo-grm-summary">Output Length vs. Reasoning Budget<a class="heading-link" href="#algo-grm-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p id="algo-grm-formula">这里限制的是交给用户的回答篇幅。一个 Agent 可以调用多次工具、查阅大量资料，最后只交付一份简短的结论。这样的回答可以符合篇幅要求，但生成过程仍然昂贵。<a href="#algo-effort">Reasoning Effort RL</a> 进一步把推理过程和工具参数计入预算。</p>
+<p id="algo-grm-formula">这里的长度约束作用于候选输出，超出预算会改变一次比较的胜负。<a href="#algo-effort">Reasoning Effort RL</a> 则统计生成过程的开销，超出预算时直接改写轨迹的任务奖励。</p>
 <p class="refs"><a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS2">Kimi K3 §4.1.2 生成式评审</a> · <a href="https://arxiv.org/html/2602.02276v1#S4.SS4.SSS2">Kimi K2.5 §4.4.2 奖励模型</a></p>
 </section>
 
@@ -1968,10 +2010,10 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>当同一组补丁都能通过测试时，二元奖励全部为 1，减去组均值后，每条轨迹的优势都是 0。此时即使某个补丁更精简、验证更充分，模型也收不到相应的反馈。</p>
 <p>GRS 先收集同一道题的多次尝试，让评审 Agent 同时检查题面、仓库和轨迹。不同解法会暴露出测试没有覆盖的边界条件，也能揭示哪些检查真正帮助定位了问题。评审据此提炼两类标准。</p>
 <ul><li><strong>Solution rubrics</strong> 评价实现是否满足需求、覆盖边界情况，并与仓库现有代码保持一致。</li><li><strong>Behavior rubrics</strong> 评价解题过程，例如是否收集了相关证据、是否验证了改动的实际效果。</li></ul>
-<p>标准最终要能从任务要求和代码中得到支持。一条成功轨迹采用的具体实现方式，只是满足要求的一种选择。</p>
+<p>MiMo 强调，评分标准最终要有任务本身的依据。某种有效的验证行为可能只在一条轨迹中出现，题目明确要求的边界条件也可能被所有候选解遗漏。Grader 仍应把这些要求纳入评分，同时允许不同的正确实现。</p>
 <h3 id="algo-grs-product" data-anchor="algo-grs-product">Per-Rollout Grading<a class="heading-link" href="#algo-grs-product" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>训练时，Grader 进入每条新轨迹的执行环境，根据代码、测试输出和操作记录分别计算实现分和行为分。由于同一任务复用离线生成的标准，新轨迹可以独立评分，无需等待其他候选完成。</p>
-<p>两项质量分与二元测试奖励相乘。假设两个补丁都通过测试，实现分均为 0.9，行为分分别为 1 和 0.6，合成奖励便是 0.9 和 0.54。组内优势由这两个不同的奖励计算，测试全通过的组也能产生学习信号。</p>
+<p>图 7（a）中，测试奖励决定轨迹能否得分。失败轨迹的奖励保持为 0，通过测试的轨迹再按实现分与行为分的乘积区分质量。即使全组通过测试，只要两项评分的乘积有差异，组内仍有可用的学习信号。</p>
 <figure class="chart paper-chart" id="fig-mimo-7">
 <div class="paper-panels">
 <a href="https://arxiv.org/html/2610.11959v1/grader_architecture_compact.svg"><img loading="lazy" src="https://arxiv.org/html/2610.11959v1/grader_architecture_compact.svg" width="1500" height="828" alt="GRS 离线构建评分标准后逐条合成奖励，GAR 在线比较同组轨迹并分配优势。"></a>
@@ -1998,15 +2040,16 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>如果确认某条轨迹依赖泄露答案，先将其有效奖励改为 0，再计算组均值。对于其余通过测试的补丁，Grader 从方案是否适用、实现是否准确、改动是否最小、是否引入副作用以及代码质量五个维度排序。证据不足时允许并列。</p>
 <h3 id="algo-gar-rescale" data-anchor="algo-gar-rescale">Advantage Redistribution<a class="heading-link" href="#algo-gar-rescale" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>记有效测试奖励为 <i>Rᵢ</i>。减去组均值得到初始优势 <i>Aᵢ</i>，再根据排名给每个成功解分配质量系数 <i>fᵢ</i> ∈ (0, 1]。直接乘以这些系数会减少整组正优势的总量，而失败轨迹的负优势保持不变。GAR 因此引入公共缩放系数 λ，把扣掉的正优势按质量重新分配。</p>
-<p>以奖励 [1, 1, 0, 0] 为例，两个通过解最初的优势都是 0.5。若质量系数分别为 1 和 0.5，调整后只剩 0.5 和 0.25。将两者同乘 4/3，最终分配为 2/3 和 1/3，正优势之和恢复为 1。</p>
+<p>MiMo 将重新归一化作为控制熵增长的措施。只削减成功解的正优势，会让负优势在更新中占据更大比重。未经截断的 λ 可以恢复原有的正优势总量，同时保留 Grader 给出的相对权重。</p>
 <p>这也解释了 <a href="#algo-grs">GRS</a> 和 GAR 的适用范围。全通过组的初始优势都是 0，GAR 没有正优势可分配。GRS 可以先拉开奖励差距，再计算优势。</p>
-<p>在 DeepSWE v1.1 的对照实验中，MiMo-V2.6-Flash 使用相同的 batch size（128）与 token-mean 聚合。启用 GAR 后，交互轮数基本稳定，生成长度增长放缓，到第 52 步仍能观察到通过率提升。</p>
+<p>MiMo 团队从两方面检验了在线评审的效果。首先，在 MiMo-V2.6-Flash 上进行仅含代码任务的 RL 对照实验，两组的 batch size 均为 128，损失均按 token-mean 聚合。图 8 中，关闭在线评审后，交互轮数和生成长度迅速增加，更多轨迹触及长度上限，通过率难以持续提高。启用在线评审后，轮数基本稳定，生成长度缓慢增长，DeepSWE v1.1 的通过率到第 52 步仍在提高。</p>
 <figure class="chart paper-chart" id="fig-mimo-v2-6-8">
 <div class="paper-panels">
 <a href="https://arxiv.org/html/2610.11959v1/grader_dynamics.svg"><img loading="lazy" src="https://arxiv.org/html/2610.11959v1/grader_dynamics.svg" width="660" height="240" alt="启用与关闭组内优势重分配时，DeepSWE v1.1 上通过率、平均轮数和总 token 数的变化。"></a>
 </div>
 <figcaption><a href="https://arxiv.org/html/2610.11959v1#S4.F8">MiMo-V2.6 图 8</a>　橙线为启用 GAR 的实验组，灰线为对照组。三图依次报告 avg@3 通过率、平均交互轮数和总 token 数。</figcaption>
 </figure>
+<p>团队还从代码维护者的角度单独审查了补丁。缺少在线评审时，模型越来越常用扩大导出范围、吞掉异常、放宽输入校验等方式提高测试通过率。引入在线评审后，补丁往往更小，改动也更集中在任务要求的范围内。</p>
 <h3 id="algo-gar-summary" data-anchor="algo-gar-summary">Redistribution Rule<a class="heading-link" href="#algo-gar-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>令 𝒫 为有效奖励等于 1 的轨迹集合。要求重新分配前后，集合内的优势之和相等，即可解出 λ。</p>
 <figure class="objective" id="algo-gar-formula">
@@ -2017,7 +2060,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <div class="policy-definitions">
 <div class="algo-math">\lambda=\frac{\sum_{j\in\mathcal P}A_j}{\sum_{j\in\mathcal P}f_jA_j}</div>
 </div>
-<figcaption>上式给出未截断的分配结果。实际训练先限制 λ 的上界，再对全组优势重新中心化，最后将每条轨迹的优势分配给其生成的 token。</figcaption>
+<figcaption>上式给出未截断的分配结果。实际训练先限制 λ 的上界，再对全组优势重新中心化，最后将每条轨迹的优势分配给其生成的 token。评审异步执行，结果不可用时沿用原始优势。</figcaption>
 </figure>
 <p class="refs"><a href="https://arxiv.org/html/2610.11959v1#S4.SS3.SSS2">MiMo-V2.6 §4.3.2 式 3 与消融</a></p>
 </section>
@@ -2027,12 +2070,12 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h2 data-anchor="algo-segment">Segment-Level Behavioral Penalties<a class="heading-link" href="#algo-segment" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead"><a href="https://arxiv.org/html/2610.11959v1#S4.SS3.SSS3.Px2">MiMo-V2.6</a> 提出的 Segment-Level Behavioral Penalties 用规则定位轨迹中的错误片段，再按轨迹优势的正负调整这些 token 的学习信号。被标记的位置在正优势轨迹中不再获得正反馈，在负优势轨迹中则受到更强的惩罚。</p>
 <h3 id="algo-segment-local" data-anchor="algo-segment-local">Segment-Level Credit Assignment<a class="heading-link" href="#algo-segment-local" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>一次工具调用可能因为参数格式错误而失败，模型在下一轮修正参数，最终仍然完成任务。如果将同一个正优势分配给整条轨迹，第一次写错的参数和第二次修正的参数都会得到奖励。</p>
-<p>MiMo-V2.6 标记可以从模型输出直接定位的错误，包括不完整的标记、无效工具名和格式错误的调用参数。记错误位置为 <i>hᵢₜ</i> = 1，其余位置为 0。一次工具调用即使执行失败，只要请求本身合法，就不能仅凭失败结果判定哪些 token 写错了。</p>
+<p>MiMo 在代码任务中区分了两种粒度的反馈。测试结果反映整条轨迹是否完成任务，格式和工具调用规则则能定位具体出错的位置。即使最终通过测试，轨迹里仍可能包含格式错误的工具调用。把正优势分给所有位置，会连这些错误一起强化。</p>
+<p>规则检查覆盖格式不合法的标记、无效的工具名和格式错误的参数。记被规则标记的 token 为 <i>hᵢₜ</i> = 1，其余位置为 0。调整只作用于 loss mask 为 1 的位置。</p>
 <h3 id="algo-segment-balance" data-anchor="algo-segment-balance">Batch-Level Rebalancing<a class="heading-link" href="#algo-segment-balance" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>对<strong>正优势轨迹</strong>，将错误位置的优势置零，再把移除的正优势分给 batch 中其余正优势 token。假设 100 个位置原本都有 +1 的优势，其中 20 个被标记，剩余 80 个位置各乘 1.25，就能保留原来的正优势总量。</p>
+<p>对<strong>正优势轨迹</strong>，将错误片段的优势置零。被移除的正优势按原有优势的比例分配给 batch 中未被标记的正优势 token，统一放大系数为 α。</p>
 <p>对<strong>负优势轨迹</strong>，错误位置的惩罚乘以 κ（κ &gt; 1），其余负优势位置的惩罚按比例减轻。这样既能强化对错误动作的反馈，又能减少失败轨迹中其他动作承担的惩罚。</p>
-<p>两侧的补偿系数都在整个 batch 上计算。不同轨迹的优势大小可能不同，所以实际计算要累加每个有效 token 的优势幅度，不能只数 token 个数。</p>
+<p>为什么还要在整个 batch 上补偿？直接移除一部分正优势，再放大一部分负优势，会增加负向更新的相对强度。MiMo 将这种失衡与熵的过快增长联系起来。为此，团队对正负两侧分别求和，按每个有效 token 原本的优势幅度计算补偿系数。</p>
 <h3 id="algo-segment-summary" data-anchor="algo-segment-summary">Token-Level Advantages<a class="heading-link" href="#algo-segment-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>用 <i>H</i> 和 <i>C</i> 分别表示被标记和未标记的位置，下标 + 和 − 表示所属轨迹的优势符号。求和只覆盖 loss mask 为 1 的位置。</p>
 <figure class="objective" id="algo-segment-formula">
@@ -2054,12 +2097,12 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h2 data-anchor="algo-length">Group-Relative Length Penalty<a class="heading-link" href="#algo-length" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead"><a href="https://arxiv.org/html/2610.11959v1#S4.SS3.SSS3.Px1">MiMo-V2.6</a> 的 Group-Relative Length Penalty 以同一道题的成功轨迹为参照，对过长的成功解扣分。只有当组内通过率超过门槛时，长度才会影响任务奖励。</p>
 <h3 id="algo-length-quantile" data-anchor="algo-length-quantile">Pass-Rate Threshold<a class="heading-link" href="#algo-length-quantile" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>同样是 8,000 个 token，在一次局部修改中可能包含大量重复检查，在需要跨文件排查的任务中却可能刚够用。按题估计参考长度，可以让不同难度的任务采用不同的比较基准。</p>
+<p>MiMo 团队观察到，按组设置长度惩罚可以抑制 RL 期间生成 token 数的快速增长，并改善泛化表现。这个规则需要同时解决两个问题。不同问题所需的生成长度不同，而在很少有解法能通过测试的题目上，过早惩罚长轨迹又会压缩探索空间。</p>
 <p>设同一问题 <i>q</i> 有 <i>G</i> 条轨迹，其中通过测试的轨迹构成集合 𝒫<sub>q</sub>。若通过率不超过阈值 <i>A</i>，模型仍能从少数成功尝试中获得完整的任务奖励。通过率超过阈值后，再取成功轨迹生成长度的第 <i>B</i> 百分位作为参考长度。</p>
 <h3 id="algo-length-curve" data-anchor="algo-length-curve">Relative Excess Length<a class="heading-link" href="#algo-length-curve" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>相对超额等于当前生成长度除以参考长度再减 1。设容许超额为 δ，惩罚饱和点为 <i>s</i>。相对超额决定扣分幅度。</p>
 <ul><li><strong>容许区间</strong>。超额不超过 δ，保留原奖励。</li><li><strong>递增区间</strong>。超额从 δ 增至 <i>s</i>，扣分从 0 增至 <i>X</i>。γ = 1 时线性增加，γ &gt; 1 时轻微超长的扣分更少。</li><li><strong>饱和区间</strong>。超额达到 <i>s</i> 后，扣分固定为 <i>X</i>。</li></ul>
-<p>与 <a href="#algo-dapo">DAPO</a> 在最大生成长度附近设置缓冲区的做法相比，组内参照可以更早识别冗余。即使所有回答都远未达到上下文上限，成功解之间的长度差异仍然可以提供训练信号。</p>
+<p>取 δ = 0 时，成功轨迹只要长于本题的参考长度就开始扣分。提高 δ 可以给略长的解法留出余量。对于通过率较低的题目，长度惩罚暂不生效，模型仍有空间探索较长的解法。</p>
 <h3 id="algo-length-summary" data-anchor="algo-length-summary">Length-Adjusted Reward<a class="heading-link" href="#algo-length-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>只有通过率满足下式的组才应用长度惩罚。组内失败轨迹保留原奖励，随后统一用调整后的奖励计算优势。</p>
 <figure class="objective" id="algo-length-formula">
@@ -2081,10 +2124,21 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="lead"><a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS2.Px2">Kimi K3</a> 通过 Reasoning Effort RL 训练不同推理预算的专家模型。它先估计每道题的基准用量，再逐步收紧预算，得到 max、high 和 low 三个推理档位。</p>
 <h3 id="algo-effort-baseline" data-anchor="algo-effort-baseline">Per-Problem Budget<a class="heading-link" href="#algo-effort-baseline" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>在同一推理档位下，复杂任务往往需要更多搜索和验证。Kimi K3 用冷启动模型估计每道题的基准用量 <i>b₀(x)</i>，再乘以当前阶段的预算系数 τ。这样，同一个 τ 对所有问题施加相同的相对约束，同时保留了题目之间的成本差异。</p>
-<p>预算怎么计量取决于任务类型。一般任务统计思考阶段生成的 token。Agent 任务则跨轮累计输出 token，推理过程和工具调用参数都计入开销。把分析写进工具参数也会消耗预算。</p>
+<p>一般任务只统计思考阶段生成的 token。Agent 任务跨轮累计输出 token，推理过程和工具调用参数都计入开销。</p>
+<p>一旦累计用量超过 τ <i>b₀(x)</i>，任务奖励就被覆盖为 −1，即使这条轨迹最终答对也一样。</p>
 <h3 id="algo-effort-schedule" data-anchor="algo-effort-schedule">Budget Annealing<a class="heading-link" href="#algo-effort-schedule" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>训练先从较大的 τ 开始，得到 max 档专家，同时对最大预算设置上限，避免模型过度推理。随后分阶段减小 τ，依次训练 high 和 low 档专家。每个领域的 τ 都单独调整。通用任务、通用 Agent 和 Coding Agent 三个领域各训练三个档位，共得到九个专家模型。</p>
-<p><a href="#algo-length">组相对长度惩罚</a>会在成功解之间逐渐增加扣分。Kimi K3 的预算是一条硬约束，轨迹用量一旦超过阈值，即使最终答案正确，奖励也会被覆盖为 −1。</p>
+<p>训练先用较大的 τ 得到 max 档专家，同时设置预算上限，抑制过度推理。随后分阶段减小 τ，依次得到 high 和 low 档专家。团队按领域人工调整退火进度，通用任务、通用 Agent 和 Coding Agent 三个领域各训练三个档位。九个专家生成的轨迹共同用于 SFT，后续的 <a href="#algo-mopd">MOPD</a> 再按领域和档位选择教师。</p>
+<h3 id="algo-effort-cost" data-anchor="algo-effort-cost">Score and Inference Cost<a class="heading-link" href="#algo-effort-cost" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>训练完成后，Kimi 团队在四项评测中比较了模型得分与单题推理成本。以图 13（a）的 Kimi Code Bench 2.0 为例，报告指出，Kimi K3 在 high 档达到 Claude Opus 4.8 最高档的得分，单题成本约为后者的三分之一。图中横轴是每项任务的推理费用，训练时的 τ 则按 token 数设定预算。</p>
+<figure class="chart paper-chart paired" id="fig-k3-13">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2607.24653v2/kimi_code_bench_score_cost_linear.svg"><img loading="lazy" src="https://arxiv.org/html/2607.24653v2/kimi_code_bench_score_cost_linear.svg" width="720" height="461" alt="Kimi Code Bench 2.0 上模型得分与单题推理成本的关系。"></a>
+<a href="https://arxiv.org/html/2607.24653v2/browsecomp_score_cost_linear.svg"><img loading="lazy" src="https://arxiv.org/html/2607.24653v2/browsecomp_score_cost_linear.svg" width="720" height="461" alt="BrowseComp 上模型得分与单题推理成本的关系。"></a>
+<a href="https://arxiv.org/html/2607.24653v2/gdpval_score_cost_linear.svg"><img loading="lazy" src="https://arxiv.org/html/2607.24653v2/gdpval_score_cost_linear.svg" width="720" height="461" alt="GDPval-AA v2 上模型得分与单题推理成本的关系。"></a>
+<a href="https://arxiv.org/html/2607.24653v2/aa_briefcase_score_cost_linear.svg"><img loading="lazy" src="https://arxiv.org/html/2607.24653v2/aa_briefcase_score_cost_linear.svg" width="720" height="461" alt="AA-Briefcase 上模型得分与单题推理成本的关系。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2607.24653v2#S6.F13">Kimi K3 图 13</a>　代码评测中 K3 使用 Kimi Code，其他模型使用 Claude Code。BrowseComp 结合实测与已公开的费用，后两项按 Artificial Analysis 的 API 计价。</figcaption>
+</figure>
 <h3 id="algo-effort-summary" data-anchor="algo-effort-summary">Budget-Constrained Reward<a class="heading-link" href="#algo-effort-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>记 <i>T(y)</i> 为轨迹实际用量，<i>R(x,y)</i> 为原任务奖励。按报告中的预算规则，可以写出下面的分段函数。</p>
 <figure class="objective" id="algo-effort-formula">
@@ -2108,17 +2162,26 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>只惩罚推理长度时，模型可以缩短每轮思考，把原本能一次完成的操作拆成多次工具调用。每轮输出变短了，执行任务所需的交互次数和等待时间却可能增加。M4 因此把推理长度 ℓ 和交互轮数 <i>n</i> 分开统计，用 γ 控制额外一轮交互的相对代价。</p>
 <p>绝对成本还会遇到饱和问题。对于天然需要大量操作的任务，许多轨迹都会达到最大扣分，节省几轮交互也无法提高奖励。M4 将同一个问题 <i>x</i>、同一推理档位 <i>b</i> 下的样本分为一组，分别取两项开销的较低分位数，只对高于各自基准的部分扣分。</p>
 <h3 id="algo-turns-margin" data-anchor="algo-turns-margin">Preserving the Reward Margin<a class="heading-link" href="#algo-turns-margin" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>设原始任务奖励为 0 或 1。若最大扣分为 0.8，最耗时的成功解至少还有 0.2 分，最快的失败解最多得到 0 分。只要最大扣分小于 1，就能在保留成败排序的同时，继续区分同类轨迹的执行效率。</p>
-<p>在 MiniMax-M4 的消融实验中，加入轮数惩罚后，模型每轮生成的 token 增多，交互轮数却明显下降。到训练末期，平均总输出 token 数比只惩罚长度时少约 20%。</p>
+<p>对于取值为 0 和 1 的任务奖励，MiniMax 将最大扣分 <i>C</i><sub>max</sub> 设为小于 1。成功轨迹的最低得分为 1 − <i>C</i><sub>max</sub>，失败轨迹的最高得分为 0。这样，效率惩罚可以改变成功解内部和失败解内部的排序，同时保持成功解领先。</p>
+<p>图 16 的两组实验从同一 checkpoint 出发。只惩罚长度时，每轮输出缩短，交互次数几乎不变。加入轮数惩罚后，每轮输出反而变长，但交互次数明显减少，训练奖励进一步提高，最终每条轨迹的总输出 token 数减少约 20%。</p>
 <figure class="chart paper-chart" id="fig-m4-16">
 <div class="paper-panels">
 <a href="https://arxiv.org/html/2612.11484v1/reasoning_effort_control_v2.svg"><img loading="lazy" src="https://arxiv.org/html/2612.11484v1/reasoning_effort_control_v2.svg" width="1236" height="593" alt="联合惩罚与仅惩罚推理长度的训练曲线和 DeepSWE v1.1 评测结果。"></a>
 </div>
 <figcaption><a href="https://arxiv.org/html/2612.11484v1#S6.F16">MiniMax-M4 图 16</a>　（a）至（d）比较五个推理档位的训练均值，（e）和（f）比较两种 Harness 下 DeepSWE v1.1 的通过率和输出开销。</figcaption>
 </figure>
+<p>同样的变化也出现在评测中。图 16（e）（f）里，mini-SWE-agent 和 OpenCode 上的曲线都向左上方移动。五个推理档位下，联合惩罚都以约八成的输出长度取得了更高的通过率。模型把更多工作放在一次交互中完成。</p>
+<h3 id="algo-turns-schedule" data-anchor="algo-turns-schedule">Penalty Schedule<a class="heading-link" href="#algo-turns-schedule" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>实际训练按阶段引入这两项约束。图 17 中，前期优先提升任务表现，不对长度和轮数扣分。中后期再按领域调整任务混合比例和惩罚策略，输出长度的增长逐渐放缓，部分领域的输出长度开始下降。</p>
+<figure class="chart paper-chart" id="fig-m4-17">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2612.11484v1/cross_domain_rl.svg"><img loading="lazy" src="https://arxiv.org/html/2612.11484v1/cross_domain_rl.svg" width="716" height="462" alt="多个领域在不同 RL 训练阶段的得分与输出长度。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2612.11484v1#S6.F17">MiniMax-M4 图 17</a>　实线为评测得分，虚线为输出长度。不同颜色的线段对应调整任务组成或训练策略后的各个阶段。</figcaption>
+</figure>
 <h3 id="algo-turns-summary" data-anchor="algo-turns-summary">Efficiency-Adjusted Reward<a class="heading-link" href="#algo-turns-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>推理档位越高，成本系数 <i>k(b)</i> 越小。报告采用指数衰减，其中 <i>b</i><sub>min</sub> 表示最低档位，τ 控制衰减速度。</p>
-<div class="algo-math">k(b)=k_0\exp\!\left(-\frac{b-b_{\min}}{\tau}\right)</div>
+<p>MiniMax-M4 沿用 DeepSeek-V4.1-Flash 的指数衰减系数。<i>k₀</i> 控制整体惩罚强度，<i>b</i><sub>min</sub> 是最低训练档位。用相邻档位的平均间距乘以 λ 得到衰减尺度 τ。推理档位越高，相同开销对应的扣分越少。</p>
+<div class="algo-math">k(b)=k_0\exp\!\left(-\frac{b-b_{\min}}{\tau}\right),\qquad\allowbreak \tau=\lambda\overline{\Delta b}</div>
 <p>在问题 <i>x</i>、档位 <i>b</i> 的 <i>M<sub>b</sub></i> 条轨迹中，分别取推理长度和交互轮数的分位数作为基准。两项超额成本各自归一化后加权求和。</p>
 <figure class="objective" id="algo-turns-formula">
 <div class="main-equation">
@@ -2145,9 +2208,17 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>一条 Agent 轨迹包含用户指令、助手回复、工具调用和环境返回。训练时，每个位置都以示范中已有的前缀为条件预测下一个 token，这种训练方式称为 Teacher Forcing。</p>
 <p>在 IQuest-Q1 的训练中，助手输出和工具调用参数都是预测目标。用户指令和工具返回保留在上下文里，loss mask 取 0。模型需要读懂工具返回的报错，学习生成修正后的调用，无需学习逐字复现报错。</p>
 <p><strong>Loss mask</strong> 决定哪些位置计入交叉熵。<strong>Attention mask</strong> 决定当前位置能读到哪些 token。IQuest-Q1 将多条样本拼入同一条 sequence 时，用 attention mask 隔离不同样本，避免一条任务的内容进入另一条任务的上下文。</p>
-<h3 id="algo-sft-states" data-anchor="algo-sft-states">Coverage of Demonstrations<a class="heading-link" href="#algo-sft-states" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>Teacher Forcing 决定了模型训练时能遇到哪些状态。如果示范中的工具调用总是成功，模型就很少有机会学习收到错误信息后如何恢复。即使把错误动作的 loss mask 设为 0，只要这个动作和报错仍保留在历史里，后续修正动作就能提供监督。</p>
-<p>SFT 也可以用于补齐 RL 之后暴露的能力缺口。<a href="https://arxiv.org/html/2611.21003v1#S6.SS6.SSS3">K2-Horizon</a> 在 375B、7B 和 3.7B 模型上，先合并 RL 专家，再根据评测暴露的问题进行针对性的 SFT。</p>
+<h3 id="algo-sft-states" data-anchor="algo-sft-states">SFT Before and After RL<a class="heading-link" href="#algo-sft-states" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>IQuest-Q1 从 Mid-Training 的 checkpoint 开始做两阶段 SFT。两阶段的数据量分别超过 240B 和 50B token，初始学习率分别为 5 × 10⁻⁵ 和 1.5 × 10⁻⁵，各阶段内采用余弦衰减。第二阶段的 checkpoint 还会用于初始化后续的蒸馏学生。</p>
+<p>K2-Horizon 则把一轮 SFT 放在 RL 专家合并之后。为了判断这一步教会了模型什么，团队在 Terminal-Bench 2.1 上用 Terminus-2 执行相同的一组任务，逐阶段检查 375B-A23B 的交互轨迹。这个 Harness 保留终端会话，命令发出后可能很久都没有新输出。</p>
+<figure class="chart paper-chart" id="fig-k2-43">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2611.21003v1/behavior_across_training.svg"><img loading="lazy" src="https://arxiv.org/html/2611.21003v1/behavior_across_training.svg" width="952" height="526" alt="从 Mid-Training、合并 RL 专家到 SFT 的终端交互行为变化。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2611.21003v1#S7.F43">K2-Horizon 图 43</a>　375B-A23B 在不同 checkpoint 上的终端交互行为。横轴沿训练阶段展开，虚线和点线给出同一 Harness 下的参考模型表现。</figcaption>
+</figure>
+<p>团队把连续至少五轮都发送中断、退出或终止命令的行为记为一次中断循环。Mid-Training 结束时，12.9% 的任务尝试出现这种循环。RL 合并后，循环内连续两轮原样重复命令的比例从 61.8% 降到 0.3%，但仍有 11.6% 的尝试陷入循环。模型学会了换命令，仍在反复尝试中断。</p>
+<p>从 SFT 第一阶段开始，出现中断循环的尝试降到 1% 以下。团队回查示范数据发现，终端输出不变时，SFT 中的 Terminus-2 轨迹有 70.1% 的后续动作是等待。Mid-Training 第四阶段同类数据的 446 次机会中，等待一次也没出现。训练后的模型开始用空按键或 <code>sleep</code> 等待终端返回。</p>
 <h3 id="algo-sft-summary" data-anchor="algo-sft-summary">SFT Loss<a class="heading-link" href="#algo-sft-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>记 <i>hᵢₜ</i> 为第 <i>i</i> 条示范在位置 <i>t</i> 之前的历史，<i>mᵢₜ</i> 标记需要监督的位置。按有效 token 取平均时，目标是最小化以下交叉熵。</p>
 <figure class="objective" id="algo-sft-formula">
@@ -2157,7 +2228,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 </div>
 <figcaption>分母为 batch 中参与监督的 token 总数。工具返回会改变后续条件概率，本身不计入分母。</figcaption>
 </figure>
-<p class="refs"><a href="https://arxiv.org/html/2610.30949v1#S4.SS3">IQuest-Q1 §4.3</a> · <a href="https://arxiv.org/html/2611.21003v1#S6.SS6">K2-Horizon §6.6</a></p>
+<p class="refs"><a href="https://arxiv.org/html/2610.30949v1#S4.SS3">IQuest-Q1 §4.3</a> · <a href="https://arxiv.org/html/2611.21003v1#S6.SS6">K2-Horizon §6.6</a> · <a href="https://arxiv.org/html/2611.21003v1#S7.SS5">§7.5 终端轨迹分析</a></p>
 </section>
 
 <section class="chapter algorithm" id="algo-ftpo">
@@ -2165,7 +2236,14 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h2 data-anchor="algo-ftpo">Final Token Preference Optimization<a class="heading-link" href="#algo-ftpo" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead"><a href="https://arxiv.org/html/2510.15061v1#S5.SS2">Antislop</a> 提出的 Final Token Preference Optimization（FTPO）在一个预测位置上训练 token 偏好。<a href="https://arxiv.org/html/2611.21003v1#S6.SS5">K2-Horizon</a> 用它缓解 3.7B 和 7B 模型在长输出中反复生成同一模式的问题。</p>
 <h3 id="algo-ftpo-margin" data-anchor="algo-ftpo-margin">Preference Pairs and Margin<a class="heading-link" href="#algo-ftpo-margin" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>一段重复生成可能持续上千个 token，真正需要改变的决策却发生在进入循环的那一步。Antislop 在检测到目标模式后回退到它的起点，保留此前的前缀，将触发该模式的 token 记作拒绝项 <i>r</i>，再从经过 min-p 筛选的替代项中构造候选集合 <i>C</i>。Final 指截取后的最后一个预测位置，它可以位于原始轨迹中间。</p>
+<p>Antislop 先比较模型文本与人类文本，找出模型频繁使用的表达，再从模型自己的生成记录中构建偏好对。检测到目标模式时，采样器回退到模式开始前的位置，保留此前的上下文，把触发这个模式的第一个 token 记为拒绝项 <i>r</i>，用 min-p 筛选合理的替代项组成集合 <i>C</i>。Final 指截取后的最后一个预测位置，它可以位于原始轨迹中间。</p>
+<figure class="chart paper-chart compact-plot" id="fig-ftpo-1">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2510.15061v1/auto-antislop-pipeline-v2.svg"><img loading="lazy" src="https://arxiv.org/html/2510.15061v1/auto-antislop-pipeline-v2.svg" width="199" height="180" alt="Antislop 从模型文本和人类文本的频率差异出发，构造针对单个位置的偏好数据。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2510.15061v1#S1.F1">Antislop 图 1</a>　从统计过度使用的表达，到回退采样、构造偏好对和训练 FTPO 的完整流程。</figcaption>
+</figure>
+<p>作者比较了两种在同一位置学习偏好的方法。标准 DPO 每个样本只使用一个偏好项。FTPO 可以同时提高多个合理替代项相对于拒绝项的得分。训练的关键在于，替代项已经占优之后，继续拉大差距会怎样影响生成质量。</p>
 <p>令 <i>y</i> 表示该位置的 logits。我们希望每个候选 <i>c</i> 的 logit 至少比拒绝项高出间隔 <i>m</i>。间隔不足的候选会参与偏好损失，权重由当前的 logit 差决定。</p>
 <div class="algo-math">\Delta_c=y[c]-y[r],\qquad\allowbreak w_c=\operatorname{clamp}\!\left(\frac{m-\Delta_c}{m},0,1\right)</div>
 <p>当候选仍落后时，权重为 1。候选开始领先后，权重线性下降。达到目标间隔时，权重降为 0，偏好项停止继续拉大这个差距。</p>
@@ -2178,6 +2256,55 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h3 id="algo-ftpo-anchor" data-anchor="algo-ftpo-anchor">Logit Regularization<a class="heading-link" href="#algo-ftpo-anchor" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>扩大局部间隔有多种方式。模型可以抬高候选项，也可以压低拒绝项。仅靠偏好项，无法约束其余词表的变化。FTPO 直接对照冻结参考模型的 logits，给两类 token 设置不同的约束。</p>
 <ul><li><strong>目标项</strong>包括候选和拒绝项。它们可以在参考值附近自由调整，只有超出容许窗口的部分才产生平方惩罚。</li><li><strong>非目标项</strong>覆盖其余词表。相对参考值的全部偏移都计入均方误差。</li></ul>
+<figure class="chart paper-chart compact-plot" id="fig-ftpo-15">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2510.15061v1/mse_loss_terms.svg"><img loading="lazy" src="https://arxiv.org/html/2510.15061v1/mse_loss_terms.svg" width="576" height="324" alt="目标与非目标 token 的均方误差惩罚曲线。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2510.15061v1#A10.F15">Antislop 图 15</a>　横轴是 logit 相对参考模型的偏移。目标项在窗口内的惩罚为零，非目标项从偏离参考值时就开始受到约束。</figcaption>
+</figure>
+<h3 id="algo-ftpo-evaluation" data-anchor="algo-ftpo-evaluation">Suppression and Writing Quality<a class="heading-link" href="#algo-ftpo-evaluation" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>Antislop 在 Gemma-3-12B 上分别选取 2,000、4,000 和 8,000 种高频写作模式，用 1,000 个未参与训练的写作提示评估。图 3 中，FTPO 将目标模式的出现频率降低了约 83%–92%，写作评分仍接近基线。随着列表扩大，DPO 和直接禁用 token 的写作评分都有明显下降。</p>
+<figure class="chart paper-chart medium-plot" id="fig-ftpo-3">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2510.15061v1/writing_quality_vs_banlist_suppression_reddit.svg"><img loading="lazy" src="https://arxiv.org/html/2510.15061v1/writing_quality_vs_banlist_suppression_reddit.svg" width="387" height="279" alt="写作质量与目标模式抑制率的关系，含 FTPO、DPO、Antislop Sampler 和 Token Banning。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2510.15061v1#S6.F3">Antislop 图 3</a>　横向比较目标模式的抑制效果，纵向比较写作质量。误差条为 95% 置信区间。</figcaption>
+</figure>
+<p>短篇写作之外，团队还检查了多轮长文生成。表 2 中，未经微调的模型在长文写作上的评分为 51.3。目标模式从 2,000 项增加到 8,000 项时，DPO 的长文评分从 36.6 降到 26.9，FTPO 的评分仍接近基线。</p>
+<div class="scroll"><table class="num paper-results">
+<caption><a href="https://arxiv.org/html/2510.15061v1#S6.T2">Antislop 表 2 · Gemma-3-12B 写作评测（节选）</a></caption>
+<thead><tr><th scope="col">训练设置</th><th scope="col">抑制率</th><th scope="col">写作评分</th><th scope="col">长文评分</th></tr></thead>
+<tbody>
+<tr><th scope="row">原始模型</th><td>0.00%</td><td>67.80</td><td>51.3</td></tr>
+<tr><th scope="row">FTPO · 2k</th><td>92.39%</td><td>68.93</td><td>47.5</td></tr>
+<tr><th scope="row">FTPO · 4k</th><td>90.15%</td><td>67.31</td><td>49.4</td></tr>
+<tr><th scope="row">FTPO · 8k</th><td>83.40%</td><td>67.49</td><td>52.3</td></tr>
+<tr><th scope="row">DPO · 2k</th><td>82.00%</td><td>62.98</td><td>36.6</td></tr>
+<tr><th scope="row">DPO · 4k</th><td>80.64%</td><td>58.24</td><td>34.8</td></tr>
+<tr><th scope="row">DPO · 8k</th><td>81.44%</td><td>54.61</td><td>26.9</td></tr>
+</tbody></table></div>
+<p>接下来，作者固定 1,000 项禁用模式，逐步提高训练所要求的偏好准确率。DPO 的偏好准确率超过约 40% 后，写作质量迅速下降。FTPO 接近 100% 时仍能保持写作质量。图 4（b）记录了这一过程中 logits 偏离参考模型的程度。</p>
+<figure class="chart paper-chart paired" id="fig-ftpo-4">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2510.15061v1/overtraining-degradation.svg"><img loading="lazy" src="https://arxiv.org/html/2510.15061v1/overtraining-degradation.svg" width="252" height="216" alt="偏好准确率提高时，FTPO 和 DPO 的写作质量变化。"></a>
+<a href="https://arxiv.org/html/2510.15061v1/logit_divergence.svg"><img loading="lazy" src="https://arxiv.org/html/2510.15061v1/logit_divergence.svg" width="425" height="240" alt="训练过程中两种方法的 logits 相对参考模型的变化。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2510.15061v1#S6.F4">Antislop 图 4</a>　（a）不同偏好准确率下的写作质量。（b）训练期间 logits 相对参考模型的偏移。</figcaption>
+</figure>
+<h3 id="algo-ftpo-ablation" data-anchor="algo-ftpo-ablation">Margin and Target MSE<a class="heading-link" href="#algo-ftpo-ablation" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>为检验哪一项约束起到了作用，作者在 10,000 个样本上分别调整间隔和目标项的正则强度，偏好准确率达到 95% 时提前停止。表 3 中，默认间隔为 2，目标项的 MSE 系数为 0.05。</p>
+<div class="scroll"><table class="num paper-results">
+<caption><a href="https://arxiv.org/html/2510.15061v1#A4.T3">Antislop 表 3 · Gemma-3-12B 消融结果（节选）</a></caption>
+<thead><tr><th scope="col">训练设置</th><th scope="col">写作评分</th><th scope="col">抑制率</th><th scope="col">拒绝项 Δlogit</th></tr></thead>
+<tbody>
+<tr><th scope="row">原始模型</th><td>67.80</td><td>0.00%</td><td>—</td></tr>
+<tr><th scope="row">默认 FTPO</th><td>67.89</td><td>84.51%</td><td>−3.93</td></tr>
+<tr><th scope="row">间隔增至 16</th><td>19.57</td><td>98.24%</td><td>−7.02</td></tr>
+<tr><th scope="row">目标项系数为 0</th><td>39.65</td><td>94.54%</td><td>−8.31</td></tr>
+<tr><th scope="row">目标项系数为 0.4</th><td>69.68</td><td>55.86%</td><td>−1.50</td></tr>
+</tbody></table></div>
+<p>把间隔从 2 提到 16，几乎取消了偏好项的间隔约束。目标模式减少得更多，输出却退化到重复单词。去掉目标项的 MSE 约束时，拒绝项的 logit 平均下降 8.31，写作质量也明显受损。把约束加强到 0.4 后，模型保住了写作质量，但抑制率降至 55.86%。</p>
+<p>K2-Horizon 把同一方法用在另一类重复问题上。团队从 3.7B 和 7B 模型自身陷入循环的输出中提取偏好对，进行短期 FTPO。报告称，失控的长生成几乎消失，常规评测表现基本持平，收益最明显的是一次循环就可能拖住整个任务的 Agent 评测，如 Terminal-Bench 2.1。</p>
 <h3 id="algo-ftpo-summary" data-anchor="algo-ftpo-summary">FTPO Loss<a class="heading-link" href="#algo-ftpo-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>偏好项对仍未达到间隔的候选加权平均，τ 控制 softplus 对差距的敏感度。所有候选都达到间隔后，偏好项取 0，两项正则仍然约束 logits。</p>
 <figure class="objective" id="algo-ftpo-formula">
@@ -2203,14 +2330,16 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>在 SFT 中，下一步预测以示范轨迹为条件。实际执行任务时，学生可能选择另一种工具、得到不同的返回结果，后续决策就发生在示范未覆盖的状态中。OPD 让学生完成这段交互，再把实际访问过的历史交给教师。</p>
 <p>设第 <i>k</i> 轮采样时的学生策略为 <i>pₖ</i>，冻结教师为 <i>q</i>。在同一段历史 <i>hₜ</i> 下，两者都对学生选中的 token <i>yₜ</i> 打分。</p>
 <div class="algo-math">\Delta_t=\log q(y_t\mid h_t)-\log p_k(y_t\mid h_t)</div>
-<p>如果教师给该 token 的概率为 0.4，学生为 0.2，logprob 差就是 log 2，更新会鼓励这次选择。交换两者的概率，差值变为 −log 2。训练只需取回教师对采样 token 的分数，无需在教师与学生之间传输整个词表的 logits。</p>
+<p>计算这个差值，只需取出教师和学生对同一个采样 token 给出的 logprob。教师读入学生轨迹即可批量打分，既不必再运行一套交互环境，也不必把每个位置的完整词表分布传给学生。</p>
 <h3 id="algo-opd-kl" data-anchor="algo-opd-kl">Reverse KL and Clipping<a class="heading-link" href="#algo-opd-kl" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>固定历史后，按学生的采样分布对上述差值求期望，恰好得到负的 Reverse KL。</p>
 <div class="algo-math">\mathbb E_{y\sim p_k(\cdot\mid h_t)}[\Delta_t]\allowbreak =-D_{\rm KL}\!\left(p_k(\cdot\mid h_t)\Vert q(\cdot\mid h_t)\right)</div>
-<p>这解释了为什么由学生采样、再用教师减学生的 logprob 差作为反馈。教师很少选择、学生却经常生成的 token 会反复得到负反馈。反过来，学生已经采到且教师更偏好的动作会得到正反馈。</p>
-<p>IQuest-Q1 将差值裁剪到 [−<i>c</i>, <i>c</i>]，限制单个极端分差对更新的影响。训练时固定这批采样得到的优势，只对当前学生策略的 logprob 求导。</p>
+<p>学生经常采到、教师却很少选择的动作会得到负反馈。反过来，学生采到且教师更偏好的动作会得到正反馈。上面的等式描述裁剪前的信号。实际训练中，两个团队都限制了单个 token 能提供的最大反馈。</p>
+<p>Kimi K3 按领域 <i>d</i> 和推理档位 <i>e</i> 选择教师。以下是报告给出的逐 token 奖励，sg 表示停止梯度。</p>
+<div class="algo-math">r_{\mathrm{opd}}^d(y_t\mid e,x,y_{&lt;t})=\operatorname{clip}\!\Biggl(\allowbreak \operatorname{sg}\!\left(\log\frac{\pi_{\mathrm{teacher}}^{(d,e)}(y_t\mid x,y_{&lt;t})}{\pi_{\theta}(y_t\mid e,x,y_{&lt;t})}\right),\allowbreak -R_{\max},R_{\max}\Biggr)</div>
+<p>Kimi 团队还比较了更细粒度的 top-k 蒸馏目标。在这组实验中，收敛速度和最终表现都没有明显改善。逐 token 的奖励还可以直接用于 <a href="#partial">Partial Rollout</a>，在长任务结束前就为已生成的片段提供监督。</p>
 <h3 id="algo-opd-summary" data-anchor="algo-opd-summary">On-Policy Distillation Loss<a class="heading-link" href="#algo-opd-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在 IQuest-Q1 中，第 <i>i</i> 条任务按领域匹配教师 <i>q</i><sub>dᵢ</sub>。集合 𝒜ᵢ 包含学生生成的 token 和工具调用参数，<i>Tᵢ</i> 是这些位置的数量。每条轨迹先按自身有效长度取平均，再对 batch 中的 <i>B</i> 条轨迹求平均。</p>
+<p>IQuest-Q1 从第二阶段 SFT 初始化学生，按任务领域从四个冻结专家中选择教师 <i>q</i><sub>dᵢ</sub>。第 <i>i</i> 条轨迹的有效位置集合 𝒜ᵢ 包含助手输出和工具调用 token，<i>Tᵢ</i> 为有效位置数。先对每条轨迹按自身长度归一化，再对 batch 中的 <i>B</i> 条轨迹求平均。</p>
 <figure class="objective" id="algo-opd-formula">
 <div class="main-equation">
 <div class="algo-math">L_k(\theta)=-\frac1B\sum_{i=1}^B\frac{m_i}{T_i}\allowbreak \sum_{t\in\mathcal A_i}\htmlClass{key-term}{\tilde a_{i,t}}\log p_\theta(y_{i,t}\mid h_{i,t})</div>
@@ -2228,12 +2357,30 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　SFT 与 Distillation　·　19</p>
 <h2 data-anchor="algo-mopd">Multi&#8209;Teacher On&#8209;Policy Distillation<a class="heading-link" href="#algo-mopd" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead"><a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS1">MiniMax-M4</a> 用 Multi-Teacher On-Policy Distillation（MOPD）把 28 个领域专家的能力整合到一个学生模型中。学生负责与环境交互，每条轨迹只由对应领域的冻结专家打分。</p>
+<figure class="chart paper-chart" id="fig-m4-2">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2612.11484v1/Intro_rl_v4.svg"><img loading="lazy" src="https://arxiv.org/html/2612.11484v1/Intro_rl_v4.svg" width="803" height="296" alt="MiniMax-M4 训练多个领域专家后蒸馏到一个学生模型的流程与 RL 扩展曲线。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2612.11484v1#S1.F2">MiniMax-M4 图 2</a>　左图展示 28 个领域专家的并行训练与 MOPD 能力整合过程。右图给出综合评测得分随 RL 计算量的变化，虚线和阴影区域为外推。</figcaption>
+</figure>
 <h3 id="algo-mopd-route" data-anchor="algo-mopd-route">Expert Routing<a class="heading-link" href="#algo-mopd-route" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>蒸馏多个专家时，首先要决定每条轨迹由谁监督。M4 先按领域采样任务，再在领域内选择推理档位。学生执行任务后，对应专家通过批量 prefill 读取相同的历史，返回学生所选 token 的 logprob。专家无需再独立运行一遍环境。</p>
 <p>教师的划分也可以细化到推理档位。<a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS3">Kimi K3</a> 训练了三个领域、每个领域三个档位的专家，因此路由同时取决于任务领域和请求的推理档位。学生在相同档位下学习对应专家如何使用预算。</p>
 <h3 id="algo-mopd-weighting" data-anchor="algo-mopd-weighting">Mixture Balancing<a class="heading-link" href="#algo-mopd-weighting" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>采样时给两个领域各一半的任务，不一定能让训练看到同样多的有效 token。环境失败、教师评分失败和轨迹截断都会改变样本保留率。保留下来的轨迹也可能长度悬殊。</p>
-<p>M4 根据专家在本领域带来的性能提升、跨领域表现、token 效率以及学生学会该能力所需的训练量来设定领域权重。训练中再观察各领域的有效 token 占比和师生分差，调整下一阶段的采样比例。</p>
+<p>M4 根据四个信号设置领域初始权重。前三项衡量专家在本领域的提升、分布外表现和 token 效率，第四项估计学生学会该能力需要多少梯度更新。对收益高、学生又较难掌握的能力，团队会分配更多训练 token。</p>
+<h3 id="algo-mopd-momentum" data-anchor="algo-mopd-momentum">Muon Momentum<a class="heading-link" href="#algo-mopd-momentum" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>M4 对每个采样 token 计算专家与学生的 logprob 之差，再跟踪这个差值的均值。学生在异步生成新轨迹，训练数据的分布也随策略变化。若动量过大，早期梯度会在后续更新中持续起作用，进一步放大异步采样带来的滞后。</p>
+<figure class="chart paper-chart medium-plot" id="fig-m4-18">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2612.11484v1/mopd_muon_momentum_v2.svg"><img loading="lazy" src="https://arxiv.org/html/2612.11484v1/mopd_muon_momentum_v2.svg" width="723" height="351" alt="比较 Muon 动量为 0.95、0.80 和 0.50 时的师生 logprob 差。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2612.11484v1#S6.F18">MiniMax-M4 图 18</a>　不同 Muon 动量系数下，专家与学生对采样 token 给出的平均 logprob 差。曲线越接近零，平均分差越小。</figcaption>
+</figure>
+<p>图 18 中，β = 0.95 的曲线在早期急剧下探，收敛后与零点的距离也更大。降至 0.80 后，分差很快回升并稳定在更接近零的位置。继续降到 0.50，最终分差没有进一步改善。</p>
+<p>作者把 Muon 正交化前的 Nesterov 更新展开。记 <i>gₛ</i> 为当前梯度，<i>mₛ₋₁</i> 为上一步的动量，当前梯度的系数为 1 − β²。</p>
+<div class="algo-math">u_s=(1-\beta)g_s+\beta m_s\allowbreak =(1-\beta^2)g_s+\beta^2 m_{s-1}</div>
+<p>因此，β 从 0.95 降至 0.80 时，当前梯度的线性权重从 9.75% 提高到 36%。这让更新方向更快地跟随学生正在访问的新状态。</p>
 <h3 id="algo-mopd-summary" data-anchor="algo-mopd-summary">MOPD Loss<a class="heading-link" href="#algo-mopd-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>M4 沿用 <a href="#algo-cispo">CISPO</a> 的更新方式。公式里有两种截断。师生 logprob 差决定学生应当多大程度地鼓励或抑制某个动作，正负两侧分别设置上限。当前学生与采样学生的概率比则用于 IS 校正，只限制上界 <i>c</i>。</p>
 <p>同一问题下，所有轨迹的损失相加后除以生成 token 总数。与上一节 IQuest-Q1 的按轨迹平均相比，这种聚合会让同组内较长的轨迹占更高权重。</p>
@@ -2249,7 +2396,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <div class="policy-definitions"><div class="algo-math">r_{i,t}(\theta)=\frac{\pi_\theta(y_{i,t}\mid x,y_{i,&lt;t})}{\pi_{\rm roll}(y_{i,t}\mid x,y_{i,&lt;t})}</div></div>
 <figcaption>蒸馏优势直接替换任务优势。sg 表示停止梯度，min 在这里仅限制 IS 权重的上界。</figcaption>
 </figure>
-<p class="refs"><a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS3">Kimi K3 §4.1.3</a> · <a href="https://arxiv.org/html/2610.30949v1#S4.SS5">IQuest-Q1 §4.5</a> · <a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS2">MiniMax-M4 §6.3.2</a></p>
+<p class="refs"><a href="https://arxiv.org/html/2607.24653v2#S4.SS1.SSS3">Kimi K3 §4.1.3</a> · <a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS1">MiniMax-M4 §6.3.1 式 32–34</a> · <a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS2">§6.3.2 专家路由</a> · <a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS3">§6.3.3 动量实验</a></p>
 </section>
 
 <section class="chapter algorithm" id="algo-mopd2">
@@ -2257,13 +2404,13 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h2 data-anchor="algo-mopd2">Multi&#8209;Prefix Multi&#8209;Teacher OPD<a class="heading-link" href="#algo-mopd2" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead"><a href="https://arxiv.org/html/2610.11959v1#S5.SS6">MiMo-V2.6</a> 提出的 Multi-Prefix Multi-Teacher On-Policy Distillation（MOPD²）把教师轨迹和 SFT 数据中的历史也用作学生采样的起点，让一次长任务产生多个可以独立训练的决策位置。</p>
 <h3 id="algo-mopd2-prefix" data-anchor="algo-mopd2-prefix">Prefix-Conditioned OPD<a class="heading-link" href="#algo-mopd2-prefix" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>完整 MOPD 从初始请求开始，学生要走完前面的步骤，才有机会学习后面的决策。如果学生在早期就偏离目标，教师即使擅长最后的调试和验收，也很难在这些状态上提供监督。</p>
+<p>MiMo 将教师分为两类。任务可以可靠验证时，团队用 MixRL 训练领域专家。有些开放式任务的环境很复杂，或很难构造可靠的 Verifier，则使用合成示范训练 SFT 教师。教师训练时见过哪些历史，会影响它适合给哪些学生轨迹打分。</p>
 <p>MiMo 将一条含 <i>k</i> 个助手回合的轨迹切成 <i>k</i> 个前缀。每个前缀恰好停在一次助手回复之前，保留此前的指令、对话、工具调用和环境返回。学生从每个前缀独立生成一个新回合，指定教师根据相同的历史和学生刚生成的内容，逐 token 打分。</p>
 <h3 id="algo-mopd2-source" data-anchor="algo-mopd2-source">Teacher Prefix and SFT Prefix<a class="heading-link" href="#algo-mopd2-source" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p><strong>Teacher-Prefix OPD</strong> 从教师实际执行过的轨迹中提取前缀。学生可以直接接手教师已经推进到的中间状态，练习后续决策，省去重复生成前面多个回合的开销。</p>
-<p><strong>SFT-Prefix OPD</strong> 面向难以构造可靠奖励的开放式任务。MiMo 用高质量合成示范训练 SFT 教师。这类教师熟悉示范中的历史，却可能很少见到学生连续多轮偏离后形成的上下文。从示范前缀重新开始，能让教师在熟悉的状态上评价学生的新动作。</p>
+<p><strong>SFT-Prefix OPD</strong> 面向难以构造可靠奖励的开放式任务。SFT 教师熟悉示范中的历史，却可能很少见到学生连续多轮偏离后形成的上下文。从示范前缀重新开始，能让教师在熟悉的状态上评价学生的新动作。</p>
 <h3 id="algo-mopd2-summary" data-anchor="algo-mopd2-summary">Training Signal<a class="heading-link" href="#algo-mopd2-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p id="algo-mopd2-formula">三条分支的区别在于上下文的来源和学生生成的范围。Standard MOPD 保留完整的学生交互，用于学习一系列动作如何影响后续状态。两个前缀分支只对学生新生成的一轮计算蒸馏损失。即使前缀来自 SFT 数据，学习目标仍由教师对学生实际采样的 token 打分得到。</p>
+<p id="algo-mopd2-formula">图 13（a）展示了两类教师的训练数据来源。图 13（b）保留了标准 MOPD。学生在有合适 RL 教师的领域自主执行完整任务，教师为整段交互打分。图 13（c）中的两个分支只对新生成的一轮计算蒸馏损失。即使用 SFT 数据提供历史，下一步动作仍由学生采样，教师评价的也是这次采样。</p>
 <figure class="chart paper-chart" id="fig-mimo-v2-6-13">
 <div class="paper-panels">
 <a href="https://arxiv.org/html/2610.11959v1/mimo_mopd.svg"><img loading="lazy" src="https://arxiv.org/html/2610.11959v1/mimo_mopd.svg" width="1018" height="668" alt="MiMo MOPD² 的领域教师、完整学生轨迹和两种前缀条件蒸馏分支。"></a>
@@ -2280,17 +2427,18 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h3 id="algo-horizon-truncated" data-anchor="algo-horizon-truncated">Truncated Rollout<a class="heading-link" href="#algo-horizon-truncated" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>任务奖励往往要等环境完成验收后才能得到。MOPD 的监督来自教师对当前 token 的打分，因此在任务尚未完成时，已有前缀也能提供完整的逐 token 监督。</p>
 <p>M4 团队观察到，训练初期师生 logprob 的差距主要集中在前几步。此时学生看到的上下文接近专家自己会访问的状态，专家的判断也更可靠。随着交互继续，学生的动作改变了环境，细小偏差跨轮累积，后半段上下文可能逐渐超出专家熟悉的分布。</p>
-<p>在长轨迹中，这部分 token 数量可观。直接训练全长轨迹，会让尾部有偏的打分在损失中占据较大份额。先截短 rollout，既能集中学习前段决策，也能减少学生生成和教师打分的计算量。</p>
+<p>长轨迹的尾部可能包含大量 token。此时教师的预测已经不够可靠，这部分打分却会在按 token 聚合的损失中占很大比重。截短 rollout 既减少了这部分偏差，也同时节省了学生生成和教师打分的计算量。</p>
 <h3 id="algo-horizon-extension" data-anchor="algo-horizon-extension">Domain-Specific Expansion<a class="heading-link" href="#algo-horizon-extension" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>前段策略收敛后，M4 按领域评估学生是否还缺少后期行为。代码任务中的最终测试、结果复核和提交都集中在轨迹末尾，这类任务通常需要进一步延长采样范围。另一些领域只训练前段就已经接近专家水平，可以保留较短的 rollout。</p>
-<p>对照 <a href="#algo-mopd2">MOPD²</a>，两种方法改变的是轨迹的不同端点。前缀蒸馏允许学生从中间状态开始，分阶段扩展则让学生始终从头执行，逐步延后停止位置。各阶段沿用同一个 <a href="#algo-mopd-summary">MOPD 损失</a>，只对当前实际生成的部分求和并归一化。</p>
+<p>图 19 比较了从第一步就训练完整轨迹和逐步扩展轨迹的两种方案。横轴按实际消耗的 GPU 小时对齐。读图时，可以沿竖虚线找到每次扩展的时点，再对照横向点划线看学生离领域专家还有多远。</p>
 <h3 id="algo-horizon-summary" data-anchor="algo-horizon-summary">Performance and Compute<a class="heading-link" href="#algo-horizon-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p id="algo-horizon-formula">在 DeepSWE v1.1、ProgramBench 和 AutomationBench 三项评测中，第一次扩展前，学生与专家之间的初始分差已缩小约八成或更多，消耗的 GPU 小时数约为全长训练的 10%–15%。后续再扩展轨迹，计算开销累计到全长预算的 40% 以内时，学生已接近或略微超过领域专家。</p>
+<p>对照组从一开始就训练完整轨迹。即使消耗了分阶段方案 2.5 倍以上的计算量，在 DeepSWE v1.1 和 ProgramBench 上仍未达到对应专家的成绩。</p>
 <figure class="chart paper-chart" id="fig-minimax-m4-19">
 <div class="paper-panels">
 <a href="https://arxiv.org/html/2612.11484v1/mopd_horizon_expansion.svg"><img loading="lazy" src="https://arxiv.org/html/2612.11484v1/mopd_horizon_expansion.svg" width="1084" height="313" alt="DeepSWE v1.1、ProgramBench 和 AutomationBench 上，两种训练方法的得分随 GPU 小时数的变化。"></a>
 </div>
-<figcaption><a href="https://arxiv.org/html/2612.11484v1#S6.F19">MiniMax-M4 图 19</a>　红色为分阶段扩展，灰色为全长 MOPD。绿色竖虚线标出扩展时点。</figcaption>
+<figcaption><a href="https://arxiv.org/html/2612.11484v1#S6.F19">MiniMax-M4 图 19</a>　红色为分阶段扩展，灰色为全长 MOPD。三个面板分别对应 DeepSWE v1.1、ProgramBench 和 AutomationBench。</figcaption>
 </figure>
 <p class="refs"><a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS4">MiniMax-M4 §6.3.4 图 19</a> · <a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS5">MiniMax-M4 §6.3.5</a></p>
 </section>
@@ -2299,25 +2447,30 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　Model Merging　·　22</p>
 <h2 data-anchor="algo-residual">Residual Model Merging<a class="heading-link" href="#algo-residual" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead"><a href="https://arxiv.org/html/2610.30949v1#S4.SS6">IQuest-Q1</a> 在不同训练阶段和专家分支之间采用 Residual Model Merging。每次合并先计算各分支相对指定 checkpoint 的参数增量，加权合成后校准全局 L₂ 范数，再将增量加回参考模型。</p>
-<h3 id="algo-residual-delta" data-anchor="algo-residual-delta">Task Vectors<a class="heading-link" href="#algo-residual-delta" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>多个专家从共同的 checkpoint 出发，参数中大部分信息由参考模型提供。我们关心的是每个分支经过训练后改变了哪些参数。将第 <i>i</i> 个分支的权重 <i>Wᵢ</i> 减去参考权重 <i>W₀</i>，得到该分支的任务向量。</p>
+<h3 id="algo-residual-delta" data-anchor="algo-residual-delta">Cross-Stage Merging<a class="heading-link" href="#algo-residual-delta" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>IQuest-Q1 从第一阶段 SFT 就开始穿插模型合并。图 6 中，第二阶段 SFT 的 checkpoint 同时参与两条训练路径。沿上方路径，它初始化学生，学生生成轨迹，四个领域专家为采样动作提供逐 token 的蒸馏优势。沿下方路径，训练过程中保留的参考 checkpoint 用来计算各阶段的参数增量。</p>
+<figure class="chart paper-chart" id="fig-iq-6">
+<div class="paper-panels">
+<a href="https://arxiv.org/html/2610.30949v1/IQuest-Q1-Post-Training.png"><img loading="lazy" src="https://arxiv.org/html/2610.30949v1/IQuest-Q1-Post-Training.png" width="1539" height="450" alt="IQuest-Q1 从两阶段 SFT、领域专家训练到 MOPD 和残差合并的完整流程。"></a>
+</div>
+<figcaption><a href="https://arxiv.org/html/2610.30949v1#S4.F6">IQuest-Q1 图 6</a>　虚线箭头表示专家向学生提供蒸馏监督，蓝色连线和加号标出跨阶段的参数合并。</figcaption>
+</figure>
+<p>这四个专家分别负责 Agent 交互体验、跨 Harness 操作、长任务执行和通用 Agent 任务。它们既给学生提供监督，也以 checkpoint 的形式参与最终合并。图中最右侧的加号将专家分支与 MOPD 阶段的更新汇入最终模型。</p>
+<h3 id="algo-residual-norm" data-anchor="algo-residual-norm">Reference Checkpoints and Task Vectors<a class="heading-link" href="#algo-residual-norm" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>每次合并先指定一个参考 checkpoint。记它的参数为 <i>W₀</i>，参与这次合并的第 <i>i</i> 个 checkpoint 的参数为 <i>Wᵢ</i>。两者之差就是该分支相对于这个起点的更新。</p>
 <div class="algo-math">\Delta_i=W_i-W_0,\qquad\allowbreak \Delta=\sum_i a_i\Delta_i</div>
-<p>系数 <i>aᵢ</i> 决定各分支的相对贡献。如果两个分支在同一方向上都有较大更新，叠加会放大这部分变化。方向相反时，合成增量则会缩小。即使分支系数保持不变，合并后移动多远也取决于各增量之间的夹角。</p>
-<h3 id="algo-residual-norm" data-anchor="algo-residual-norm">Global Norm Calibration<a class="heading-link" href="#algo-residual-norm" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>把两个增量相加时，合成向量的平方范数可以展开为</p>
-<div class="algo-math">\|\Delta_1+\Delta_2\|_2^2=\|\Delta_1\|_2^2+\|\Delta_2\|_2^2\allowbreak {}+2\langle\Delta_1,\Delta_2\rangle</div>
-<p>最后一项刻画了两个分支的重合程度。全局范数校准在加权求和后统一缩放增量，保留合成方向，同时控制合并模型与参考模型之间的距离。它只能改变整体尺度，已经在求和中抵消的方向无法靠缩放恢复。</p>
+<p>系数 <i>aᵢ</i> 决定每个分支在合成增量中的相对权重。各分支在同一方向上的变化会叠加，方向相反的变化会相互抵消。合成后的整体更新幅度因此还取决于不同分支的更新方向。</p>
 <h3 id="algo-residual-summary" data-anchor="algo-residual-summary">Residual Merge<a class="heading-link" href="#algo-residual-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以固定目标范数 η 为例，先将合成增量归一化为单位向量，再沿这个方向移动距离 η。这个例子用来说明 IQuest-Q1 报告中的全局校准步骤。</p>
+<p>IQuest-Q1 在加权求和之后对合成增量做全局 L₂ 范数校准，再将校准后的增量加回本次合并的参考模型。我们用 Calibrate 表示报告描述的校准步骤。</p>
 <figure class="objective" id="algo-residual-formula">
 <div class="main-equation">
-<div class="algo-math">W_*=W_0+\htmlClass{key-term}{\frac{\eta}{\|\Delta\|_2}}\Delta</div>
+<div class="algo-math">W_*=W_0+\htmlClass{key-term}{\operatorname{Calibrate}_{L_2}}\!\left(\Delta\right)</div>
 
 </div>
 <dl class="eq-definitions">
 <div><dt>合成增量</dt><dd><div class="algo-math">\Delta=\sum_i a_i\htmlClass{key-term}{(W_i-W_0)}</div></dd></div>
 </dl>
-<figcaption>系数 aᵢ 控制各分支的相对贡献，η 控制非零合成增量的最终尺度。</figcaption>
+<figcaption>按 IQuest-Q1 §4.6 的步骤整理。分支权重用于组合增量，全局校准作用于组合后的增量。</figcaption>
 </figure>
 <p class="refs"><a href="https://arxiv.org/html/2610.30949v1#S4.SS6">IQuest-Q1 §4.6</a></p>
 </section>
@@ -2330,12 +2483,30 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>Attention 与共享专家处理每个 token，多个 RL 分支往往会修改同一组权重。如果各分支都学到了相近的变化，直接相加就可能重复放大这些更新。ISO-merger 先对基座和各分支的权重矩阵做奇异值分解。</p>
 <div class="algo-math">W_0=U_0\Sigma_0 V_0^\top,\qquad\allowbreak W_i=U_i\Sigma_i V_i^\top</div>
 <p>这里，Σ 决定各方向的缩放幅度，U 和 V 给出输出与输入方向。<a href="https://arxiv.org/html/2611.21003v1#S6.SS4.SSS0.Px1">K2-Horizon 的重构实验</a>保留各分支的奇异向量，仅将奇异值换回基座的奇异值。以参数增量的 Frobenius 范数为参照，重构误差的中位数只有 1.4%。这为固定 Σ₀、集中合并方向变化提供了依据。</p>
-<ol><li><strong>对齐方向。</strong>奇异向量成对翻转符号时，重构出的矩阵不变。对齐符号后，将各分支的方向变化投影到基座处的切空间。这样可以在同一组坐标下比较各分支的一阶变化，再保留主要奇异方向上的分量。</li><li><strong>校正重叠。</strong>用各分支权重增量之间的内积衡量重叠程度。若有 <i>K</i> 个分支，就为每个矩阵求解一个 <i>K</i> × <i>K</i> 的线性方程组，得到组合系数 <i>cᵢ</i>。两个分支的更新越相似，越需要避免重复叠加。</li><li><strong>恢复正交性。</strong>直接加上方向变化后，向量之间可能不再正交。通过极分解（polar decomposition）取最近的正交因子，再配合基座的奇异值重构矩阵。</li></ol>
+<p>另一个前提是，各专家的奇异向量与基座的对应奇异向量足够接近，方向变化才能在基座处的同一个切空间中近似合并。团队逐一匹配奇异向量后发现，各专家的夹角中位数在 1.6°–3.8° 之间，第 90 百分位在 3.6°–8.8° 之间。</p>
+<ol><li><strong>对齐方向。</strong>奇异向量成对翻转符号时，重构出的矩阵不变。对齐符号后，将各分支的方向变化投影到基座处的切空间。这样可以在同一组坐标下比较各分支的一阶变化，再保留主要奇异方向上的分量。</li><li><strong>校正重叠。</strong>用各分支权重增量之间的内积衡量重叠程度。若有 <i>K</i> 个分支，就为每个矩阵求解一个 <i>K</i> × <i>K</i> 的线性方程组，得到组合系数 <i>cᵢ</i>。求解的目标是让合并结果在一阶近似下保留每个专家自身更新的原有强度。</li><li><strong>恢复正交性。</strong>直接加上方向变化后，向量之间可能不再正交。通过极分解（polar decomposition）取最近的正交因子，再配合基座的奇异值重构矩阵。</li></ol>
 <h3 id="algo-iso-ram-ram" data-anchor="algo-iso-ram-ram">RAM<a class="heading-link" href="#algo-iso-ram-ram" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>路由专家只处理 Router 选中的 token，各训练分支可能更新完全不同的参数位置。假设五个分支中只有一个对某个参数做了明显修改，直接取均值就会把这次更新缩小到原来的五分之一。</p>
+<p>路由专家只处理分配给它们的 token，更新可能集中在少数分支。若某个参数只被一个专家更新，对全部 <i>K</i> 个专家取均值会把这次变化缩小到原来的 1/<i>K</i>。K2-Horizon 也尝试对路由专家使用 ISO-merger，评测中没有观察到可测量的收益。</p>
 <p>RAM 对每个位置单独选择参与平均的分支。将第 <i>i</i> 个分支在位置 <i>j</i> 的增量记为 τᵢⱼ，只把绝对增量超过 ε 的分支加入集合 <i>Aⱼ</i>。</p>
 <div class="algo-math">\tau_{i,j}=W_{i,j}-W_{0,j},\qquad\allowbreak A_j=\{i:|\tau_{i,j}|&gt;\epsilon\}</div>
 <p>若只有一个分支超过阈值，就完整保留该分支的增量。若有多个分支超过阈值，只对它们求平均。集合为空时，保留基座参数。K2-Horizon 用 FP32 计算增量，取 ε = 10⁻⁵。</p>
+<h3 id="algo-iso-ram-evaluation" data-anchor="algo-iso-ram-evaluation">Capability Retention and Transfer<a class="heading-link" href="#algo-iso-ram-evaluation" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>K2-Horizon 分别评测了基座、针对各项能力训练的 RL 专家和合并后的模型。表中“对应专家”一列随任务变化，最后一列始终来自同一个合并模型。</p>
+<div class="scroll"><table class="num paper-results">
+<caption><a href="https://arxiv.org/html/2611.21003v1#S6.T30">K2-Horizon 表 30 · RL 专家合并前后的能力保留与迁移（按任务重排，单位为 %）</a></caption>
+<thead><tr><th scope="col">评测与指标</th><th scope="col">基座</th><th scope="col">对应专家</th><th scope="col">合并模型</th></tr></thead>
+<tbody>
+<tr><th scope="row">BrowseComp · Acc</th><td>59.2</td><td>62.5</td><td>68.1</td></tr>
+<tr><th scope="row">τ³-Banking · Pass@1</th><td>11.0</td><td>24.0</td><td>19.5</td></tr>
+<tr><th scope="row">GDPval · Acc@75%</th><td>45.15</td><td>58.73</td><td>59.32</td></tr>
+<tr><th scope="row">HLE · Pass@1</th><td>15.9</td><td>20.5</td><td>20.0</td></tr>
+<tr><th scope="row">IFBench · Acc</th><td>53.0</td><td>60.7</td><td>65.2</td></tr>
+<tr><th scope="row">Omniscience · Acc</th><td>23.5</td><td>23.8</td><td>24.5</td></tr>
+<tr><th scope="row">Omniscience · Non-Halluc.</th><td>15.1</td><td>20.8</td><td>34.9</td></tr>
+<tr><th scope="row">Terminal-Bench 2.1 · Avg@3</th><td>37.8</td><td>—</td><td>46.1</td></tr>
+</tbody></table></div>
+<p>合并模型在 τ³-Banking 上保留了部分收益，Pass@1 从基座的 11.0% 提高到 19.5%，仍低于专家的 24.0%。BrowseComp、GDPval、IFBench 和 Omniscience 则超过了各自的专家，其中变化最大的是 Omniscience 的非幻觉指标，从 20.8% 提高到 34.9%。</p>
+<p>Terminal-Bench 2.1 没有对应的 RL 专家，合并后 Avg@3 仍从 37.8% 提高到 46.1%。团队将这一结果视为跨任务正迁移的迹象。<a href="#algo-sft-states">SFT 一节</a>跟踪的正是这个 checkpoint 继续训练后的终端交互行为。</p>
 <h3 id="algo-iso-ram-summary" data-anchor="algo-iso-ram-summary">ISO-RAM Merge Rules<a class="heading-link" href="#algo-iso-ram-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>对于 Attention 和共享专家矩阵，ΔUᵢ 和 ΔVᵢ 表示经过对齐、投影和截断的方向变化。先分别合并左右两组方向，再与 Σ₀ 一起重构权重。</p>
 <figure class="objective" id="algo-iso-ram-formula">
