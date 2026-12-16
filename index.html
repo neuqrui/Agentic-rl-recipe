@@ -1769,16 +1769,17 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h3 id="algo-cispo-slope" data-anchor="algo-cispo-slope">低概率 token 与裁剪平台<a class="heading-link" href="#algo-cispo-slope" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p><a href="https://arxiv.org/html/2506.13585v1#S3.SS1">MiniMax 团队在早期实验中观察到</a>，模型有时会用 <code>Wait</code>、<code>Recheck</code> 等 token 转向另一条推理路径。这些 token 在初始模型下的概率很低，第一次 on-policy 更新后，部分位置的概率比就超过了 GRPO 的裁剪上界。</p>
 <p>在这组实验中，每批 rollout 数据要用于 16 轮 off-policy 更新。复用同一批数据时，概率比的分母始终是采样时的概率，分子则随模型更新而变化。</p>
-<p>假设某个 <code>Wait</code> 的优势为 +1，第一次更新后，它的概率从 0.01 升到 0.015。下一次用这条样本计算梯度时，概率比已经达到 1.5。若裁剪上界为 1.2，PPO 和 GRPO 取两项中的较小值，得到</p>
-<div class="algo-math">J_t^{\mathrm{clip}}=\min(r_t,1.2)=1.2,\allowbreak \qquad\nabla_\theta J_t^{\mathrm{clip}}=0</div>
-<p>只要概率比仍高于 1.2，这个位置的目标值就固定在 1.2。即使这个 token 出现的概率只有 1.5%，后续更新也无法再从这个位置获得鼓励它出现的信号。</p>
+<p>假设某个 <code>Wait</code> 的优势为 +1，第一次更新后，它的概率从 0.01 升到 0.015。下一次用这条样本计算梯度时，概率比已经达到 1.5。以裁剪区间 [0.8, 1.2] 为例，PPO 和 GRPO 先用 <code>clip</code> 把概率比截到 1.2，再用 <code>min</code> 比较原始目标和裁剪目标。</p>
+<div class="algo-math">J_t^{\mathrm{clip}}=\min\!\Bigl(r_t\hat A_t,\,\allowbreak \mathrm{clip}(r_t,0.8,1.2)\hat A_t\Bigr)\allowbreak =\min(1.5,1.2)=1.2</div>
+<p>只要概率比仍高于 1.2，<code>min</code> 选中的裁剪目标就固定在 1.2。此时这个 token 的概率只有 1.5%，但它对策略梯度的贡献已经为零。</p>
 <h3 id="algo-cispo-stop" data-anchor="algo-cispo-stop">Clipped Importance Sampling<a class="heading-link" href="#algo-cispo-stop" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>CISPO 把裁剪放在了另一个位置。我们先看未经裁剪的策略梯度。把采样时的概率和优势视为常数，对单个 token 的目标求导，可以把梯度写成两部分的乘积。</p>
+<p>CISPO 直接用 <code>clip</code> 限制 IS 权重，省去了对两个目标取 <code>min</code> 的步骤。要理解这个改动，我们先对单个 token 未经裁剪的策略目标求导。</p>
 <div class="algo-math">\nabla_\theta(r_t\hat A_t)=\underbrace{r_t\hat A_t}_{\text{系数}}\;\underbrace{\nabla_\theta\log\pi_\theta(y_t\mid h_t)}_{\text{logprob 梯度}}</div>
 <p>右侧的 logprob 梯度指向提高这个 token 条件概率的方向。前面的系数决定沿这个方向还是反方向更新，以及这个位置的梯度放大或缩小多少。</p>
-<p>MiniMax 在实验中只给 IS 权重设置了上界。记上界为 <i>c</i>，CISPO 将概率比截断到 <i>c</i> 以内，用它给 logprob 加权。这里的 <i>sg</i> 表示 stop-gradient，求导时把括号内的值当作常数。</p>
-<div class="algo-math">J_t^{\mathrm{CISPO}}=\underbrace{\mathrm{sg}\!\left(\min(r_t,c)\right)}_{\text{IS 权重}}\hat A_t\,\log\pi_\theta(y_t\mid h_t)</div>
-<p>沿用上面的例子，取 <i>c</i> = 1.2。概率比 1.5 被截到 1.2，乘以优势 +1，就得到 logprob 梯度前的系数。</p>
+<p>CISPO 先将概率比裁剪为 <i>r̂ₜ</i>，再用这个权重乘以优势和 logprob。这里的 <i>sg</i> 表示 stop-gradient，求导时将裁剪后的权重视为常数。</p>
+<div class="algo-math">\hat r_t=\mathrm{clip}\!\left(r_t,\,1-\epsilon_{\mathrm{low}}^{\mathrm{IS}},\,1+\epsilon_{\mathrm{high}}^{\mathrm{IS}}\right)</div>
+<div class="algo-math">J_t^{\mathrm{CISPO}}=\underbrace{\mathrm{sg}(\hat r_t)}_{\text{IS 权重}}\hat A_t\,\log\pi_\theta(y_t\mid h_t)</div>
+<p>MiniMax 在实验中只限制了 IS 权重的上界。由于概率比非负，可以把下界写成 0。沿用上例的上界 1.2，得到 <span class="formula">clip(1.5, 0, 1.2) = 1.2</span>。将它乘以优势 +1，就得到 logprob 梯度前的系数。</p>
 <div class="algo-math">\nabla_\theta J_t^{\mathrm{CISPO}}=\underbrace{1.2\times(+1)}_{+1.2}\,\nabla_\theta\log\pi_\theta(y_t\mid h_t)</div>
 <p>PPO 在这个位置把整个目标固定为 1.2。CISPO 只把权重固定为 1.2，乘在后面的 logprob 仍然随模型参数变化。下表比较同一概率比下，两种方法给 logprob 梯度的系数。</p>
 <div class="scroll"><table class="gradient-coefficients"><thead><tr><th scope="col">优势</th><th scope="col">PPO 系数</th><th scope="col">CISPO 系数</th></tr></thead>
