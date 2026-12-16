@@ -1339,3 +1339,36 @@ table.wide-first th:first-child {
 @container (max-width: 41rem) {
   .ppo-clip-panels { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* General Work experiment */
+[id^="practice-"].chapter { container-type: inline-size; }
+.work-links { display: flex; flex-wrap: wrap; gap: .5rem 1.15rem; padding: .78rem 0; margin: 1.15rem 0; border-block: 1px solid var(--line); font-size: .9rem; font-weight: 600; }
+.work-path { padding: 0; list-style: none; counter-reset: stage; }
+.work-path li { display:grid; gap: .04rem .8rem; grid-template-columns: auto 1fr; padding: .67rem 0; counter-increment: stage; }
+.work-path li::before { content: counter(stage, decimal-leading-zero); grid-row: span 2; font: 600 .86rem/2 var(--mono); color: var(--muted); }
+.work-path a { font-weight: 700; justify-self: start; }
+.work-path span { font-size: .94rem; }
+.work-fig, .work-mask, .work-curves { margin: 1.3rem 0; }
+.work-fig img, .work-curves > div, .work-mask > div { border: 1px solid var(--line); border-radius: .4rem; overflow: hidden; }
+.work-fig img { display: block; width: 100%; }
+:is(.work-fig, .work-mask, .work-curves) figcaption, .work-note { margin: .6rem 0 1rem; color: var(--muted); font-size: .83rem; line-height: 1.7; }
+.work-mask > div { display: grid; grid-template-columns: auto auto auto auto; gap: 3px; font-size: .82rem; text-align: center; }
+.work-mask :is(span,b) { background: var(--surface); padding: .78rem .25rem; }
+.work-mask b { background: var(--selection); color: var(--link); }
+.work-curves > div { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; padding: .7rem .4rem 0; }
+.work-curves svg { display: block; width: 100%; fill: var(--muted); font: 12px var(--text); font-variant-numeric: tabular-nums; }
+.work-label { font-size: 14px; font-weight: 640; fill: var(--heading); }
+.work-matrix, .work-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.work-matrix :is(td,th) { vertical-align: middle; padding: .75rem .46rem; }
+.work-matrix :is(td,th):not(:first-child) { text-align: center; }
+.work-matrix small { display: block; color: var(--muted); font-size: .77rem; margin-top: .18rem; font-weight: 450; }
+.work-matrix td { font-size: .98rem; }
+.work-matrix strong { color: var(--link); }
+.work-num :is(th,td):not(:first-child) { text-align: right; }
+@container (max-width: 42rem) {
+  .work-curves > div { grid-template-columns: 1fr; }
+  .work-matrix tr > th:first-child { position: sticky; left: 0; background: var(--paper); box-shadow: 1px 0 var(--line); }
+  .work-matrix thead tr > th:first-child { background: var(--surface); }
+  .work-mask > div { grid-template-columns: 1fr 1fr; }
+  [id^="practice-"] .algo-math { font-size: clamp(.85rem, 3.65cqi, 1.16rem); }
+}
