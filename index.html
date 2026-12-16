@@ -1766,6 +1766,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p class="algo-kicker"><a href="#algorithm">Algorithm</a>　/　策略优化　·　05</p>
 <h2 data-anchor="algo-cispo">CISPO<a class="heading-link" href="#algo-cispo" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead">MiniMax 团队在 <a href="https://arxiv.org/html/2506.13585v1#S3">MiniMax-M1</a> 中提出了 Clipped Importance Sampling Policy Optimization（CISPO）。CISPO 将裁剪后的 IS 权重视为常数，用它加权采样 token 的 logprob，使概率比越界的 token 仍能贡献策略梯度。</p>
+<p><a href="https://arxiv.org/html/2612.11484v1#S6.SS2.SSS2">MiniMax-M4</a> 在训练 28 个领域专家时，以 CISPO 作为基础 RL 算法。随后的<a href="https://arxiv.org/html/2612.11484v1#S6.SS3.SSS1">多教师在线蒸馏（MOPD）</a>沿用了 CISPO 的优化目标，将任务优势替换为蒸馏优势。对学生采样的每个 token，用领域专家的 logprob 减去学生采样时的 logprob，再对差值做裁剪，就得到该位置的蒸馏优势。</p>
 <h3 id="algo-cispo-slope" data-anchor="algo-cispo-slope">低概率 token 与裁剪平台<a class="heading-link" href="#algo-cispo-slope" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p><a href="https://arxiv.org/html/2506.13585v1#S3.SS1">MiniMax 团队在早期实验中观察到</a>，模型有时会用 <code>Wait</code>、<code>Recheck</code> 等 token 转向另一条推理路径。这些 token 在初始模型下的概率很低，第一次 on-policy 更新后，部分位置的概率比就超过了 GRPO 的裁剪上界。</p>
 <p>在这组实验中，每批 rollout 数据要用于 16 轮 off-policy 更新。复用同一批数据时，概率比的分母始终是采样时的概率，分子则随模型更新而变化。</p>
