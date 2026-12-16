@@ -1820,17 +1820,17 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h2 data-anchor="algo-icepop">IcePop<a class="heading-link" href="#algo-icepop" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead"><a href="https://ringtech.notion.site/icepop">IcePop</a> 固定模型权重，用训练端和推理端对同一 token 给出的概率之比校正采样偏差。<a href="https://arxiv.org/html/2602.15763v1#S3.SS2">GLM-5</a> 在 Reasoning RL 中将这项校正与 GRPO 的策略更新分开计算，并过滤概率比超出容许范围的 token。</p>
 <h3 id="algo-icepop-split" data-anchor="algo-icepop-split">Training–Inference Mismatch<a class="heading-link" href="#algo-icepop-split" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>推理引擎采集轨迹，Trainer 用相同的权重重算每个 token 的概率。即便参数完全相同，数值精度、计算内核或 MoE 路由差异也可能改变概率分布。若把新策略概率直接除以采样概率，就会把这种差异和参数更新混在一起。</p>
-<figure class="chart paper-chart" id="fig-minimax-m1-3">
+<p>推理引擎采集轨迹后，Trainer 用相同的模型权重和上下文重算每个 token 的 logprob。理论上，两次计算应当得到相同的结果。IcePop 团队在三款模型上比较了两端 logprob 的绝对差值，发现两款 MoE 模型的差值都明显高于 Dense 模型。</p>
+<figure class="chart paper-chart" id="fig-icepop-1">
 <div class="paper-panels">
-<a href="https://arxiv.org/html/2506.13585v1/precision_comparison.png"><img loading="lazy" src="https://arxiv.org/html/2506.13585v1/precision_comparison.png" width="886" height="809" alt="修复前，训练端和推理端的 token 概率相关系数约为 0.9873。"></a>
-<a href="https://arxiv.org/html/2506.13585v1/precision_comparison_v2.png"><img loading="lazy" src="https://arxiv.org/html/2506.13585v1/precision_comparison_v2.png" width="886" height="809" alt="修复后，两端的 token 概率相关系数约为 0.9971。"></a>
+<a href="assets/icepop-fig1.png"><img loading="lazy" src="assets/icepop-fig1.png" width="2048" height="1229" alt="训练与推理的 logprob 绝对差值在 Ring-mini-2.0 上约为 0.022，在 Qwen3-30B-A3B 上约为 0.017，在 Qwen3-4B 上约为 0.012。"></a>
 </div>
-<figcaption><a href="https://arxiv.org/html/2506.13585v1#S3.F3">MiniMax-M1 图 3</a>　横轴为推理端概率，纵轴为训练端概率。每个点对应一个 token，修复后散点更集中在对角线附近。</figcaption>
+<figcaption><a href="https://ringtech.notion.site/icepop#271c8705a03280da99ddcc4e77015d2a">Ant Group · IcePop 图 1</a>　横轴为训练步数，纵轴为训练端与推理端的 logprob 绝对差值。绿线和橙线分别对应 MoE 模型 Ring-mini-2.0 和 Qwen3-30B-A3B，紫线对应 Dense 模型 Qwen3-4B。</figcaption>
 </figure>
+<p>MoE 的 Top-K 路由会放大细微的数值差异。当排名第 K 和第 K+1 的专家得分非常接近时，计算精度的微小差异就可能改变入选的专家。随着 MoE 层数增加，两端的路由差异还会逐层累积。</p>
 <p>固定同一段历史、同一个动作。用 <i>μ</i> 表示旧权重在推理端实际采样的概率，<i>p₀</i> 表示旧权重在训练端重算的概率，<i>pθ</i> 表示当前权重在训练端的概率。</p>
 <div class="algo-math">\frac{p_\theta}{\mu}=\underbrace{\frac{p_\theta}{p_0}}_{r}\cdot\underbrace{\frac{p_0}{\mu}}_{\rho}</div>
-<i>r</i> 比较同一个训练引擎中的新旧权重，反映策略更新。<i>ρ</i> 固定权重、比较两个引擎，反映训练与推理的差异。第一次更新前 <i>r</i> 可以恰好等于 1，<i>ρ</i> 仍可能偏离 1。
+<p><i>r</i> 比较训练端的新旧策略，<i>ρ</i> 比较同一份权重在训练端与推理端的概率。图 1 中的绝对差值可以写成 <span class="formula">|log <i>ρ</i>|</span>。即使第一次更新前 <i>r</i> = 1，两个引擎的计算差异仍可能使 <i>ρ</i> 偏离 1。</p>
 <h3 id="algo-icepop-pop" data-anchor="algo-icepop-pop">IcePop 的双侧筛选<a class="heading-link" href="#algo-icepop-pop" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>设容忍倍数为 β，且 β 大于 1。IcePop 保留区间内的校正权重，区间外直接置零。记 <i>Jclip</i> 为 <a href="#algo-ppo-clip">PPO 裁剪项</a>，用 <i>w</i> 表示报告中的 pop。单个动作对最大化目标的贡献为</p>
 <div class="algo-math">w(\rho)=\rho\,\mathbf{1}\{1/\beta\leq\rho\leq\beta\}</div>
