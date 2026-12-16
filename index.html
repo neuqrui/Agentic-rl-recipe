@@ -1828,22 +1828,26 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <figcaption><a href="https://ringtech.notion.site/icepop#271c8705a03280da99ddcc4e77015d2a">Ant Group · IcePop 图 1</a>　横轴为训练步数，纵轴为训练端与推理端的 logprob 绝对差值。绿线和橙线分别对应 MoE 模型 Ring-mini-2.0 和 Qwen3-30B-A3B，紫线对应 Dense 模型 Qwen3-4B。</figcaption>
 </figure>
 <p>MoE 的 Top-K 路由会放大细微的数值差异。当排名第 K 和第 K+1 的专家得分非常接近时，计算精度的微小差异就可能改变入选的专家。随着 MoE 层数增加，两端的路由差异还会逐层累积。</p>
-<p>以 <a href="#algo-grpo">GRPO</a> 为例，假设裁剪参数 ε = 0.2，区间为 [0.8, 1.2]。对于同一段上下文，推理引擎给某个正优势 token 的概率是 10%，Trainer 用相同的权重重算得到 15%。</p>
-<p>如果直接用 Trainer 重算的概率除以采样概率，得到的比值就是 15% / 10% = 1.5。这个比值超过了裁剪上界 1.2，该位置的策略梯度就会归零。也就是说，<strong>模型参数还没更新，仅凭两个引擎的计算差异，就可能触发 GRPO 的裁剪。</strong></p>
-<h3 id="algo-icepop-cancellation" data-anchor="algo-icepop-cancellation">Two Probability Ratios<a class="heading-link" href="#algo-icepop-cancellation" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>要衡量策略更新带来的变化，我们需要在同一个引擎上比较新旧策略。用 Trainer 在旧权重下重算的概率作为基准，就能把刚才的比值拆成两项。下面所有概率都针对同一个前缀下的同一个 token。</p>
-<div class="algo-math">\frac{\pi_{\theta}^{\rm train}}{\pi_{\rm old}^{\rm infer}}=\underbrace{\frac{\pi_{\theta}^{\rm train}}{\pi_{\rm old}^{\rm train}}}_{r\;\text{策略更新}}\;\times\;\underbrace{\frac{\pi_{\rm old}^{\rm train}}{\pi_{\rm old}^{\rm infer}}}_{\rho\;\text{训练与推理偏差}}</div>
-<p>回到刚才的例子，第一次更新前，新旧策略在 Trainer 上给出的概率都是 15%。</p>
+<h3 id="algo-icepop-verl" data-anchor="algo-icepop-verl">Old Policy in verl<a class="heading-link" href="#algo-icepop-verl" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>回到 <a href="#algo-grpo">GRPO</a> 的目标函数，旧策略承担了两个角色。它负责采样，也为策略更新提供比较基准。理想情况下，同一份权重在两端给出的概率相同，两处都可以直接使用 rollout 记录的 logprob。</p>
+<p>一旦两端的概率出现差异，就要区分这两个角色。<strong>做重要性采样时，分母应当是实际生成这个 token 的概率。</strong>但在 GRPO 做裁剪时，我们希望概率比反映的是更新参数带来的变化。</p>
+<p>以同步采样为例。假设同一个前缀下，推理引擎采到某个 token 的概率是 10%，Trainer 用同一份权重重算得到 15%。这个 token 的优势为正，GRPO 的裁剪区间为 [0.8, 1.2]。在第一次参数更新前，<a href="https://verl.readthedocs.io/en/latest/algo/rollout_corr.html#operating-mode-details">verl 的两种模式</a>会给出不同的裁剪结果。</p>
 <ul>
-<li><strong>策略比 <i>r</i> = 15% / 15% = 1</strong>。模型参数尚未改变，GRPO 用这个值做裁剪判断，保留该位置的梯度。</li>
-<li><strong>校正比 <i>ρ</i> = 15% / 10% = 1.5</strong>。推理引擎采到这个 token 的频率低于训练端旧策略的预期，IcePop 用这个比值校正它的权重。</li>
+<li><strong>Decoupled（默认）</strong>。Trainer 在更新前重算并保存 <code>old_log_probs</code>。当前策略和旧策略都在训练端计算，概率比为 <strong>15% / 15% = 1</strong>，这个位置的梯度得以保留。</li>
+<li><strong>Bypass + PPO-clip</strong>。开启 <code>bypass_mode</code> 后，verl 直接将 <code>rollout_log_probs</code> 赋给 <code>old_log_probs</code>，省去一次前向计算。概率比为 <strong>15% / 10% = 1.5</strong>，已经超过上界 1.2。即便模型参数还没更新，这个位置的策略梯度也会归零。</li>
 </ul>
+<p>重算解决了裁剪基准的问题，却没有改变这批数据的来源。这个 token 仍然是按 10% 的概率采到的。<a href="https://github.com/verl-project/verl/blob/91b5caeb49f31fb8812c570b172879af8a19a403/verl/trainer/config/algorithm/rollout_correction.yaml#L5-L25">verl 默认关闭额外的 IS 校正</a>，因此仅仅重算旧策略的 logprob，还没有补上这部分采样偏差。</p>
+<h3 id="algo-icepop-cancellation" data-anchor="algo-icepop-cancellation">Two Probability Ratios<a class="heading-link" href="#algo-icepop-cancellation" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>IcePop 同时用到了两份旧策略概率。我们从当前策略与实际采样策略的概率比出发，在分子和分母中同时乘上训练端重算的旧策略概率，就能把策略更新与采样校正分开处理。</p>
+<div class="algo-math">\frac{\pi_{\theta}^{\rm train}}{\pi_{\rm old}^{\rm infer}}=\underbrace{\frac{\pi_{\theta}^{\rm train}}{\pi_{\rm old}^{\rm train}}}_{r\;\text{策略更新}}\;\times\;\underbrace{\frac{\pi_{\rm old}^{\rm train}}{\pi_{\rm old}^{\rm infer}}}_{\rho\;\text{训练与推理偏差}}</div>
+<p>等式左边的分母仍然是推理端的采样概率。拆开后，GRPO 只对策略比 <i>r</i> 做裁剪，IcePop 用校正比 <i>ρ</i> 给裁剪后的目标加权。上例中，<strong>1.5 进入的是采样校正项，参与裁剪的策略比为 1</strong>。</p>
 <h3 id="algo-icepop-pop" data-anchor="algo-icepop-pop">Importance Sampling and Token Filtering<a class="heading-link" href="#algo-icepop-pop" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>我们可以从采样次数来理解这个 1.5。假设在同一个前缀下独立采样 100 次，推理引擎平均会采到这个 token 10 次，而训练端旧策略平均会采到 15 次。每次采到它时，将它的梯度乘以 1.5，总权重的期望就从 10 变成了 15。反过来，如果推理引擎更容易采到某个 token，<i>ρ</i> 就小于 1，它的权重也会相应降低。</p>
+<p>从采样次数就能看出为什么要乘以 1.5。假设在同一个前缀下独立采样 100 次，推理引擎平均会采到这个 token 10 次，而训练端旧策略平均会采到 15 次。给每次采到的这个 token 赋予 1.5 的权重，总权重的期望就从 10 变成了 15。反过来，如果推理引擎更容易采到某个 token，<i>ρ</i> 就小于 1，它的权重也会相应降低。</p>
 <p>当两端的概率相差很大时，直接加权会遇到两个问题。<strong><i>ρ</i> 过大</strong>时，少数样本的梯度会被大幅放大。<strong><i>ρ</i> 过小</strong>时，推理端采到该动作的频率远高于训练端的预期。<a href="https://ringtech.notion.site/icepop">IcePop 团队观察到</a>，即使每次只给这类样本很小的权重，它们引入的噪声仍可能随训练累积。</p>
 <p>因此，IcePop 只对两端概率接近的 token 做重要性加权，超出范围的 token 直接跳过。我们用 <code>pop</code> 表示这条筛选规则。假设 β = 2，只要较大的概率不超过较小概率的 2 倍，就保留这个 token，对应的 <i>ρ</i> 取值范围为 [0.5, 2]。</p>
 <div class="algo-math">\operatorname{pop}(\rho,\,0.5,\,2)=\begin{cases}\rho,&amp;0.5\leq\rho\leq2\\0,&amp;\text{其他情况}\end{cases}</div>
-<p>回到开头的例子，<i>r</i> = 1，GRPO 保留了这个正优势 token 的梯度。<i>ρ</i> = 1.5，IcePop 再把这份梯度乘以 1.5。若 <i>ρ</i> 落在区间外，<code>pop</code> 就返回 0，无论优势为正还是为负，这个位置都不再贡献策略梯度。</p>
+<p>在这个例子中，<i>ρ</i> = 1.5 落在保留区间内，这个 token 对策略梯度的贡献是仅重算旧策略概率时的 1.5 倍。若 <i>ρ</i> 超出区间，无论优势正负，这个位置的梯度都会被置零。</p>
+<p>在 verl 的 Decoupled 模式下，保留 rollout 的 logprob，启用 <code>rollout_is="token"</code>，并设置 <code>rollout_is_threshold="0.5_2.0"</code>，就对应上面的<a href="https://github.com/verl-project/verl/blob/91b5caeb49f31fb8812c570b172879af8a19a403/verl/trainer/ppo/rollout_corr_helper.py#L580-L615">双侧筛选规则</a>。</p>
 <h3 id="algo-icepop-summary" data-anchor="algo-icepop-summary">GLM-5 Reasoning RL Objective<a class="heading-link" href="#algo-icepop-summary" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>将这两步合在一起，就得到 GLM-5 的 Reasoning RL 损失。公式中，<code>pop</code> 根据 <i>ρ</i> 给每个 token 加权，<code>clip</code> 和 <code>min</code> 根据 <i>r</i> 与优势计算 GRPO 目标。GLM-5 沿用了 IcePop 的校正方式，去掉了原版的 KL 正则项。</p>
 <figure class="objective policy-objective" id="algo-icepop-formula">
@@ -1860,7 +1864,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 </div>
 <figcaption><a href="https://arxiv.org/html/2602.15763v1#S3.SS2">GLM-5 §3.2</a>　β = 2，对应 <i>ρ</i> 的保留区间 [0.5, 2]。ε<sub>low</sub> = 0.2，ε<sub>high</sub> = 0.28，对应 <i>r</i> 的裁剪区间 [0.8, 1.28]。</figcaption>
 </figure>
-<p class="refs"><a href="https://arxiv.org/html/2602.15763v1#S3.SS2">GLM-5 §3.2 Reasoning RL</a> · <a href="https://ringtech.notion.site/icepop">IcePop 原文</a> · <a href="#algo-direct-is">异步 Agent RL 中的直接双侧重要性采样</a></p>
+<p class="refs"><a href="https://arxiv.org/html/2602.15763v1#S3.SS2">GLM-5 §3.2 Reasoning RL</a> · <a href="https://ringtech.notion.site/icepop">IcePop 原文</a> · <a href="https://github.com/verl-project/verl/blob/91b5caeb49f31fb8812c570b172879af8a19a403/verl/trainer/ppo/v1/trainer_base.py#L1660-L1696">verl 旧策略概率计算</a> · <a href="#algo-direct-is">异步 Agent RL 中的直接双侧重要性采样</a></p>
 </section>
 
 <section class="chapter algorithm" id="algo-direct-is">
