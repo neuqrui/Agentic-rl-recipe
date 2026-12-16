@@ -1776,7 +1776,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>CISPO 直接用 <code>clip</code> 限制 IS 权重，省去了对两个目标取 <code>min</code> 的步骤。要理解这个改动，我们先对单个 token 未经裁剪的策略目标求导。</p>
 <div class="algo-math">\nabla_\theta(r_t\hat A_t)=\underbrace{r_t\hat A_t}_{\text{系数}}\;\underbrace{\nabla_\theta\log\pi_\theta(y_t\mid h_t)}_{\text{logprob 梯度}}</div>
 <p>右侧的 logprob 梯度指向提高这个 token 条件概率的方向。前面的系数决定沿这个方向还是反方向更新，以及这个位置的梯度放大或缩小多少。</p>
-<p>CISPO 先将概率比裁剪为 <i>r̂ₜ</i>，再用这个权重乘以优势和 logprob。这里的 <i>sg</i> 表示 stop-gradient，求导时将裁剪后的权重视为常数。</p>
+<p>CISPO 用裁剪后的概率比 <i>r̂ₜ</i> 加权优势和 logprob 的乘积，其中 <i>sg</i> 表示停止梯度。</p>
 <div class="algo-math">\hat r_t=\mathrm{clip}\!\left(r_t,\,1-\epsilon_{\mathrm{low}}^{\mathrm{IS}},\,1+\epsilon_{\mathrm{high}}^{\mathrm{IS}}\right)</div>
 <div class="algo-math">J_t^{\mathrm{CISPO}}=\underbrace{\mathrm{sg}(\hat r_t)}_{\text{IS 权重}}\hat A_t\,\log\pi_\theta(y_t\mid h_t)</div>
 <p>MiniMax 在实验中只限制了 IS 权重的上界。由于概率比非负，可以把下界写成 0。沿用上例的上界 1.2，得到 <span class="formula">clip(1.5, 0, 1.2) = 1.2</span>。将它乘以优势 +1，就得到 logprob 梯度前的系数。</p>
@@ -1803,7 +1803,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <div class="algo-math">\mathcal J_{\mathrm{CISPO}}(\theta)={}&amp;\mathbb E_{(q,a)\sim\mathcal D,\,\{o_i\}_{i=1}^{G}\sim\pi_{\theta_{\rm old}}(\cdot\mid q)}\\&amp;\Biggl[\frac1{\sum_{i=1}^{G}|o_i|}\sum_{i=1}^{G}\sum_{t=1}^{|o_i|}\allowbreak \htmlClass{key-term}{\mathtt{sg}(\hat r_{i,t}(\theta))}\hat A_{i,t}\allowbreak \log\pi_\theta(o_{i,t}\mid q,o_{i,&lt;t})\Biggr]</div>
 <a class="eq-number" href="https://arxiv.org/html/2506.13585v1#S3.E4" title="MiniMax-M1 · 式 4、5" aria-label="MiniMax-M1 · 式 4、5">(4)</a>
 </div>
-<p class="equation-where">其中，先按式（5）截断重要性权重，再用 sg 将它视为常数。</p>
+<p class="equation-where">其中，裁剪后的 IS 权重、概率比和组内优势分别为</p>
 <div class="policy-definitions">
 <div class="algo-math">\hat r_{i,t}(\theta)=\allowbreak \mathrm{clip}\!\left(r_{i,t}(\theta),1-\epsilon_{\rm low}^{\rm IS},1+\epsilon_{\rm high}^{\rm IS}\right)</div>
 <div class="algo-math">r_{i,t}(\theta)=\frac{\pi_\theta(o_{i,t}\mid q,o_{i,&lt;t})}{\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid q,o_{i,&lt;t})}</div>
