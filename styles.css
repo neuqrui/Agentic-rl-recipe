@@ -1278,6 +1278,7 @@ table.wide-first th:first-child {
 .algorithm h3 + .objective { margin-top: .85rem; }
 .algorithm .objective figcaption a { white-space: normal; }
 .algorithm .objective figcaption { margin-top: .85rem; }
+.algorithm .gradient-coefficients { min-width: 0; font-variant-numeric: tabular-nums; }
 .algorithm .dapo-results { margin: 1.65rem 0 .9rem; break-inside: avoid; }
 .dapo-results figcaption { font-size: .88rem; color: var(--muted); }
 .dapo-results ol { list-style: none; padding: .9rem 0; border-block: 1px solid var(--line); margin: .55rem 0; }

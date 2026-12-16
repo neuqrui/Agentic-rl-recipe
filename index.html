@@ -1767,17 +1767,24 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h2 data-anchor="algo-cispo">CISPO<a class="heading-link" href="#algo-cispo" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead">MiniMax 团队在 <a href="https://arxiv.org/html/2506.13585v1#S3">MiniMax-M1</a> 中提出了 Clipped Importance Sampling Policy Optimization（CISPO）。CISPO 将裁剪后的 IS 权重视为常数，用它加权采样 token 的 logprob，使概率比越界的 token 仍能贡献策略梯度。</p>
 <h3 id="algo-cispo-slope" data-anchor="algo-cispo-slope">低概率 token 与裁剪平台<a class="heading-link" href="#algo-cispo-slope" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>MiniMax 团队观察到，一些引出反思或重新检查的 token 在初始模型下很少出现。只要它们的概率略有上升，新旧概率比就可能大幅增加。在每批生成数据做 16 轮更新的实验中，第一轮之后这些位置就可能无法继续提供正向梯度。<a href="https://arxiv.org/html/2506.13585v1#S3.SS1">论文 §3.1</a> 将这一现象作为修改裁剪方式的动机。</p>
-<p>以正优势动作为例。它的旧概率为 0.01，新概率为 0.015。虽然绝对概率还很低，概率比已经达到 1.5。若 PPO 的上界是 1.2，该样本继续增加概率的直接梯度已经归零。长推理里，一个改变解题方向的罕见动作也可能遇到这种情况。</p>
-<p>我们可以先把没有裁剪的策略目标写成 <i>rₜ Âₜ</i>。把旧策略和优势看作常量，求导得到</p>
-<div class="algo-math">\nabla_\theta(r_t\hat A_t)=r_t\hat A_t\nabla_\theta\log\pi_\theta(y_t\mid h_t)</div>
-<p>右边的 <i>rₜ</i> 决定这个动作的梯度放大多少。CISPO 直接限制这一乘数，并让用于求导的 logprob 继续保留在目标中。</p>
+<p><a href="https://arxiv.org/html/2506.13585v1#S3.SS1">MiniMax 团队在早期实验中观察到</a>，模型有时会用 <code>Wait</code>、<code>Recheck</code> 等 token 转向另一条推理路径。这些 token 在初始模型下的概率很低，第一次 on-policy 更新后，部分位置的概率比就超过了 GRPO 的裁剪上界。</p>
+<p>在这组实验中，每批 rollout 数据要用于 16 轮 off-policy 更新。复用同一批数据时，概率比的分母始终是采样时的概率，分子则随模型更新而变化。</p>
+<p>假设某个 <code>Wait</code> 的优势为 +1，第一次更新后，它的概率从 0.01 升到 0.015。下一次用这条样本计算梯度时，概率比已经达到 1.5。若裁剪上界为 1.2，PPO 和 GRPO 取两项中的较小值，得到</p>
+<div class="algo-math">J_t^{\mathrm{clip}}=\min(r_t,1.2)=1.2,\allowbreak \qquad\nabla_\theta J_t^{\mathrm{clip}}=0</div>
+<p>只要概率比仍高于 1.2，这个位置的目标值就固定在 1.2。即使这个 token 出现的概率只有 1.5%，后续更新也无法再从这个位置获得鼓励它出现的信号。</p>
 <h3 id="algo-cispo-stop" data-anchor="algo-cispo-stop">Clipped Importance Sampling<a class="heading-link" href="#algo-cispo-stop" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以只设上界 <i>c</i> 的常用形式为例，每个 token 的权重与最大化目标为</p>
-<div class="algo-math">w_t=\mathrm{sg}\left(\min(r_t,c)\right)</div>
-<div class="algo-math">J_t=w_t\hat A_t\log\pi_\theta(y_t\mid h_t)</div>
-<p>sg 表示前向计算保留权重数值，反向传播把它视为常数。如果对权重也求导，乘积法则会多出一项，改变原先希望得到的梯度。一般形式还允许设置下界，这里先用单侧上界说明梯度。</p>
-<p>当 <i>rₜ</i> 为 1.5、<i>c</i> 为 1.2、优势为 +1 时，CISPO 给 logprob 梯度的系数是 +1.2。优势变成 −1，系数就是 −1.2。PPO 在这两种情况下分别给出 0 和 −1.5。由此可见，CISPO 既保留了前一种情况下的正反馈，也限制了后一种情况下的反向更新幅度。</p>
+<p>CISPO 把裁剪放在了另一个位置。我们先看未经裁剪的策略梯度。把采样时的概率和优势视为常数，对单个 token 的目标求导，可以把梯度写成两部分的乘积。</p>
+<div class="algo-math">\nabla_\theta(r_t\hat A_t)=\underbrace{r_t\hat A_t}_{\text{系数}}\;\underbrace{\nabla_\theta\log\pi_\theta(y_t\mid h_t)}_{\text{logprob 梯度}}</div>
+<p>右侧的 logprob 梯度指向提高这个 token 条件概率的方向。前面的系数决定沿这个方向还是反方向更新，以及这个位置的梯度放大或缩小多少。</p>
+<p>MiniMax 在实验中只给 IS 权重设置了上界。记上界为 <i>c</i>，CISPO 将概率比截断到 <i>c</i> 以内，用它给 logprob 加权。这里的 <i>sg</i> 表示 stop-gradient，求导时把括号内的值当作常数。</p>
+<div class="algo-math">J_t^{\mathrm{CISPO}}=\underbrace{\mathrm{sg}\!\left(\min(r_t,c)\right)}_{\text{IS 权重}}\hat A_t\,\log\pi_\theta(y_t\mid h_t)</div>
+<p>沿用上面的例子，取 <i>c</i> = 1.2。概率比 1.5 被截到 1.2，乘以优势 +1，就得到 logprob 梯度前的系数。</p>
+<div class="algo-math">\nabla_\theta J_t^{\mathrm{CISPO}}=\underbrace{1.2\times(+1)}_{+1.2}\,\nabla_\theta\log\pi_\theta(y_t\mid h_t)</div>
+<p>PPO 在这个位置把整个目标固定为 1.2。CISPO 只把权重固定为 1.2，乘在后面的 logprob 仍然随模型参数变化。下表比较同一概率比下，两种方法给 logprob 梯度的系数。</p>
+<div class="scroll"><table class="gradient-coefficients"><thead><tr><th scope="col">优势</th><th scope="col">PPO 系数</th><th scope="col">CISPO 系数</th></tr></thead>
+<tbody><tr><td>+1</td><td>0</td><td>+1.2</td></tr>
+<tr><td>−1</td><td>−1.5</td><td>−1.2</td></tr></tbody></table></div>
+<p>如果优势换成 −1，PPO 取 −1.5 和 −1.2 中较小的 −1.5，选中的是未裁剪的那一项，梯度系数为 −1.5。CISPO 仍用 1.2 作为权重，乘以 −1 后得到 −1.2。两者都会抑制这个动作，CISPO 限制了这次惩罚的强度。</p>
 <h3 id="algo-cispo-tradeoff" data-anchor="algo-cispo-tradeoff">权重截断与估计偏差<a class="heading-link" href="#algo-cispo-tradeoff" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>当少数动作的比率很大时，截断可以防止它们主导整个批次。代价是这些动作的贡献被系统性低估。即使截断比例很低，也要看被截断的动作集中在正优势还是负优势一侧。</p>
 <p>单个样本的梯度权重有上限，并不保证更新后的策略落在某个固定区间内。尤其在同一批轨迹上反复更新时，已经大幅升高概率的成功动作依然会被鼓励。此时需要结合更新次数、实际概率比和策略熵来判断变化幅度。</p>
