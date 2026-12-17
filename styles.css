@@ -1372,3 +1372,54 @@ table.wide-first th:first-child {
   .work-mask > div { grid-template-columns: 1fr 1fr; }
   [id^="practice-"] .algo-math { font-size: clamp(.85rem, 3.65cqi, 1.16rem); }
 }
+
+/* Agent Post-Training · experiment overview and distributions */
+.work-links a { display: inline-flex; align-items: center; gap: .35em; }
+.work-links :is(img,svg) { width: 1.25em; height: 1.25em; }
+.work-links img[src$="mark-github.svg"] { background: white; border-radius: 50%; }
+.post-budget :is(th,td):nth-child(-n+2) { white-space: nowrap; }
+.post-bars, .post-dist { margin: 1.5rem 0; }
+:is(.post-bars,.post-dist) > div {
+  border: 1px solid var(--line);
+  padding: clamp(.8rem, 3.5cqi, 1.55rem);
+  border-radius: .65rem;
+  font-variant-numeric: tabular-nums;
+}
+:is(.post-bars,.post-dist) figcaption { margin-top: .65rem; color: var(--muted); font-size: .83rem; line-height: 1.7; }
+.post-title, .post-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1.2rem; }
+.post-title { justify-content: space-between; color: var(--muted); font-size: .85rem; }
+.post-title strong { color: var(--heading); font-size: 1.25rem; letter-spacing: -.02em; }
+.post-key { font-size: .83rem; color: var(--muted); margin: .4rem 0 1rem; }
+.post-key span::before { content: ""; display: inline-block; width: .85rem; height: .56rem; margin-right: .36rem; border-radius: 2px; background: var(--link); }
+.post-key span + span::before { background: var(--ok-fg); }
+.work-curves > .post-key { display: flex; padding: 0; margin-bottom: .6rem; border: none; }
+.post-pair { display: grid; grid-template-columns: 7.2em 1fr; align-items: center; gap: .24rem .65rem; padding: .58rem 0; font-size: .87rem; line-height: 1.25; }
+.post-pair + .post-pair { border-top: 1px solid var(--line); }
+.post-pair:last-child { padding-bottom: 0; }
+.post-pair b { grid-row: span 2; font-weight: 580; }
+.post-pair > div { display: flex; align-items: center; gap: .55em; padding-right: 4.5em; color: var(--link); font-weight: 640; }
+.post-pair > div + div { color: var(--ok-fg); }
+.post-pair i, .post-dist i { display: block; height: .75em; border-radius: 0 .2rem .2rem 0; background: currentColor; flex-shrink: 0; }
+.post-dist > div { display: grid; grid-template-columns: 1.18fr 1fr; gap: 1.4rem 2rem; }
+.post-dist strong { display: block; margin-bottom: .65rem; }
+.post-dist > div > div > div { display: grid; align-items: center; grid-template-columns: 9.6em 1fr 3.25em; gap: .55em; font-size: .82rem; line-height: 2; }
+.post-dist b { text-align: right; font-weight: 550; }
+.post-dist i { color: var(--link); }
+.post-dist > div > div + div > div { grid-template-columns: 3.3em 1fr 3.25em; }
+.post-dist > div > div + div i { color: var(--ok-fg); }
+@container (max-width: 42rem) {
+  .post-dist > div { grid-template-columns: 1fr; }
+  .post-pair { grid-template-columns: 6.5em 1fr; gap: .24rem .32rem; font-size: .79rem; }
+  .work-links { display: grid; grid-template-columns: auto 1fr; font-size: .85rem; }
+  .post-title strong { font-size: 1.03rem; }
+  .post-key { gap: .18rem .8rem; font-size: .78rem; }
+}
+.post-domains { margin-block: .8rem; font-size: .86rem; }
+.post-domains summary { cursor: pointer; color: var(--link); }
+.post-domains ul { padding: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(15rem,1fr)); gap: .4rem 2rem; }
+.post-domains li { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); }
+@container (max-width: 34rem) {
+  .post-budget { min-width: 0; font-size: .8rem; }
+  .post-budget :is(th,td) { padding: .5rem .35rem; }
+  .post-budget :is(th,td):first-child { white-space: normal; }
+}
