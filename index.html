@@ -2554,7 +2554,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h3 id="overview-lineage" data-anchor="overview-lineage">从示范到在线采样<a class="heading-link" href="#overview-lineage" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>同一份任务在两个阶段的用途不同。SFT 时，我们把 27B 的工具调用和工具返回一起放进上下文，让 4B 学习在每个位置该采取什么动作。进入 RL 后，我们只给出任务和初始环境。每次调用工具后，4B 看到的都是自己上一步操作产生的结果。</p>
 <ol class="work-path">
-<li><a href="#practice-synthesis">数据合成</a><span>4,072 份文件组成 2,695 个材料包。文件处理与业务操作两条路线共合成 1,302 道 Harbor 任务，收集到 1,278 条 27B 运行记录。</span></li>
+<li><a href="#practice-synthesis">数据合成</a><span>4,072 份文件组成 2,695 个材料包。Office 有 469 道通过审题的任务，MCP 有 830 份文件齐备的任务包。两条路线共收集到 1,278 条 27B 运行记录。</span></li>
 <li><a href="#practice-sft">Multi-turn SFT</a><span>207 条 Office 和 265 条 MCP 示范，共 10,525 个 assistant 回合。训练 3 个 epoch，得到 SFT v3。</span></li>
 <li><a href="#practice-rl">Harness RL</a><span>保留 207 个 Office 和 191 个 MCP 任务环境，从 SFT v3 的 Step 177 启动 LenPen96K。</span></li>
 <li><a href="#practice-eval">Evaluation</a><span>在 OfficeQA-Pro 上比较两种执行方式，再到域内检查文件交付和业务操作。</span></li>
@@ -2567,12 +2567,20 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 </section>
 <section class="chapter" id="practice-synthesis">
 <h2 data-anchor="practice-synthesis">数据合成<a class="heading-link" href="#practice-synthesis" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p>从原始材料到一条可训练的轨迹，中间需要先得到一个可执行、可复位、可验收的任务。我们把题面、工作区初态和评分规则放进同一个 <a href="#harbor">Harbor 任务包</a>。这样，同一个任务既可以交给 27B 生成示范，也可以反复初始化，为 4B 的在线采样提供独立环境。</p>
-<figure class="work-fig"><a href="./assets/general-work-synthesis.svg"><img src="./assets/general-work-synthesis.svg" alt="Office 与 MCP 分别构造环境，经审题、独立推理和评分后复核轨迹。仅评分规则变化时重放，题面或初态变化时重新执行。"></a><figcaption>图 5.2　Office 与 MCP 的任务合成、执行与复核。</figcaption></figure>
+<p class="lead">我们希望用同一批任务做两件事。做 SFT 时，需要一条能还原每次工具调用的示范。做 RL 时，需要把环境恢复到操作前的状态，让 4B 自己尝试，再给它的工作结果打分。因此，我们先合成<a href="#harbor">可执行的 Harbor 任务</a>，把题面、初始环境和验收规则放在一起，再让解题 Agent 从头执行。</p>
+<p>Office 和 MCP 的出题顺序不同。Office 从一组已有文档出发，Designer 根据材料设计任务，Writer 再把它写成一道能验收的题。MCP 先搭建一套能读写的业务系统，再从系统中已有的记录和工具出发，设计需要跨系统完成的操作。</p>
+<figure class="work-fig"><a href="./assets/general-work-synthesis.svg?v=2"><picture><source media="(max-width: 640px), (min-width: 721px) and (max-width: 842px)" srcset="./assets/general-work-synthesis-mobile.svg"><img src="./assets/general-work-synthesis.svg?v=2" alt="Office 经模板匹配、任务设计、写题与审题，MCP 经环境构建、场景生成、写题与程序检查。OpenCode 独立执行，分别筛选 SFT 示范与审计 RL 任务。"></picture></a><figcaption>图 5.2　历史实验的合成流程。Office 的四个角色使用 OpenCode，MCP 主要通过模型生成脚本和任务规格，再由 Docker 中的程序校验。<a href="#synth-workflow">公开版本的流程变化</a></figcaption></figure>
+<p>下面沿着两道实际入选的训练题展开。第一道要求根据英国交通部的统计材料写新闻简报，第二道要求核对 CRM、邮件和 ERP 中的合同金额。我们跟踪每个角色读到了哪些信息、交给下游什么结果，以及哪些错误能通过执行自动发现。</p>
 <h3 id="synth-assets" data-anchor="synth-assets">原始材料的爬取与组包<a class="heading-link" href="#synth-assets" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>一份统计公报往往只解释指标的定义和变化趋势，真正用于计算的分地区、分年份数据藏在另一个附件里。如果爬虫按文件类型分别采集 PDF 和表格，出题时就很难确定某份附表对应哪一期报告。因此，我们从发布页开始爬取，在下载文件之前就记录它们之间的关系。</p>
 <p><strong>按来源发现附件。</strong> 在 GOV.UK，我们沿统计和指南页面收集同一出版物下的附件。在美国能源信息署的短期能源展望（STEO）归档中，我们按月份把报告和数据表归到同一期。在 Data.gov，我们按交通、能源、采购等主题检索数据集，保留每个数据集下的资源列表。<a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/data-synthesis/seed-pilot/collect.py">爬虫</a>校验下载主机和文件格式，记录来源 URL、文件 ID 和许可状态。</p>
-<p><strong>判断附件能否共同出题。</strong> 我们让 Qwen3.8-27B 通过 OpenCode 阅读候选文件，指出每份附件提供了什么信息，删掉它后哪些计算无法完成，并给出原文依据。能单独支撑任务的文件可以独立成包。多文件包则要能说清楚它们之间的关系，例如正文给出单位和统计口径，附表提供可汇总的明细。</p>
+<h4>File Profiler · 单份文件能提供什么证据</h4>
+<p>爬虫保留了附件之间的发布关系，还需要判断文件本身有没有出题价值。我们先把抽取出的正文组织成带编号的文本块。Profiler 可以通过 <code>inspect</code> 查看更多内容，提取机构、项目名和公开标识符，并为每个关联字段注明出处。程序回到对应文本块核对原文，找不到的标识符会被丢弃。</p>
+<p>Profiler 从专业用途、内容充实度、行业与岗位匹配、操作细节、可验证性和互补价值六个维度各打 0–4 分。对应权重依次为 25、20、15、15、15、10。程序将加权和除以 4，得到百分制分数，保留达到 50 分的候选文件。</p>
+<h4>Package Builder 与 Reviewer · 多份附件如何配合</h4>
+<p>同一张统计表经常同时提供 XLSX 和 ODS 下载。把它们都放进一个包里，文件数增加了，能用的证据却没有增加。组包时，程序先找出同批发布的附件，再根据同一发布机构下的项目名、标识符等线索补充候选。每份主文件最多配五份候选附件，Builder 从中挑出最多三份作为辅助材料。每加入一份，都要写明它提供什么信息、拿掉后缺少什么，并引用原文。同一份资源的不同格式也只能保留一份。</p>
+<p>Reviewer 收到组包提案和它引用的文本块，检查附件是否真的互补。只要主文件足以独立支持工作，就可以保留单文件包。若依据不足，Reviewer 可以给出修订意见或替代方案，程序会重新校验并再审一次。这样得到的材料包只确定证据范围，具体工作留到出题阶段设计。</p>
+<p class="refs"><a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/seed-screen/agents.py#L303-L344">Profiler 与评分</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/seed-screen/screen.py#L410-L487">候选材料组包</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/seed-screen/agents.py#L437-L509">组包提案与复核</a></p>
 <p><strong>筛选与组包。</strong> <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/data-synthesis/seed-screen/screen.py">筛选程序</a>在通过内容审核的候选中优先补齐较少出现的格式，再平衡领域与发布机构。最终的<a href="https://huggingface.co/datasets/neuqrui/agent-data-synthesis-seeds/tree/d9b1d6dd76c00fec31e9c28418e4c02339b75efd">原始材料集</a>有 2,695 个包，其中 2,371 个来自 GOV.UK，279 个来自 Data.gov，35 个来自 EIA，另有 10 个来自其他来源。</p>
 <h3 id="synth-distribution" data-anchor="synth-distribution">材料分布<a class="heading-link" href="#synth-distribution" aria-label="小节链接" title="小节链接">¶</a></h3>
 <figure class="post-dist"><div>
@@ -2581,33 +2589,84 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 </div><figcaption>图 5.3　材料包的领域分布与附件格式分布。每个面板按照各自的最大计数缩放。</figcaption></figure>
 <details class="post-domains"><summary>其余 19 个领域标签 · 834 个包</summary><ul><li>transport<b>125</b></li><li>education<b>125</b></li><li>operations<b>125</b></li><li>media<b>100</b></li><li>employment statistics<b>73</b></li><li>transportation performance<b>57</b></li><li>education outcomes<b>43</b></li><li>energy statistics<b>40</b></li><li>procurement<b>34</b></li><li>water quality<b>31</b></li><li>business-compliance<b>27</b></li><li>public facility inventory<b>24</b></li><li>utilities<b>10</b></li><li>government procurement<b>7</b></li><li>cross-domain<b>6</b></li><li>transit schedule<b>4</b></li><li>retail<b>1</b></li><li>Education<b>1</b></li><li>demographics<b>1</b></li></ul><p class="work-note">沿用清单中的原始标签，Education 与 education 分开统计。</p></details>
 <p>按包内文件数拆开，单文件包有 798 个，双文件包 1,171 个，三文件包 415 个，四文件包 311 个。多文件包占 <strong>70.4%</strong>。把每个包里的附件逐一相加会得到 5,629 次引用，同一份文件可以和不同的附表配对，按文件 ID 去重后共有 <strong>4,072 份文件</strong>。</p>
-<p>这批材料决定了 Office 任务能用哪些证据。MCP 任务还需要一个可读写的业务系统。两条路线分别构造输入和环境，最后统一成 Harbor 任务包。早期合成台账记录了 469 道 Office 题，以及在 25 个业务环境中生成的 833 道 MCP 题。下面统计 27B 的实际运行时，我们只计有执行记录的任务。</p>
-<h3 id="synth-routes" data-anchor="synth-routes">Office · 文件交付<a class="heading-link" href="#synth-routes" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>Office 路线先根据材料匹配任务模板。Designer 读完输入文件，确定要提取哪些信息、执行哪些计算、最后交付哪些文件。Writer 把这些约束写成用户指令，并准备工作区、参考结果和验收规则。审题时要逐项确认，题面要求能从给定资料推导出来，评分器要求的内容也能在题面找到依据。</p>
-<p>我们把每道题特有的检查项放在 <code>tests/assertions.json</code>，让公共 Verifier 负责解析实际交付物。以表格为例，工作表开头可能有标题、日期和单位。先按列名识别表头，再按业务键查找记录，才能将单元格里的金额与参考值对应起来。这样模型可以改变行序和排版，同时保留可核对的计算结果。</p>
-<p>第一轮模板匹配时，涉及幻灯片版式、图表或地图绘制的任务占 65.4%。文本模型可以反复修改绘图坐标，却看不到渲染结果。我们在分类阶段排除了 8 类强依赖视觉验收的模板，保留能从文档内容、计算结果和文件结构验收的工作。Writer 还要在初态和参考交付上各运行一次 Verifier，预期分别得到 0 分和满分，再交给独立的 Checker 审题。</p>
-<h3 id="synth-mcp" data-anchor="synth-mcp">MCP · 业务状态<a class="heading-link" href="#synth-mcp" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>MCP 路线先搭建一个可以重置的业务环境。环境包含关联记录、业务约束和服务接口。出题时从初态指定一组可通过工具完成的变更，再把预期变化写进 <code>tests/verify.py</code>。每次 rollout 都从同一份快照启动，Agent 通过 MCP 读写数据，Verifier 在结束后独立读取状态。</p>
-<p>这种任务最容易遗漏的是操作范围。只检查目标记录是否更新，批量修改也可能通过验收。因此审题时需要同时确定允许修改的对象和必须保留的字段，并验证未执行任何操作的初态能否被正确识别。</p>
-<p>一套环境可以承载多道题。我们把 SQLite 业务表、知识库和 SaaS 工具等组件组合到同一个工作区，用共享的业务标识串起不同服务里的记录。题面只给出业务目标，Verifier 直接读取执行后的表、消息或文件，检查每个目标是否达成。重复采样时，每次都从快照分别恢复这些组件，防止上一次写入的结果影响下一条轨迹。</p>
-<h3 id="synth-verifier" data-anchor="synth-verifier">验收规则的调试<a class="heading-link" href="#synth-verifier" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p><strong>空操作也有分。</strong> 有的任务要求更新指定记录，同时保留其他历史数据。只要把“历史记录未删除”作为独立加分项，Agent 什么都不做也能拿分。我们把这类要求改成约束，只给实际完成的变更加分。再把初态和终态按业务键做差，检查目标是否真的新增或修改。这样还能识别另一类错误，即目标记录在任务开始前就已存在。</p>
+<p>一份材料能支持多少道题，取决于后续如何使用它。Office 直接把文件交给 Agent。MCP 则从公司配置出发，按需检索相关材料，很多任务只靠系统内的业务记录就能完成。</p>
+<h3 id="synth-routes" data-anchor="synth-routes">Office · 从统计公报到新闻简报<a class="heading-link" href="#synth-routes" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>材料包 <code>727ceffee56d0f654b9d</code> 来自英国交通部，包含一页摘要、十二页统计公报和一份季度数据压缩包。三份文件可以支持不同的工作。核算季度变化需要底表，撰写简报则要把摘要中的数字放回正文，确认指标指的是什么。</p>
+<h4>Classifier · 选择工作类型</h4>
+<p>如果材料包没有预先指定模板，Classifier 会阅读附件，列出可用的任务模板和匹配理由，并把对文件内容的观察写入 <code>annotation.md</code>。程序校验模板名、去重、过滤依赖视觉的模板，取剩余列表的第一项。没有合适模板的包在这里结束。这一包选中了新闻编辑模板 <code>e6_journalism_editorial_content.md</code>。</p>
+<p>早期一次模板筛查中，65.4% 的记录需要视觉判断。文本模型可以逐次修改绘图坐标，却看不到排版效果。我们因此排除了 8 类强依赖视觉验收的模板，优先保留能从文档内容、计算结果和文件结构验收的工作。</p>
+<h4>Designer · 先设计任务的变化范围</h4>
+<p>选中新闻模板后，还要决定读到哪一层材料、处理哪种歧义、交付什么文稿。Designer 把这些维度及其候选值写进 <code>design_space.json</code>。程序用材料包 ID 作为抽样种子，选出一组具体要求。Designer 将其展开成 <code>design_brief.md</code>，程序再用相同的种子复算，检查设计稿头部的取值是否一致。</p>
+<p>这道题抽到的组合是年度数据发布、短新闻稿、同时使用摘要和正文，并处理一处数字口径冲突。摘要把 <strong>62%</strong> 写在 Dover 港名下，正文则把这一占比归给 Thames and Kent 港口组。两份材料里的数字完全相同，分歧在于这个数字描述的是哪个统计对象。</p>
+<h4>Writer · 把设计稿写成可执行的题</h4>
+<p>Writer 将场景写成编辑部的工作邮件，要求交一份 300–450 词的 Word 简报。题面提醒撰稿人核对两份材料里的 62%，把判断留给解题者。原始附件进入工作区，参考交付和评分依据留在出题侧。这样，解题者可以看到两种表述，却读不到验收时采用的答案。</p>
+<p>我们把每道题特有的检查项写进 <code>tests/assertions.json</code>，由公共 Verifier 读取实际文件。这道题有 17 条断言。其中 <code>group_62pct</code> 在数字附近查找对应港口组的名称。只检索“62%”会让两种说法都通过，加入邻近词后能筛掉一部分归属错误。至于整段文字有没有自相矛盾，还需要结合上下文判断。</p>
+<p>在 Writer 提交后，程序先检查断言格式，用空交付目录测试能否得零分。如果提供了参考交付，还要运行同一套断言，确认参考结果可以全部通过。失败时，把没通过的检查项和错误信息反馈给 Writer 修订。</p>
+<h4>Checker · 独立核对出题依据</h4>
+<p>参考交付和断言可能出自同一个 Writer。两者都把 62% 归给同一个错误对象时，参考解也能得满分。所以 Checker 要重新打开附件，独立检查题目是否可解、交付要求与验收条件是否一致、公开材料是否泄露答案。这道题的审题记录里，Checker 分别提取了两份 PDF 的文字，逐项对照摘要和正文中的统计口径。</p>
+<p>历史 Office 流程中，Checker 只提交问题清单。遇到 <code>blocked</code>，程序把问题交回 Writer，修订后重新验收、审题。这批 469 道成题的最终报告都为 <code>passed</code>，其中 <strong>126 道</strong>还保留了至少一次被驳回的记录。这里按任务 ID 去重，一道题反复修订仍只计一次。</p>
+<p class="refs"><a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/office-task-pipeline/pipeline.py#L1070-L1108">Classifier</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/office-task-pipeline/pipeline.py#L496-L547">Designer 与 Writer 校验</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/office-task-pipeline/checker_prompt.md">Checker 指令</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/office-task-pipeline/pipeline.py#L1486-L1562">驳回与修订</a></p>
+<h3 id="synth-mcp" data-anchor="synth-mcp">MCP · 从业务环境到跨系统对账<a class="heading-link" href="#synth-mcp" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>在 FinBridge 的对账任务中，HubSpot 记录销售机会金额，ERP 保存合同金额，客户的最新确认藏在 Gmail 往来邮件里。业务规则要求逐笔比较，偏差超过 5% 才处理，以客户最近一次确认的金额为准。Agent 只能改 ERP，不能改 HubSpot。要让这道题成立，三个系统里必须先有能相互对应、又确实存在差异的记录。</p>
+<h4>World Builder · 生成可复位的业务环境</h4>
+<p>程序读取公司配置，选择 SaaS、Wiki、SQLite ERP 等组件，按行业选配零售或航旅服务，并从组件注册表取出实际的数据 schema。模型根据这些约束生成 <code>build_world.py</code>。脚本在容器中创建业务记录、政策文档和跨系统关联，校验程序逐个打开组件，检查生成的状态能否被工具读取。</p>
+<p>这一步默认直接调用模型来写脚本。执行出错时，程序把异常返回给模型修订。如果快速构建后仍缺少必要产物，再由 OpenCode Agent 接手。环境通过检查后，程序生成两份视图。精简索引供下一步选场景，详细摘要供出题时核对具体记录、字段和数值。</p>
+<h4>Scenario Generator · 从已有记录里选工作</h4>
+<p>同一家公司的邮件、业务表和知识库可以支撑多道题。Scenario Generator 先读 <code>world_index.md</code>，给出岗位、业务目标、涉及的系统、是否需要分析附件，以及可能要补充的触发事件。生成下一批时，模型还会看到已有场景的摘要，程序按场景标识去重。</p>
+<p>此时需要确定的是，完成对账必须同时用到 CRM、ERP 和客户邮件。究竟哪几条记录需要改、哪一封邮件有最终决定权，要等出题时回到详细状态才能确定。把选场景和写验收程序分开，一套公司数据就可以反复使用。</p>
+<h4>Task Author · 把操作范围写进评分器</h4>
+<p>Task Author 读取场景、环境摘要、工具签名和状态存储规则。依赖附件计算的题还会先尝试生成并执行取数脚本，把计算结果交给出题模型。模型最终输出任务元信息、用户指令、可选的初态补丁和独立的 <code>tests/verify.py</code>。初态补丁可以补入触发事件或干扰记录，任务开始时这些记录已存在。</p>
+<p>回到对账题，HubSpot 交易 <code>HS-D006</code> 记录的金额为 95,000，ERP 合同 <code>ENG004</code> 的 <code>amount_k</code> 为 85，换算后是 85,000。客户确认的金额是 92,000，所以 ERP 要写入 92。单纯把两个系统改到一致，反而会把 ERP 写错。</p>
+<h4>Gate Check · 在初态执行验收程序</h4>
+<p>程序在隔离容器中应用补丁，重新校验各组件，再用空交付目录和初始业务状态运行 Verifier。除了检查返回结构和检查项数量，它还根据检查项名称识别“保持不变”一类的约束。通常，这些约束在起点就该成立，而要求实际修改的检查项在起点应该失败。组装失败时，模型收到具体错误并重写任务规格。通过后保留初始化好的状态，移除补丁脚本。每次采样都从独立副本开始，避免同组会话互相影响。</p>
+<p>这里有一个对 RL 很重要的区别。逐项检查的结果完全符合预期，聚合出来的总分却可能有问题。我们在对账题里就遇到了这种情况。</p>
+<p class="refs"><a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/mcp-world-pipeline/build_worlds.py#L299-L466">World Builder</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/mcp-world-pipeline/build_worlds.py#L122-L281">Scenario Generator</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/mcp-world-pipeline/synth_tasks.py#L409-L582">Task Author</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/mcp-world-pipeline/env_registry/pool_cli.py#L202-L300">Gate Check</a></p>
+<h3 id="synth-verifier" data-anchor="synth-verifier">Verifier · 为什么空操作能拿到 0.4 分<a class="heading-link" href="#synth-verifier" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>这道题最初的验收程序有五项检查。前三项要求把 <code>ENG001</code>、<code>ENG003</code>、<code>ENG004</code> 的金额分别从 350、480、85 改成 380、520、92。另两项要求保留 <code>ENG005</code> 的金额 60，并保持四笔 HubSpot 交易的金额不变。</p>
+<p>早期版本把通过项数除以 5 作为得分。我们把初始数据库和 HubSpot 快照逐项代入，发现最后两项在起点就成立。空操作能得 2/5，三个目标全做对、却把 HubSpot 一并改掉的轨迹也能得 4/5。</p>
+<p>进入 RL 前，我们把前三项标记为 <strong>positive</strong>，用通过比例衡量工作进度。后两项标记为 <strong>guard</strong>，只要违反其中一项，就把进度分减半。下表固定同一组业务记录，按两版程序分别计算。</p>
+<div class="scroll"><table class="post-budget"><thead><tr><th>ERP 目标</th><th>保护条件</th><th>原程序</th><th>RL 版</th></tr></thead><tbody>
+<tr><th scope="row">未做任何操作</th><td>全部满足</td><td>2 / 5 = 0.40</td><td><strong>0</strong></td></tr>
+<tr><th scope="row">完成两项</th><td>全部满足</td><td>4 / 5 = 0.80</td><td>2 / 3 ≈ 0.67</td></tr>
+<tr><th scope="row">完成三项</th><td>误改 HubSpot 金额</td><td>4 / 5 = 0.80</td><td>1 × 0.5 = 0.50</td></tr>
+<tr><th scope="row">完成三项</th><td>全部满足</td><td>5 / 5 = 1.00</td><td>1.00</td></tr>
+</tbody></table></div>
+<p>原程序给中间两行相同的分数。调整后，完成两项且遵守操作范围的解法排在越权修改的解法之前。同一个 prompt 下，两条原本得分相同的轨迹由此产生了可供 GRPO 使用的奖励差异。</p>
+<p class="work-note">我们在任务副本上构造了以上四种状态，分别运行两版评分器，表中列出实际返回的分数。<a href="https://huggingface.co/datasets/neuqrui/general-work-qwen38-27b/tree/main">公开任务包</a>中的 <code>w02_finbridge_capital__deal_amount_variance_sow_reconciliation</code> 保存了 RL 版，程序权重为 1。这道题的 27B 采样记录共 10 个 assistant 回合，五项检查全部通过。</p>
+<h4>Office 的另一类错误</h4>
 <p><strong>正确的表格被判错。</strong> 早期 Verifier 把第一行非空内容当作表头，实际文件的前三行经常写着报告名、日期和单位。表头一旦错位，下游整列断言都会失败。改成按预期列名向下查找，并统一处理货币符号和千分位后，我们用原来的 78 份交付物重新评分，均分从 0.6978 升至 0.7490。这次回放只改了评分器，模型没有重新生成文件。</p>
-<p><strong>文本复核缺少证据。</strong> 对程序未通过的开放文本项，我们让复核模型从候选交付物里逐字摘录依据，再由程序检查引文是否真实存在。复核时不提供参考答案正文，数值和结构仍交给程序判定。否则模型很容易从参考材料里读到正确结论，却误以为 Agent 已经把它写进交付物。</p>
+<p><strong>正确表述没有命中关键词。</strong> 我们给 Office 增加了一轮<a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/office-task-pipeline/llm_double_check.py#L1-L13">文本复核</a>。模型只看到未通过的指定文本项和候选交付物，不提供参考答案正文。若认为另一种表述也应得分，就必须逐字摘录依据。程序核对引文确实出现在交付物中，才接受改判。文件存在性、表格数值和公式等检查继续由程序决定。</p>
+<p>前面的新闻简报中，27B 经过 30 个 assistant 回合交稿，17 项断言通过了 15 项。程序按权重给出 0.931 分，另两项文本检查经复核仍未通过。我们保留了这条示范。等到把同一道题改作 RL 环境时，又把“62% 的归属在全文中是否说得通”写进 Rubric。程序可以检查数字附近有没有港口组名，Judge 则需要读整段解释。</p>
 <h3 id="synth-runtime" data-anchor="synth-runtime">并行采样与沙箱隔离<a class="heading-link" href="#synth-runtime" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在 Office 路线上，出题、写参考解、执行和审题都要多次请求模型。早期按顺序轮询四个推理端点，长任务集中到一张卡后，其他卡已经空闲，排队的会话却还在等 KV Cache。我们用 EndpointPool 跟踪各端点的在途请求，优先把新任务交给负载较低的实例，同时限制单卡并发。</p>
-<p>另一类长尾来自沙箱。缺一份数据或一个依赖时，Agent 会尝试联网检索或反复安装软件。我们把输入文件和常用依赖提前放进镜像或工作区，限制任务容器访问外网，保留本地推理与任务服务的连接。审题时也在同样的环境里跑参考解，提前发现缺失的输入。</p>
-<h3 id="synth-issues" data-anchor="synth-issues">从执行记录筛选示范<a class="heading-link" href="#synth-issues" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>我们让 Qwen3.8-27B 在 OpenCode 中独立解题，保存消息、工具定义、调用结果和评分。复核时先定位错误发生在哪一侧。如果交付正确而评分器读错了文件，可以修正规则后重放评分。如果改动了题面或初态，原轨迹对应的输入已经发生变化，需要重新执行。</p>
-<div class="scroll"><table class="num work-num"><thead><tr><th>路线</th><th>采集记录</th><th>执行完成</th><th>程序分 ≥ 0.8</th><th>进入 SFT</th><th>进入 RL</th></tr></thead><tbody>
+<p>在 Office 路线上，出题、写参考解、执行和审题都要多次请求模型。早期按顺序轮询四个推理端点，遇到几条长轨迹集中在同一张卡上时，这个端点还有请求排队，其他卡却已经空闲。后来我们按端点负载分配新任务，并限制单卡并发。MCP 合成脚本里的 EndpointPool 也用在途请求数跟踪负载。</p>
+<p>另一类长尾来自沙箱。缺一份数据或一个依赖时，Agent 会尝试联网检索或反复安装软件。我们把输入文件和常用依赖提前放进镜像或工作区，限制任务容器访问外网，保留本地推理与任务服务的连接。审题时再检查是否缺少离线完成任务所需的输入。</p>
+<h3 id="synth-issues" data-anchor="synth-issues">Solver · 独立执行与轨迹筛选<a class="heading-link" href="#synth-issues" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>出题结束后，我们为每次解题创建新工作区。OpenCode Solver 读取用户指令和公开附件，MCP 任务再挂载业务状态的独立副本。Designer 的设计稿、参考交付和验收断言留在出题侧。执行结束后，Verifier 从交付目录或业务终态读取结果，我们把得分、执行状态、消息、工具定义和调用结果按任务 ID 关联。</p>
+<p>这里要区分成题数和采样数。Office 有 469 道题通过 Checker，449 道出现在这次 27B 的采样清单里。MCP 构建了 25 个业务环境，历史目录里有 833 个任务文件夹。其中 3 个缺少题面、任务配置和评分程序。文件齐备的 830 个任务来自 24 个环境，其中 829 个有采样记录。</p>
+<div class="scroll"><table class="num work-num"><thead><tr><th>路线</th><th>采集记录</th><th>执行完成</th><th>程序分 ≥ 0.8</th><th>历史 SFT</th><th>进入 RL</th></tr></thead><tbody>
 <tr><th scope="row">Office</th><td>449</td><td>336</td><td>178</td><td>207</td><td>207</td></tr>
 <tr><th scope="row">MCP</th><td>829</td><td>572</td><td>283</td><td>265</td><td>191</td></tr>
 </tbody></table></div>
 <p>Office 的初次程序评分有 178 条达到 0.8。按复核分重新统计，达到阈值的有 220 条，结合长度筛选后保留 207 条，其中 35 条的原始程序分低于 0.8。MCP 在 283 条达标记录中保留 265 条清洗后的示范。公开轨迹保留初始分、复核分和公开版入选标记。</p>
 <p>发布数据时，我们把两套评测题的 ID 与原始采集记录对齐。1,278 条记录中有 23 条 MCP 和 7 条 Office 命中评测清单，剔除后公开 1,248 条。7 条 Office 记录都没有进入原来的 SFT，因而从 472 条示范中实际移除的是 23 条 MCP，剩下 449 条。</p>
-<p>进入 RL 前，我们又从示范对应的任务中选出 400 个环境，逐题检查初态得分、评分漏洞和参考答案泄露。最终去掉两道 MCP 题，剩下 398 个任务。复用的是任务初态与目标，RL 的每条轨迹都由当前策略重新生成。</p>
-<p>这 400 个候选环境包括 207 个 Office 和 193 个 MCP。审计记录中有 346 份验证脚本经过修订，361 道题生成了新版 Rubric。生成 Rubric 和实际把分数混入奖励是两个步骤。最终 398 道题里，有 299 道给 Rubric 分配了正权重，具体计算见 <a href="#rl-reward">Hybrid Reward</a>。</p>
-<p class="refs"><a href="https://github.com/neuqrui/agent-data-synthesis/tree/main/data-synthesis">合成流水线</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/docs/mcp-design.md">MCP 环境设计</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/general-work/run_audit_400.py">RL 任务复核</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/general-work/prepare.py">划分检查</a></p>
+<h3 id="synth-rl-audit" data-anchor="synth-rl-audit">Task Auditor · 把示范题改成 RL 环境<a class="heading-link" href="#synth-rl-audit" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>SFT 只需要确认选中的这条示范值得学习。RL 要在同一道题上反复采样，模型可能走出很多条示范里没出现过的路径。对账题的 27B 示范拿到满分，看这条轨迹本身，根本发现不了什么都不做也能得分。</p>
+<p>因此，我们把 207 道 Office 和 193 道 MCP 候选题交给独立的 Task Auditor。它逐项对照题面和评分代码，保留能稳定计算的结构、金额和业务状态检查，放宽对等价表达的过严限制，把需要理解正文的要求改写为能逐项回答 Yes 或 No 的 Rubric。它还要排查答案泄露，并用反例检验评分器。</p>
+<p>Office 审计时要求检查空目录和只有外壳的文件，重点看交一张空表能不能拿分。MCP 还要求构造最小正确状态和只差一项的错误状态。例如对账时，三笔金额都正确但误改了 HubSpot，这种反例能验证保护条件是否真的影响数值奖励。</p>
+<p>审计记录中有 346 道题修订过验证脚本，361 道生成了新版 Rubric。去掉两道 MCP 题后，保留 398 个环境，其中 299 个实际使用了正权重的 Rubric。具体计算见 <a href="#rl-reward">Hybrid Reward</a>。这里交给 RL 的是任务初态与目标，4B 在训练中重新生成每一条轨迹。</p>
+<p class="refs"><a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/general-work/run_audit_400.py#L132-L151">Task Auditor 指令</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/general-work/examples/office_grpo/rubric_judge.py">Rubric Judge</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/office-task-pipeline/infer.py#L225-L316">Solver 工作区与验收</a></p>
+<h3 id="synth-workflow" data-anchor="synth-workflow">公开流水线中的审题与轨迹复核<a class="heading-link" href="#synth-workflow" aria-label="小节链接" title="小节链接">¶</a></h3>
+<p>整理开源代码时，我们把两条路线收进 <code>synthesize → infer → audit</code> 三个阶段。图 5.2 记录的是历史实验。如果从公开的统一入口运行，Office 的独立 Checker 会关闭，Office 和 MCP 共用一个 Task Reviewer。它可以在候选副本上修订题目，然后由程序检查文件、环境和空操作零分。只有通过审核的任务才会写入发布清单。</p>
+<p><strong>Task Reviewer 看题，Trajectory Auditor 看一次真实执行。</strong> 前者在解题前核对输入、可解性、交付要求、评分和答案泄露。后者拿到题目、轨迹以及最终交付物或 MCP 状态，先用原评分器重算空操作和实际交付的分数，再判断这条轨迹能否用于训练。</p>
+<div class="scroll"><table class="post-budget"><thead><tr><th>复核结果</th><th>程序如何处理</th></tr></thead><tbody>
+<tr><th scope="row">原分可复现</th><td>核对得分与通过状态。轨迹有效才可继续筛选。</td></tr>
+<tr><th scope="row">只改评分规则</th><td>用修订后的评分器重评已保存的交付物或终态。若原分不变且原先空操作得零分，还要用一个接近正确的反例验证改动有效。</td></tr>
+<tr><th scope="row">改了题面或初态</th><td>原轨迹对应另一份输入。修订任务进入重跑清单，由 Solver 重新执行。</td></tr>
+<tr><th scope="row">轨迹利用评分漏洞</th><td>标记为无效。即使原分达到阈值，也不会导出为训练示范。</td></tr>
+</tbody></table></div>
+<p>统一入口要求合成与解题使用不同的模型 ID，导出示范的默认阈值为 1.0。本章的历史 SFT v3 使用的是当时采集并单独筛选的 27B 示范，得分门槛为 0.8。复查本章数据时，可在<a href="https://huggingface.co/datasets/neuqrui/general-work-qwen38-27b/tree/main">公开的 27B 记录</a>中按任务 ID 对照原始分、复核分和最终入选标记。</p>
+<p class="refs"><a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/workflow/run.py#L198-L232">统一出题入口</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/workflow/review.py#L202-L231">Task Reviewer</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/workflow/review.py#L233-L329">Trajectory Auditor</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/686a62c1587ae41f17e082c468cee1a034cda629/data-synthesis/workflow/run.py#L490-L518">导出与重跑清单</a></p>
+<p class="refs"><a href="https://github.com/neuqrui/agent-data-synthesis/tree/main/data-synthesis">合成流水线</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/docs/mcp-design.md">MCP 环境设计</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/general-work/prepare.py">划分检查</a></p>
 </section>
 <section class="chapter" id="practice-sft">
 <h2 data-anchor="practice-sft">Multi-turn SFT<a class="heading-link" href="#practice-sft" aria-label="小节链接" title="小节链接">¶</a></h2>
