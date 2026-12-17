@@ -102,7 +102,7 @@
       <nav class="toc-links" aria-label="本页目录" data-toc></nav>
     </details>
 <div class="doc-intro" id="top">
-<p class="tagline">Agentic RL 技术报告 · 更新于 2026 年 12 月 16 日</p>
+<p class="tagline">Agentic RL 技术报告 · 更新于 2026 年 12 月 17 日</p>
 <h1>Agentic RL 学习笔记</h1>
 <p class="lead">我们从技术报告、Agent Benchmarks、系统概念和后训练算法出发，在<a href="#practice-overview">第 5 章</a>记录一次 General Work 实验，从合成办公任务、采集多轮示范，一直讲到 Qwen3.5-4B 的 SFT、GRPO 和逐题评测。</p>
 </div>
@@ -2527,14 +2527,15 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <section class="chapter" id="practice-overview">
 <h2 data-anchor="practice-overview">General Work 后训练<a class="heading-link" href="#practice-overview" aria-label="小节链接" title="小节链接">¶</a></h2>
 <p class="lead">这次实验，我们用 Qwen3.8-27B 在 OpenCode 中采集工作轨迹，先用其中的 472 条示范对 Qwen3.5-4B 做多轮 SFT，再让 4B 在 398 个任务环境里独立完成工作，用交付结果做 GRPO。最后，我们把初始模型、SFT 模型和两个 RL checkpoint 放到同一组评测中比较。</p>
-<div class="work-links"><a href="https://huggingface.co/datasets/neuqrui/agent-data-synthesis-seeds">原始材料 · Hugging Face</a><a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/general-work/DATASET.md">27B 生成数据 · 数据卡</a><a href="https://github.com/neuqrui/agent-data-synthesis/tree/main/general-work">完整实验代码</a><a href="#rl-eval">评测结果</a></div>
+<div class="work-links"><a href="https://huggingface.co/datasets/neuqrui/agent-data-synthesis-seeds">原始材料 · Hugging Face</a><a href="https://huggingface.co/datasets/neuqrui/general-work-qwen38-27b">27B 轨迹与任务 · Hugging Face</a><a href="https://github.com/neuqrui/agent-data-synthesis/tree/main/general-work">完整实验代码</a><a href="#rl-eval">评测结果</a></div>
+<p class="callout"><strong>公开数据划分</strong>　我们把 MCP 23 和 Office 30 单独留作评测。公开版含 <strong>449 条 SFT 示范</strong>（207 条 Office、242 条 MCP）和 <strong>398 个 RL 任务</strong>。两阶段都按任务 ID 排除了这 53 题。本章的训练曲线和评测分数来自清理前的 SFT v3 及其后续 RL，公开版尚未重新训练。</p>
 <h3 id="overview-arch" data-anchor="overview-arch">两类工作任务<a class="heading-link" href="#overview-arch" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>我们把实验限定在 General Work。文件处理和业务操作有一个共同点，用户关心的是工作完成后留下了什么。前者通常交付一份可继续编辑的文件，后者可能只在业务系统里留下几处状态变化。这个区别决定了我们怎么构造环境，又怎么给模型打分。</p>
 <div class="scroll"><table><thead><tr><th>任务</th><th>Agent 获得的输入</th><th>Verifier 检查的结果</th></tr></thead><tbody>
 <tr><th scope="row">Office</th><td>工作说明、原始文档和可操作文件的工作区</td><td>打开提交的文件，核对交付清单、表格结构和关键数值。</td></tr>
 <tr><th scope="row">MCP</th><td>业务规则、初始数据和可调用的服务接口</td><td>读取运行后的业务状态，核对目标记录、字段值及应保持不变的记录。</td></tr>
 </tbody></table></div>
-<h3 id="overview-lineage" data-anchor="overview-lineage">从示范到独立执行<a class="heading-link" href="#overview-lineage" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3 id="overview-lineage" data-anchor="overview-lineage">原始实验流程<a class="heading-link" href="#overview-lineage" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>同一份任务在两个阶段的用途不同。SFT 时，我们把 27B 的工具调用和工具返回一起放进上下文，让 4B 学习在每个位置该采取什么动作。进入 RL 后，我们只给出任务和初始环境。每次调用工具后，4B 看到的都是自己上一步操作产生的结果。</p>
 <ol class="work-path">
 <li><a href="#practice-synthesis">数据合成</a><span>4,072 份原始文件组成 2,695 个材料包。经过出题、审题和执行，我们收集到 1,278 条 27B 运行记录。</span></li>
@@ -2563,7 +2564,8 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <tr><th scope="row">Office</th><td>449</td><td>336</td><td>178</td><td>207</td><td>207</td></tr>
 <tr><th scope="row">MCP</th><td>829</td><td>572</td><td>283</td><td>265</td><td>191</td></tr>
 </tbody></table></div>
-<p>Office 的初次程序评分有 178 条达到 0.8。按复核分重新统计，达到阈值的有 220 条，结合长度筛选后保留 207 条，其中 35 条的原始程序分低于 0.8。MCP 在 283 条达标记录中保留 265 条清洗后的示范。数据卡同时保留初始分、复核分和最终入选标记，可以逐题核对这一步。</p>
+<p>Office 的初次程序评分有 178 条达到 0.8。按复核分重新统计，达到阈值的有 220 条，结合长度筛选后保留 207 条，其中 35 条的原始程序分低于 0.8。MCP 在 283 条达标记录中保留 265 条清洗后的示范。公开轨迹保留初始分、复核分和公开版入选标记。</p>
+<p>发布数据时，我们把两套评测题的 ID 与原始采集记录对齐。1,278 条记录中有 23 条 MCP 和 7 条 Office 命中评测清单，剔除后公开 1,248 条。7 条 Office 记录都没有进入原来的 SFT，因而从 472 条示范中实际移除的是 23 条 MCP，剩下 449 条。</p>
 <p>进入 RL 前，我们又从示范对应的任务中选出 400 个环境，复查题面和 Verifier，最终去掉两个 MCP 任务。398 个训练 ID 都能在 SFT 中找到。复用的是任务初态与目标，RL 的每条轨迹都由当前策略重新生成。</p>
 <p class="refs"><a href="https://github.com/neuqrui/agent-data-synthesis/tree/main/data-synthesis">合成流水线</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/docs/mcp-design.md">MCP 环境设计</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/general-work/run_audit_400.py">RL 任务复核</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/general-work/prepare.py">划分检查</a></p>
 </section>
@@ -2627,7 +2629,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>两套设置的 temperature 都为 0，每次调用最多生成 32,768 tokens。工具组织、系统提示和上下文预算随执行方式一起变化，所以我们按列比较训练前后的表现。</p>
 <p class="work-note"><strong>v3-fix 的历史评测环境。</strong> 旧脚本把包含参考答案表的代码目录挂载进了容器。检索 532 份执行日志，只有 SFT v3 的 UID0221 明确出现了题表文件名，该题得 0 分。下表保留当时的实测值。<a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/general-work/eval/eval_officeqa_opencode_docker.py">公开脚本</a>已将挂载范围缩小到检索所需的代码、语料和索引，尚未在新环境中重跑。</p>
 <p><strong>域内评测。</strong> MCP 23 和 Office 30 分别检查业务状态和文件交付。两套任务均使用 OpenCode 在离线环境中执行，temperature 为 0.7，单题时限分别为 20 分钟和 30 分钟，按程序验收结果计算部分分。</p>
-<p class="callout"><strong>训练集重叠</strong>　按 task ID 核对，Office 30 在 SFT 和 RL 中均未出现。MCP 23 全部出现在 SFT v3 中，均未进入 RL。我们用 MCP 23 观察模型在熟悉任务上的表现，用 Office 30 观察未见任务上的交付能力。</p>
+<p class="callout"><strong>历史实验的评测边界</strong>　Office 30 在两阶段均未出现。MCP 23 全部出现在原始 SFT v3 中，均未进入 RL。下表的 MCP 分数反映模型在熟悉任务上的表现。<a href="https://huggingface.co/datasets/neuqrui/general-work-qwen38-27b">公开版</a>已将两套评测题与训练集分开。</p>
 <h3 id="rl-eval" data-anchor="rl-eval">四个 checkpoint 的结果<a class="heading-link" href="#rl-eval" aria-label="小节链接" title="小节链接">¶</a></h3>
 <div class="scroll"><table class="work-matrix"><thead><tr><th>模型</th><th>OfficeQA-Pro<small>不用 OpenCode</small></th><th>OfficeQA-Pro<small>OpenCode v3-fix</small></th><th>MCP 23<small>均分 · 满分数</small></th><th>Office 30<small>均分 · 完成数 · 完成均分</small></th></tr></thead><tbody>
 <tr><th scope="row">4B Base</th><td><span>24.06%</span><small>32 / 133</small></td><td><span>4.51%</span><small>6 / 133</small></td><td><span>0.3220</span><small>3 / 23</small></td><td><span>0.2963</span><small>19 / 30 · 0.4678</small></td></tr>
