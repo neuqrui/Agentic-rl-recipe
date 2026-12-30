@@ -2862,7 +2862,7 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <h3 id="rua-experiment" data-anchor="rua-experiment">我们的 4B 训练实验<a class="heading-link" href="#rua-experiment" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>我们沿用 PyRUA-Coder 的工具和 Python 接口, 训练 Qwen3.5-4B 完成桌面操作. 视觉工具负责给出物体的三维位置, <strong>4B 策略负责选抓点, 编排动作, 再根据反馈调整程序</strong>. 执行环境 (harness) 保存 Python 变量, 调用控制器, 并将程序返回值和新的观测送回模型.</p>
 <p>我们先用 27B 教师在标准 LIBERO 中采集示范, 用其中 990 条对 4B 做多轮 SFT. 从第一个 epoch 的权重出发, 再让 4B 在 LIBERO-PRO 的扰动场景中自行尝试, 用模拟器的终局奖励做在线 RL. 在相同的 800 个初始场景中, 预算内完成任务的数量从 415 增至 509, 成功率提高了 11.75 个百分点.</p>
-<div class="work-links"><a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/harness-rl/training/rua">训练代码</a><a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/harness-rl/rua_console">控制台源码</a><a href="#rua-synthesis">示范与场景划分</a><a href="#rua-eval">逐题评测</a><a href="#rua-demo">操作回放 →</a></div>
+<div class="work-links"><a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/harness-rl/training/rua">训练代码</a><a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/rua_console">控制台源码</a><a href="#rua-synthesis">示范与场景划分</a><a href="#rua-eval">逐题评测</a><a href="#rua-demo">操作回放 →</a></div>
 <h3 id="rua-grounding" data-anchor="rua-grounding">从相机图像到抓取坐标<a class="heading-link" href="#rua-grounding" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>以下面的放碗任务为例. 策略先调用 <code>robo.locate('the bowl')</code>. 工具把主相机的 RGB 图像和物体描述交给 SAM 3, 得到碗的分割掩码. 对掩码内的像素, 工具结合深度和相机内参反投影出三维点, 再用相机外参将它们转换到机器人坐标系. 过滤掉机械臂和支撑面等无关点后, 工具返回物体中心, 顶部高度和宽度等几何量, 长度单位为米.</p>
 <p><strong>物体中心和抓取点是两个不同的位置.</strong> 碗中心上方是空的, 夹爪要捏住碗沿, 策略就要从中心向外偏移. 这次模型把横坐标减去 <code>0.043</code>, 对应沿 x 轴负方向移动 4.3 厘米. 底层控制器再把 <code>move_to</code> 的目标位姿转换成连续的仿真动作.</p>
@@ -3030,7 +3030,7 @@ if lower.reached:
 <div class="scroll"><table class="work-num"><thead><tr><th>策略耗时</th><th>牛奶入篮</th><th>黑碗上盘</th><th>汤罐入篮</th></tr></thead><tbody><tr><td>串行</td><td>20.03 秒</td><td>21.47 秒</td><td>16.89 秒</td></tr><tr><td>流式</td><td>17.65 秒</td><td>21.67 秒</td><td>22.18 秒</td></tr></tbody></table></div>
 <p>三组任务每种模式各跑一次, 六次都成功. 牛奶任务节省了时间, 黑碗几乎持平. 汤罐任务中流式策略用了 9 轮, 比串行多两轮, 整题反而更慢.</p>
 <h3 id="rua-redirect" data-anchor="rua-redirect">语音改令 · 夹起牛奶后改变放置位置<a class="heading-link" href="#rua-redirect" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在<a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/harness-rl/rua_console">本地控制台</a>先说「把牛奶放进篮子」, 再改成「放在篮子前方 15 厘米的桌面上」. 注意看夹爪松开了几次. 左边把新指令排队, 先松手把牛奶放进篮子, 再抓出来. 右边在运送途中取消未执行的动作, 直接把牛奶放到新位置.</p>
+<p>在<a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/rua_console">本地控制台</a>先说「把牛奶放进篮子」, 再改成「放在篮子前方 15 厘米的桌面上」. 注意看夹爪松开了几次. 左边把新指令排队, 先松手把牛奶放进篮子, 再抓出来. 右边在运送途中取消未执行的动作, 直接把牛奶放到新位置.</p>
 <figure class="rua-fig rua-movie"><video autoplay muted loop playsinline preload="none" poster="./assets/rua/rl35-redirect.jpg" aria-label="自训 4B RL 第 35 步，左侧排队处理，右侧中途改令" data-src="./assets/rua/rl35-redirect.mp4"><track kind="captions" srclang="zh" label="中文" src="./assets/rua/rl35-redirect.zh.vtt"><a href="./assets/rua/rl35-redirect.mp4">打开视频</a></video><figcaption>4B RL 第 35 步 · 同一 LIBERO 初始场景 · 2 倍速. 左侧用英语改令, 右侧用普通话并补充坐标方向. 计时从推理开始, 取消静音可听英文配音. 　<a href="./assets/rua/rl35-redirect.mp4">单独播放 ↗</a></figcaption></figure>
 <p>回放底层动作后, 我们检查了牛奶与桌面的接触状态, 并沿篮子朝向主相机的方向测量落点. 两边的牛奶都直立在桌上, 左侧距篮子中心 14.54 厘米, 右侧 14.38 厘米.</p>
 <details><summary>录制方式与原始指令</summary><p>两次运行均由我们训练的 4B RL 策略流式生成代码, 定位使用 4B SFT 第 183 步模型和深度过滤. 我们把预录语音按正常语速送入实时识别模块. 左侧在推理开始后 4.33 秒播放第二句, 右侧在 6.26 秒播放. 英文配音与中文字幕按右侧时间对齐, 简述了任务目标.</p>
