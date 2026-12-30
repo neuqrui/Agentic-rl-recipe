@@ -7,7 +7,7 @@
 <meta name="description" content="长程 Agent RL 的训练方法、编程、工具调用、搜索、电脑操作与专业工作五类 Agent 评测、开源训练系统，以及办公与机器人任务的 SFT、GRPO、评测和操作演示。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="./assets/katex/katex.min.css">
-<link rel="stylesheet" href="./styles.css?v=26">
+<link rel="stylesheet" href="./styles.css?v=27">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -2950,27 +2950,27 @@ if lower.reached:
 
 <section class="chapter rua" id="rua-demo">
 <h2 data-anchor="rua-demo">Demo · 机械臂操作对照<a class="heading-link" href="#rua-demo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">前三段视频选自只有 RL 成功的 144 道题，左边是 SFT，右边是从同一份权重继续训练的 RL 模型。我们把两个模型记录的底层动作放回同一个 LIBERO-PRO 初始场景，按每秒 20 个仿真步同步播放。用进度条停在松开夹爪的一刻，看看物体最终落在哪里。</p>
+<p class="lead">前三段视频选自只有 RL 成功的 144 道题，左边是 SFT，右边是从同一份权重继续训练的 RL 模型。我们把两个模型记录的底层动作放回同一个 LIBERO-PRO 初始场景，按每秒 20 个仿真步同步播放。画面会自动静音循环。点击画面可暂停，再拖动进度条查看松开夹爪的瞬间。</p>
 <h3 id="rua-bowl" data-anchor="rua-bowl">把碗放到盘子上<a class="heading-link" href="#rua-bowl" aria-label="小节链接" title="小节链接">¶</a></h3>
-<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video controls muted loop playsinline preload="none" poster="./assets/rua/bowl.jpg" aria-label="放碗对照，左侧未达标，右侧成功" src="./assets/rua/bowl.mp4"><a href="./assets/rua/bowl.mp4">打开视频</a></video><figcaption>两边都用了 6 轮。左侧 1,019 个输出 token，右侧 945 个。右侧在第 103 个仿真步首次达标。　<a href="./assets/rua/bowl.mp4">单独播放 ↗</a></figcaption></figure>
+<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video autoplay muted loop playsinline preload="none" poster="./assets/rua/bowl.jpg" aria-label="放碗对照，左侧未达标，右侧成功" data-src="./assets/rua/bowl.mp4"><a href="./assets/rua/bowl.mp4">打开视频</a></video><figcaption>两边都用了 6 轮。左侧 1,019 个输出 token，右侧 945 个。右侧在第 103 个仿真步首次达标。　<a href="./assets/rua/bowl.mp4">单独播放 ↗</a></figcaption></figure>
 <p>两边测出的碗中心相同。左侧向碗沿偏移 3.2 厘米，夹爪抬起后碗留在原处。右侧偏移 4.3 厘米，夹起碗，移动到盘子上方再放下。两个模型最终给出了相同的成功描述。<a href="#rua-loop">逐轮查看右侧的观测和代码</a>。</p>
 <p class="small">两次运行的抬升高度等参数也不同。这个例子说明相同的定位结果会产生不同的抓取程序，不能单凭这两次回放断定偏移量就是唯一原因。</p>
 <h3 id="rua-soup" data-anchor="rua-soup">把字母汤罐头放进篮子<a class="heading-link" href="#rua-soup" aria-label="小节链接" title="小节链接">¶</a></h3>
-<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video controls muted loop playsinline preload="none" poster="./assets/rua/soup.jpg" aria-label="辨认汤罐对照，左侧选错罐子，右侧选中蓝色罐子" src="./assets/rua/soup.mp4"><a href="./assets/rua/soup.mp4">打开视频</a></video><figcaption>位置互换场景。左侧用 9 轮放入了另一个罐子，右侧用 7 轮放入蓝色的字母汤罐头。　<a href="./assets/rua/soup.mp4">单独播放 ↗</a></figcaption></figure>
+<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video autoplay muted loop playsinline preload="none" poster="./assets/rua/soup.jpg" aria-label="辨认汤罐对照，左侧选错罐子，右侧选中蓝色罐子" data-src="./assets/rua/soup.mp4"><a href="./assets/rua/soup.mp4">打开视频</a></video><figcaption>位置互换场景。左侧用 9 轮放入了另一个罐子，右侧用 7 轮放入蓝色的字母汤罐头。　<a href="./assets/rua/soup.mp4">单独播放 ↗</a></figcaption></figure>
 <h3 id="rua-mug" data-anchor="rua-mug">放好杯子和布丁<a class="heading-link" href="#rua-mug" aria-label="小节链接" title="小节链接">¶</a></h3>
-<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video controls muted loop playsinline preload="none" poster="./assets/rua/mug.jpg" aria-label="依次放置白色杯子和巧克力布丁，右侧完成两个目标" src="./assets/rua/mug.mp4"><a href="./assets/rua/mug.mp4">打开视频</a></video><figcaption>语言改写场景。把白杯放在盘子上，再把巧克力布丁放到盘子右侧。两边都是 10 轮。左侧只放好了白杯，右侧在第 8 轮首次同时满足两个条件。　<a href="./assets/rua/mug.mp4">单独播放 ↗</a></figcaption></figure>
+<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video autoplay muted loop playsinline preload="none" poster="./assets/rua/mug.jpg" aria-label="依次放置白色杯子和巧克力布丁，右侧完成两个目标" data-src="./assets/rua/mug.mp4"><a href="./assets/rua/mug.mp4">打开视频</a></video><figcaption>语言改写场景。把白杯放在盘子上，再把巧克力布丁放到盘子右侧。两边都是 10 轮。左侧只放好了白杯，右侧在第 8 轮首次同时满足两个条件。　<a href="./assets/rua/mug.mp4">单独播放 ↗</a></figcaption></figure>
 <details><summary>回放和计时口径</summary><p>三段视频依次对应 <code>libero_goal_object_t8_s4</code>、<code>libero_object_swap_t0_s1</code>、<code>libero_10_lan_t6_s2</code>。我们核对了重放的首次达标步数和终局状态。较早结束的一侧保留最后一帧。这里没有模型等待时间，视频时长不能用来比较推理速度。</p></details>
 <h3 id="rua-dojo" data-anchor="rua-dojo">RoboDojo · 双臂平台上的单臂抓取<a class="heading-link" href="#rua-dojo" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>换到 RoboDojo 的 ARX X5 双臂仿真环境后，我们用 LIBERO 上训练的 4B SFT 第 183 步模型做了一次抓取。观察右侧腕部镜头，右手夹爪先对准木雕猫头鹰。再看左侧全景，目标离开桌面，抬升了 10 厘米。模拟器判定成功。</p>
-<figure class="rua-fig rua-movie"><video controls muted loop playsinline preload="none" poster="./assets/rua/robodojo.jpg" aria-label="RoboDojo 抓取木雕猫头鹰的全景和腕部镜头" src="./assets/rua/robodojo.mp4"></video><figcaption>同一次操作的两个视角，4 倍速回放。画面中的时钟显示实际策略用时，全程 131.53 秒。　<a href="./assets/rua/robodojo.mp4">单独播放 ↗</a></figcaption></figure>
+<figure class="rua-fig rua-movie"><video autoplay muted loop playsinline preload="none" poster="./assets/rua/robodojo.jpg" aria-label="RoboDojo 抓取木雕猫头鹰的全景和腕部镜头" data-src="./assets/rua/robodojo.mp4"></video><figcaption>同一次操作的两个视角，4 倍速回放。画面中的时钟显示实际策略用时，全程 131.53 秒。　<a href="./assets/rua/robodojo.mp4">单独播放 ↗</a></figcaption></figure>
 <h3 id="rua-streaming" data-anchor="rua-streaming">推理实验：边生成代码边执行<a class="heading-link" href="#rua-streaming" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>下面单独看执行方式。两侧固定使用 4B SFT 第 183 步权重和 VLM 加深度过滤定位。左边等模型写完整段 Python，右边在解析出一条可执行语句后就交给执行器，后续代码生成和机械臂运动可以重叠。</p>
-<figure class="rua-fig rua-movie"><video controls muted loop playsinline preload="none" poster="./assets/rua/streaming.jpg" aria-label="4B 串行与流式执行的牛奶任务" src="./assets/rua/streaming.mp4"><a href="./assets/rua/streaming.mp4">打开视频</a></video><figcaption>牛奶入篮，两边都成功。计时从策略推理开始，按原速播放。流式首次下发运动指令提前 0.72 秒，整题策略耗时减少 2.38 秒。　<a href="./assets/rua/streaming.mp4">单独播放 ↗</a></figcaption></figure>
+<figure class="rua-fig rua-movie"><video autoplay muted loop playsinline preload="none" poster="./assets/rua/streaming.jpg" aria-label="4B 串行与流式执行的牛奶任务" data-src="./assets/rua/streaming.mp4"><a href="./assets/rua/streaming.mp4">打开视频</a></video><figcaption>牛奶入篮，两边都成功。计时从策略推理开始，按原速播放。流式首次下发运动指令提前 0.72 秒，整题策略耗时减少 2.38 秒。　<a href="./assets/rua/streaming.mp4">单独播放 ↗</a></figcaption></figure>
 <div class="scroll"><table class="work-num"><thead><tr><th>策略耗时</th><th>牛奶入篮</th><th>黑碗上盘</th><th>汤罐入篮</th></tr></thead><tbody><tr><td>串行</td><td>20.03 秒</td><td>21.47 秒</td><td>16.89 秒</td></tr><tr><td>流式</td><td>17.65 秒</td><td>21.67 秒</td><td>22.18 秒</td></tr></tbody></table></div>
 <p>三组任务每种模式各跑一次，六次都成功。牛奶任务节省了时间，黑碗几乎持平。汤罐任务中流式策略用了 9 轮，比串行多两轮，整题反而更慢。</p>
 <h3 id="rua-redirect" data-anchor="rua-redirect">语音改令 · 夹起牛奶后改变放置位置<a class="heading-link" href="#rua-redirect" aria-label="小节链接" title="小节链接">¶</a></h3>
 <p>先说「把牛奶放进篮子」，再改成「放在篮子前方 15 厘米的桌面上」。注意看夹爪松开了几次。左边把新指令排队，先松手把牛奶放进篮子，再抓出来。右边在运送途中取消未执行的动作，直接把牛奶放到新位置。</p>
-<figure class="rua-fig rua-movie"><video controls muted loop playsinline preload="none" poster="./assets/rua/rl35-redirect.jpg" aria-label="自训 4B RL 第 35 步，左侧排队处理，右侧中途改令" src="./assets/rua/rl35-redirect.mp4"><track kind="captions" srclang="zh" label="中文" src="./assets/rua/rl35-redirect.zh.vtt"><a href="./assets/rua/rl35-redirect.mp4">打开视频</a></video><figcaption>4B RL 第 35 步 · 同一 LIBERO 初始场景 · 2 倍速。左侧用英语改令，右侧用普通话并补充坐标方向。计时从推理开始，取消静音可听英文配音。　<a href="./assets/rua/rl35-redirect.mp4">单独播放 ↗</a></figcaption></figure>
+<figure class="rua-fig rua-movie"><video autoplay muted loop playsinline preload="none" poster="./assets/rua/rl35-redirect.jpg" aria-label="自训 4B RL 第 35 步，左侧排队处理，右侧中途改令" data-src="./assets/rua/rl35-redirect.mp4"><track kind="captions" srclang="zh" label="中文" src="./assets/rua/rl35-redirect.zh.vtt"><a href="./assets/rua/rl35-redirect.mp4">打开视频</a></video><figcaption>4B RL 第 35 步 · 同一 LIBERO 初始场景 · 2 倍速。左侧用英语改令，右侧用普通话并补充坐标方向。计时从推理开始，取消静音可听英文配音。　<a href="./assets/rua/rl35-redirect.mp4">单独播放 ↗</a></figcaption></figure>
 <p>回放底层动作后，我们检查了牛奶与桌面的接触状态，并沿篮子朝向主相机的方向测量落点。两边的牛奶都直立在桌上，左侧距篮子中心 14.54 厘米，右侧 14.38 厘米。</p>
 <details><summary>录制方式与原始指令</summary><p>两次运行均由我们训练的 4B RL 策略流式生成代码，定位使用 4B SFT 第 183 步模型和深度过滤。我们把预录语音按正常语速送入实时识别模块。左侧在推理开始后 4.33 秒播放第二句，右侧在 6.26 秒播放。英文配音与中文字幕按右侧时间对齐，简述了任务目标。</p>
 <p>左侧识别文本为「Actually put it on the table, 15 cm in front of the basket.」<br>右侧识别文本为「把牛奶放在篮子前面的桌面上,第二个坐标比篮子中心大十五厘米。」</p>
@@ -3017,6 +3017,6 @@ if lower.reached:
   <ul class="search-results" aria-label="搜索结果" id="search-results"></ul>
 </dialog>
 <script src="./assets/katex/katex.min.js"></script>
-<script src="./script.js?v=14"></script>
+<script src="./script.js?v=15"></script>
 </body>
 </html>

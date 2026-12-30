@@ -1439,9 +1439,12 @@ table.wide-first th:first-child {
 }
 .rua-step { display:grid; align-items:start; grid-template-columns: 42% minmax(0,1fr); gap:1.2rem; }
 .rua-step img, .rua-movie video { display:block; border-radius:.36rem; width:100%; height:auto; }
+.rua-movie video:not([controls]) { cursor:pointer; }
+.rua-movie .replay-controls { border:0; padding:0; background:none; color:var(--link); font:inherit; margin-inline-end:1em; }
+.rua-movie .replay-controls:hover { text-decoration:underline; }
 .rua-movie video { background:#101017; aspect-ratio:8/3; }
-.rua-movie video[src$="streaming.mp4"] { aspect-ratio:1872/608; }
-.rua-movie video[src$="redirect.mp4"] { aspect-ratio:16/9; }
+.rua-movie video[data-src$="streaming.mp4"] { aspect-ratio:1872/608; }
+.rua-movie video[data-src$="redirect.mp4"] { aspect-ratio:16/9; }
 .rua-step p { margin:.38rem 0; font-size:.915rem; line-height:1.65; }
 .rua-step pre { font-size:.78rem; padding:.8rem .6rem; margin:.55rem 0; }
 .rua-step .copy-button { position:static; float:right; margin:.32rem .38rem 0 .18rem; }
@@ -1497,4 +1500,4 @@ table.wide-first th:first-child {
   .rua-step,.rua-movie,.rua-series { break-inside:avoid; }
 }
 
-.rua-movie video[src$="robodojo.mp4"] { aspect-ratio:1088 / 460; }
+.rua-movie video[data-src$="robodojo.mp4"] { aspect-ratio:1088 / 460; }

@@ -222,38 +222,70 @@
     buttons.forEach((button, i) => button.addEventListener("click", () => show(i)));
     show(0);
   }
-  // Autoplay only visible examples. Leave manually paused clips alone.
-  const replays = [...document.querySelectorAll(".rua-movie video")];
+  // Keep clips off the network until their chapter and frame are visible.
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const visible = new Set();
   const manual = new WeakSet();
-  function refreshReplays() {
-    for (const v of replays) {
-      if (!visible.has(v) || document.hidden || v.closest("[hidden]")) {
-        if (!v.paused) v.pause();
-      } else if (!manual.has(v) && !reduced.matches && v.paused && v.muted) {
-        v.play().catch(() => {}); // Controls remain available if autoplay is blocked.
-      }
+  function refreshReplay(v) {
+    const active = visible.has(v) && !document.hidden && !v.closest("[hidden]");
+    v.autoplay = active && !reduced.matches && !manual.has(v) && v.muted;
+    if (!active) {
+      v.pause();
+      return;
     }
-  }
-  if ("IntersectionObserver" in window) {
-    const observer = new IntersectionObserver(entries => {
-      for (const e of entries) {
-        if (e.intersectionRatio >= 0.45) visible.add(e.target);
-        else visible.delete(e.target);
-      }
-      refreshReplays();
-    }, {threshold: [0, 0.45]});
-    for (const v of replays) {
-      v.muted = true;
-      v.addEventListener("pause", () => {
-        if (visible.has(v) && !document.hidden && !v.closest("[hidden]")) manual.add(v);
+    if (!v.hasAttribute("src")) v.src = v.dataset.src;
+    if (v.autoplay && v.paused) {
+      v.play().catch(() => {
+        if (v.autoplay && v.paused) v.controls = true;
       });
-      v.addEventListener("play", () => manual.delete(v));
-      observer.observe(v);
-    }
-    document.addEventListener("visibilitychange", refreshReplays);
+    } else if (v.paused) v.controls = true;
   }
+
+  const observer = "IntersectionObserver" in window && new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) visible.add(entry.target);
+      else visible.delete(entry.target);
+      refreshReplay(entry.target);
+    }
+  });
+  const replays = [...document.querySelectorAll("#rua-demo .rua-movie video")];
+  for (const v of replays) {
+    v.muted = true;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "replay-controls";
+    function syncControls() {
+      toggle.textContent = v.controls ? "隐藏控件" : "显示控件";
+      toggle.setAttribute("aria-pressed", String(v.controls));
+    }
+    toggle.addEventListener("click", () => { v.controls = !v.controls; });
+    new MutationObserver(syncControls).observe(v, {attributes:true, attributeFilter:["controls"]});
+    syncControls();
+    v.closest("figure").querySelector("figcaption a").before(toggle);
+    v.addEventListener("click", () => {
+      if (v.controls) return;
+      v.pause();
+      v.controls = true;
+    });
+    v.addEventListener("pause", () => {
+      if (visible.has(v) && !document.hidden && !v.closest("[hidden]") && v.paused && !reduced.matches) {
+        manual.add(v);
+        v.autoplay = false;
+      }
+    });
+    v.addEventListener("play", () => {
+      manual.delete(v);
+      if (visible.has(v)) refreshReplay(v);
+    });
+    if (observer) observer.observe(v);
+    else visible.add(v);
+  }
+  const refreshReplays = () => replays.forEach(refreshReplay);
+  document.addEventListener("visibilitychange", refreshReplays);
+  reduced.addEventListener("change", () => {
+    if (reduced.matches) visible.forEach(v => v.pause());
+    refreshReplays();
+  });
 
   function route(focus = false) {
     const id = fragment();
@@ -262,9 +294,9 @@
     const changed = page !== currentPage;
     if (changed) {
       const index = pages.indexOf(page);
-      currentPage?.querySelectorAll("video").forEach(video => video.pause());
       currentPage = page;
       pages.forEach(section => { section.hidden = section !== page; });
+      if (!observer || page.id !== "rua-demo") refreshReplays();
       renderEquations(page);
       homeTop.hidden = page.id !== "sources";
       chapterLinks.forEach(link => {
