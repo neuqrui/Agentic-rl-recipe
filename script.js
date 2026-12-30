@@ -209,6 +209,26 @@
 
   window.addEventListener("beforeprint", () => pages.forEach(renderEquations));
 
+  // A trajectory and a score comparison each have a local panel selector.
+  for (const group of document.querySelectorAll(".rua-choices")) {
+    const buttons = [...group.querySelectorAll("button")];
+    const panels = [...group.parentElement.querySelectorAll(".rua-step, .rua-series")];
+    const show = index => {
+      panels.forEach((panel, i) => {
+        panel.hidden = i !== index;
+        buttons[i].setAttribute("aria-pressed", String(i === index));
+      });
+    };
+    buttons.forEach((button, i) => button.addEventListener("click", () => show(i)));
+    show(0);
+  }
+  const replays = document.querySelectorAll(".rua-movie video");
+  for (const replay of replays) {
+    replay.addEventListener("play", () => {
+      for (const other of replays) if (other !== replay) other.pause();
+    });
+  }
+
   function route(focus = false) {
     const id = fragment();
     const target = id ? document.getElementById(id) : null;
@@ -216,6 +236,7 @@
     const changed = page !== currentPage;
     if (changed) {
       const index = pages.indexOf(page);
+      currentPage?.querySelectorAll("video").forEach(video => video.pause());
       currentPage = page;
       pages.forEach(section => { section.hidden = section !== page; });
       renderEquations(page);
