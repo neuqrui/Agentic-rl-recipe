@@ -222,11 +222,37 @@
     buttons.forEach((button, i) => button.addEventListener("click", () => show(i)));
     show(0);
   }
-  const replays = document.querySelectorAll(".rua-movie video");
-  for (const replay of replays) {
-    replay.addEventListener("play", () => {
-      for (const other of replays) if (other !== replay) other.pause();
-    });
+  // Autoplay only visible examples. Leave manually paused clips alone.
+  const replays = [...document.querySelectorAll(".rua-movie video")];
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const visible = new Set();
+  const manual = new WeakSet();
+  function refreshReplays() {
+    for (const v of replays) {
+      if (!visible.has(v) || document.hidden || v.closest("[hidden]")) {
+        if (!v.paused) v.pause();
+      } else if (!manual.has(v) && !reduced.matches && v.paused && v.muted) {
+        v.play().catch(() => {}); // Controls remain available if autoplay is blocked.
+      }
+    }
+  }
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (e.intersectionRatio >= 0.45) visible.add(e.target);
+        else visible.delete(e.target);
+      }
+      refreshReplays();
+    }, {threshold: [0, 0.45]});
+    for (const v of replays) {
+      v.muted = true;
+      v.addEventListener("pause", () => {
+        if (visible.has(v) && !document.hidden && !v.closest("[hidden]")) manual.add(v);
+      });
+      v.addEventListener("play", () => manual.delete(v));
+      observer.observe(v);
+    }
+    document.addEventListener("visibilitychange", refreshReplays);
   }
 
   function route(focus = false) {

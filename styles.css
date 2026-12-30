@@ -1496,3 +1496,5 @@ table.wide-first th:first-child {
   .rua-series[hidden] { display:block !important; }
   .rua-step,.rua-movie,.rua-series { break-inside:avoid; }
 }
+
+.rua-movie video[src$="robodojo.mp4"] { aspect-ratio:1088 / 460; }
