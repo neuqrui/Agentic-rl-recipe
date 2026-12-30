@@ -1501,3 +1501,20 @@ table.wide-first th:first-child {
 }
 
 .rua-movie video[data-src$="robodojo.mp4"] { aspect-ratio:1088 / 460; }
+
+.rua-paradigms tbody th { background:var(--surface); }
+@container (max-width:42rem) {
+  .rua :is(.rua-paradigms,.rua-methods) { display:block; min-width:0; }
+  .rua :is(.rua-paradigms,.rua-methods) thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .rua :is(.rua-paradigms,.rua-methods) tbody { display:block; }
+  .rua :is(.rua-paradigms,.rua-methods) tbody tr { display:grid; padding-bottom:.55rem; }
+  .rua :is(.rua-paradigms,.rua-methods) tbody tr+tr { border-top:1px solid var(--line); }
+  .rua :is(.rua-paradigms,.rua-methods) tbody :is(th,td) { width:auto; border:0; padding:.35rem .75rem; }
+  .rua-paradigms br { display:none; }
+  .rua-paradigms th a { margin-right:.55em; }
+  .rua .rua-methods td { display:grid; grid-template-columns:5em minmax(0,1fr); gap:.6rem; }
+  .rua-methods td::before { color:var(--muted); }
+  .rua-methods td:nth-child(2)::before { content:"感知与定位"; }
+  .rua-methods td:nth-child(3)::before { content:"每轮输出"; }
+  .rua-methods td:nth-child(4)::before { content:"训练与部署"; }
+}
