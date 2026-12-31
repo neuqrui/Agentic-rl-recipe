@@ -7,7 +7,7 @@
 <meta name="description" content="长程 Agent RL 的训练方法、编程、工具调用、搜索、电脑操作与专业工作五类 Agent 评测、开源训练系统，以及办公与机器人任务的 SFT、GRPO、评测和操作演示。">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23523a94'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='SFMono-Regular,Consolas,monospace' font-size='26' font-weight='700'%3ERL%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="./assets/katex/katex.min.css">
-<link rel="stylesheet" href="./styles.css?v=28">
+<link rel="stylesheet" href="./styles.css?v=29">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -93,13 +93,13 @@
 <a class="chapter-link" data-order="04" href="#practice-rl">Harness RL</a>
 <a class="chapter-link" data-order="05" href="#practice-eval">评测与分析</a>
 </details>
-<details class="algo-menu" open><summary>RUA 后训练</summary>
-<a class="chapter-link" data-order="01" href="#rua-overview">实验概览</a>
-<a class="chapter-link" data-order="02" href="#rua-synthesis">数据合成</a>
-<a class="chapter-link" data-order="03" href="#rua-sft">Multi-turn SFT</a>
-<a class="chapter-link" data-order="04" href="#rua-rl">Harness RL</a>
-<a class="chapter-link" data-order="05" href="#rua-eval">评测与分析</a>
-<a class="chapter-link" data-order="06" href="#rua-demo">Demo 操作对照</a>
+<details class="algo-menu" lang="en" open><summary>RUA Post-Training</summary>
+<a class="chapter-link" data-order="01" href="#rua-overview">Robot-use agents</a>
+<a class="chapter-link" data-order="02" href="#rua-interface">Perception and control</a>
+<a class="chapter-link" data-order="03" href="#rua-sft">Supervised fine-tuning</a>
+<a class="chapter-link" data-order="04" href="#rua-rl">Online RL</a>
+<a class="chapter-link" data-order="05" href="#rua-eval">Evaluation</a>
+<a class="chapter-link" data-order="06" href="#rua-demo">Robot demos</a>
 </details>
 </div>
 <div class="nav-group"><h2>复习</h2>
@@ -2838,204 +2838,244 @@ df -h "$(docker info --format '{{.DockerRootDir}}')"</code></pre>
 <p>因此，在这四个 checkpoint 中，如果关注标准 OfficeQA-Pro 或 Office 文件的全量交付得分，我们会选 Step 98。固定使用 OpenCode 跑 OfficeQA-Pro 时，Step 31 的正确数最高。对于已经在 SFT 见过的 MCP 任务，SFT v3 仍保留最高的均分和满分数。</p>
 <p class="refs"><a href="https://github.com/neuqrui/agent-data-synthesis/tree/main/general-work/eval">四组评测入口</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/general-work/results/scores.csv">1,276 条逐题记录</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/general-work/eval/summarize.py">汇总脚本</a> · <a href="https://github.com/neuqrui/agent-data-synthesis/blob/main/general-work/eval/compare.py">逐题对比</a></p>
 </section>
-<section class="chapter rua" id="rua-overview">
-<h2 data-anchor="rua-overview">RUA 后训练 · 实验概览<a class="heading-link" href="#rua-overview" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead"><strong>Robot-Use Agent (RUA)</strong> 是通过机器人接口完成任务的智能体. 视觉语言模型读取人的指令, 相机图像和机器人状态, 给出操作指令或一段程序. 机器人执行后, 模型根据新画面和执行结果调整后续动作. 这一过程持续到模型提交结果或用完交互预算.</p>
-<p>在<a href="#practice-overview">办公任务</a>里, 模型可以运行脚本, 再查看生成的表格. 换成机械臂, 模型可以调用 <code>move_to</code> 移动夹爪, 再看腕部相机拍到的物体. 两种任务都用多轮交互来训练策略. 在机器人任务中, 策略还要把图像中的物体位置转换成机械臂能执行的动作.</p>
-<h3 id="rua-paradigms" data-anchor="rua-paradigms">VLA, WAM 与 RUA<a class="heading-link" href="#rua-paradigms" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以「拿起桌上的杯子」为例. 从夹爪接近杯子到闭合抬升, 三种方法的区别主要体现在<strong>模型输出的内容和执行系统承担的工作</strong>.</p>
-<div class="scroll"><table class="rua-paradigms"><thead><tr><th>方法</th><th>模型输出</th><th>抓取杯子时的例子</th></tr></thead><tbody>
-<tr><th scope="row"><a href="https://arxiv.org/abs/2406.09246">VLA</a><br>Vision-Language-Action</th><td>根据图像和指令预测机器人动作.</td><td>OpenVLA 预测末端位置和姿态的变化量, 以及夹爪的开合状态.</td></tr>
-<tr><th scope="row"><a href="https://arxiv.org/abs/2602.15922">WAM</a><br>World Action Model</th><td>联合预测动作和未来的环境状态.</td><td>DreamZero 同时预测机械臂的动作和接下来的视频帧, 包括杯子随夹爪移动的画面.</td></tr>
-<tr><th scope="row"><a href="https://arxiv.org/abs/2610.01939">RUA</a><br>Robot-Use Agent</th><td>生成机器人接口能执行的指令或程序.</td><td>PyRUA 可以先定位杯子, 再写出移动和闭爪的代码, 根据返回值决定是否抬起.</td></tr>
+<section class="chapter rua" id="rua-overview" lang="en">
+<h2 data-anchor="rua-overview">Training a 4B robot-use agent<a class="heading-link" href="#rua-overview" aria-label="Section link" title="Section link">¶</a></h2>
+<p class="lead">A <strong>robot-use agent (RUA)</strong> controls a robot through a software interface. A vision-language model reads the instruction, camera images and robot state, then issues a command or writes a short program. After execution, the model uses the resulting observations to decide what to do next.</p>
+<p>We study whether online reinforcement learning (RL) improves a 4B model’s ability to write manipulation programs. We first fine-tune Qwen3.5-4B on 990 successful demonstrations from the LIBERO simulator. We then train the policy on variations of those tasks using a binary reward for successful completion. On <a href="#rua-eval">LIBERO-PRO</a>, online RL raises the success rate from <strong>51.88% to 63.63%</strong>, a gain of 11.75 percentage points.</p>
+<div class="work-links"><a href="#rua-loop">Explore one trajectory</a><a href="#rua-results">Compare results</a><a href="#rua-demo">Watch the demos</a><a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/harness-rl/training/rua">Training code ↗</a></div>
+
+<h3 id="rua-paradigms" data-anchor="rua-paradigms">VLA, WAM and RUA<a class="heading-link" href="#rua-paradigms" aria-label="Section link" title="Section link">¶</a></h3>
+<p>Vision-language-action (VLA) models and world action models (WAMs) differ in what they predict. The term RUA describes how an agent interacts with a robot. These choices can coexist. An agent can, for example, invoke a VLA policy to execute a grasp.</p>
+<div class="scroll"><table class="rua-paradigms">
+<thead><tr><th>Approach</th><th>Model output</th><th>Example</th></tr></thead>
+<tbody>
+<tr><th scope="row">VLA</th><td>Robot actions conditioned on vision and language</td><td><a href="https://arxiv.org/abs/2406.09246">OpenVLA</a> predicts changes in gripper position, orientation and opening.</td></tr>
+<tr><th scope="row">WAM</th><td>Actions and the visual consequences of those actions</td><td><a href="https://arxiv.org/abs/2602.15922">DreamZero</a> jointly predicts robot motion and future video frames.</td></tr>
+<tr><th scope="row">RUA</th><td>Commands or programs for a robot interface</td><td><a href="https://arxiv.org/abs/2610.01939">PyRUA-Lean</a> can execute a Python program and return images and tool outputs to the model.</td></tr>
 </tbody></table></div>
-<p>VLA 和 WAM 描述模型学习预测的内容, RUA 描述智能体怎样使用机器人. 这些方法可以组合. 例如 <a href="https://arxiv.org/abs/2610.01939">PyRUA-Lean</a> 可以把一个训练好的 VLA 封装成技能, 由上层模型决定何时调用, 再检查执行结果.</p>
-<h3 id="rua-related" data-anchor="rua-related">RUA 的两种常见实现<a class="heading-link" href="#rua-related" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p><strong>Native RUA</strong> 由模型直接从图像和机器人状态估计目标位置, 输出末端目标位姿或动作增量. <strong>Tool-use RUA</strong> 允许模型调用定位等辅助工具, 再根据返回的坐标安排动作. 两种做法都需要底层控制器驱动机械臂.</p>
-<p>是否借助视觉工具, 和一次回复能执行多少个动作, 是两个独立的设计选择. 例如, 把动作写成 Python 后, 程序可以检查夹爪是否到位, 再决定是否闭合. 这种判断只需要读一个返回值, 可以省去一次模型调用.</p>
-<div class="scroll"><table class="rua-methods"><thead><tr><th>工作</th><th>感知与定位</th><th>每轮输出</th><th>训练或部署重点</th></tr></thead><tbody>
-<tr><th scope="row"><a href="https://arxiv.org/abs/2611.18562">PEAR</a></th><td>模型从相机图像和机械臂状态直接定位</td><td>目标位姿和夹爪状态</td><td>27B 模型在模拟器中按任务难度分阶段做 RL, 只用任务成败作为奖励</td></tr>
-<tr><th scope="row"><a href="https://arxiv.org/abs/2612.21840">TurboRUA</a></th><td>4B 模型读取多视角图像和机器人状态</td><td>JSON 格式的增量动作</td><td>混合教师, 专家和学生轨迹做 SFT, 再用任务进度和效率等奖励做在线 RL</td></tr>
-<tr><th scope="row"><a href="https://dagroup-pku.github.io/PyRUA-Lean/coder/">PyRUA-Coder 1.0</a></th><td>可调用分割和三维定位工具</td><td>带条件判断的 Python 程序</td><td>让 27B 模型在代码注释中保留计划和预期, 在 LIBERO 和 RoboDojo 上做 RL</td></tr>
-<tr><th scope="row"><a href="https://dagroup-pku.github.io/pyrua-duplex/">PyRUA-Duplex</a></th><td>沿用 Coder 的工具, 支持运动中更新目标</td><td>逐条执行已生成的完整语句</td><td>固定模型权重, 让代码生成与机械臂运动并行, 支持中途改令</td></tr>
+
+<h3 id="rua-related" data-anchor="rua-related">Native and tool-use agents<a class="heading-link" href="#rua-related" aria-label="Section link" title="Section link">¶</a></h3>
+<p>We classify agents by <strong>how they locate the target</strong>. In a native RUA, the policy infers where to move from images and robot state. A tool-use RUA can query an external perception system for the target’s position. Both rely on a controller to move the arm.</p>
+<div class="scroll"><table class="rua-methods">
+<thead><tr><th>Work</th><th>RUA type</th><th>Action interface</th><th>Training approach</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="https://arxiv.org/abs/2611.18562">PEAR</a></th><td>Native</td><td>Target gripper pose and opening</td><td>Curriculum RL with binary task rewards for a 27B policy</td></tr>
+<tr><th scope="row"><a href="https://arxiv.org/abs/2612.21840">TurboRUA</a></th><td>Native</td><td>Incremental motion and gripper commands in JSON</td><td>Supervised training on mixed trajectories followed by online RL for a 4B policy</td></tr>
+<tr><th scope="row"><a href="https://dagroup-pku.github.io/PyRUA-Lean/coder/">PyRUA-Coder 1.0</a></th><td>Tool-use</td><td>Python programs that call perception and motion tools</td><td>RL on LIBERO and RoboDojo for a 27B policy</td></tr>
 </tbody></table></div>
-<h3 id="rua-experiment" data-anchor="rua-experiment">我们的 4B 训练实验<a class="heading-link" href="#rua-experiment" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>我们沿用 PyRUA-Coder 的工具和 Python 接口, 训练 Qwen3.5-4B 完成桌面操作. 视觉工具负责给出物体的三维位置, <strong>4B 策略负责选抓点, 编排动作, 再根据反馈调整程序</strong>. 执行环境 (harness) 保存 Python 变量, 调用控制器, 并将程序返回值和新的观测送回模型.</p>
-<p>我们先用 27B 教师在标准 LIBERO 中采集示范, 用其中 990 条对 4B 做多轮 SFT. 从第一个 epoch 的权重出发, 再让 4B 在 LIBERO-PRO 的扰动场景中自行尝试, 用模拟器的终局奖励做在线 RL. 在相同的 800 个初始场景中, 预算内完成任务的数量从 415 增至 509, 成功率提高了 11.75 个百分点.</p>
-<div class="work-links"><a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/harness-rl/training/rua">训练代码</a><a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/rua_console">控制台源码</a><a href="#rua-synthesis">示范与场景划分</a><a href="#rua-eval">逐题评测</a><a href="#rua-demo">操作回放 →</a></div>
-<h3 id="rua-grounding" data-anchor="rua-grounding">从相机图像到抓取坐标<a class="heading-link" href="#rua-grounding" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以下面的放碗任务为例. 策略先调用 <code>robo.locate('the bowl')</code>. 工具把主相机的 RGB 图像和物体描述交给 SAM 3, 得到碗的分割掩码. 对掩码内的像素, 工具结合深度和相机内参反投影出三维点, 再用相机外参将它们转换到机器人坐标系. 过滤掉机械臂和支撑面等无关点后, 工具返回物体中心, 顶部高度和宽度等几何量, 长度单位为米.</p>
-<p><strong>物体中心和抓取点是两个不同的位置.</strong> 碗中心上方是空的, 夹爪要捏住碗沿, 策略就要从中心向外偏移. 这次模型把横坐标减去 <code>0.043</code>, 对应沿 x 轴负方向移动 4.3 厘米. 底层控制器再把 <code>move_to</code> 的目标位姿转换成连续的仿真动作.</p>
-<h3 id="rua-loop" data-anchor="rua-loop">一次完整交互 · 把碗放到盘子上<a class="heading-link" href="#rua-loop" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>下面是 RL 第 35 步模型的一次成功轨迹. 每个标签对应一次模型回复. 第一轮用两个工具调用定位物体, 第三轮用一段程序完成下探, 闭爪和抬升. 因此, 模型回复轮数, 工具调用次数和仿真步数各有不同.</p>
-<figure class="rua-fig"><div class="rua-walk"><div class="rua-choices" role="group" aria-label="选择模型交互轮次"><button type="button" aria-pressed="true" data-turn="1">1 定位</button><button type="button" aria-pressed="false" data-turn="2">2 接近</button><button type="button" aria-pressed="false" data-turn="3">3 抓取</button><button type="button" aria-pressed="false" data-turn="4">4 搬运</button><button type="button" aria-pressed="false" data-turn="5">5 放下</button><button type="button" aria-pressed="false" data-turn="6">6 结束</button></div><div class="rua-step"><div><img src="./assets/rua/step-1.jpg" loading="lazy" alt="主相机，定位碗和盘子" width="640" height="480"><small>第 1 轮 · 主相机</small></div>
-<div><strong>定位碗和盘子</strong><p>先根据俯视图查两个物体的位置. 两次定位都在同一轮完成, 机械臂还没动.</p><pre><code>bowl = robo.locate('the bowl')
-plate = robo.locate('the plate')</code></pre><p class="rua-feedback">碗中心 (−0.0043, 0.1129, 0.8038) m, 顶部高度 0.8426 m.</p></div></div>
-<div class="rua-step"><div><img src="./assets/rua/step-3.jpg" loading="lazy" alt="腕部相机，把抓点移到碗沿" width="640" height="480"><small>第 2 轮 · 腕部相机</small></div>
-<div><strong>把抓点移到碗沿</strong><p>模型把抓点从碗中心沿 x 轴负方向移了 4.3 厘米, 先让张开的夹爪停在碗口上方 10 厘米, 再看腕部图.</p><pre><code>bx, by, bz = bowl.center_xyz
+
+<h3 id="rua-experiment" data-anchor="rua-experiment">Our experimental design<a class="heading-link" href="#rua-experiment" aria-label="Section link" title="Section link">¶</a></h3>
+<p>We adopt the tool-use interface of PyRUA-Coder 1.0. The perception tool estimates the object’s geometry. The policy selects a grasp point, plans the sequence of motions and decides whether to retry. A Python runtime preserves variables between turns and returns execution feedback.</p>
+<p>We compare the <a href="#rua-sft">supervised policy</a> with the same policy after <a href="#rua-rl">online RL</a>, keeping the tools and interaction budget fixed. A separate <a href="#rua-streaming">inference experiment</a> changes when the runtime dispatches each command while holding the model weights fixed.</p>
+
+</section>
+
+<section class="chapter rua" id="rua-interface" lang="en">
+<h2 data-anchor="rua-interface">From pixels to robot actions<a class="heading-link" href="#rua-interface" aria-label="Section link" title="Section link">¶</a></h2>
+<p class="lead">A localization tool can estimate the center of a bowl, but the gripper needs to close around its rim. This difference between <strong>object location and grasp location</strong> determines which decisions the policy must learn.</p>
+<h3 id="rua-grounding" data-anchor="rua-grounding">From a segmentation mask to a 3D position<a class="heading-link" href="#rua-grounding" aria-label="Section link" title="Section link">¶</a></h3>
+<p>In our LIBERO experiments, the policy calls <code>robo.locate('the bowl')</code>. The tool combines the main camera image with the text query to estimate the bowl’s geometry in the robot’s coordinate frame.</p>
+<ol class="work-path">
+<li><strong>Segment the object</strong><span>SAM 3 takes the RGB image and the query “the bowl” and returns a mask of candidate pixels.</span></li>
+<li><strong>Recover 3D points</strong><span>For each masked pixel, the tool uses the depth map and camera intrinsics to recover a point in the camera frame.</span></li>
+<li><strong>Transform to the robot frame</strong><span>The camera extrinsics map the points into robot coordinates. After removing points on the arm and support surface, the tool estimates the object’s center, width and top height in meters.</span></li>
+</ol>
+<p>The policy chooses the grasp point from these measurements. In the example below, the gripper closes 4.3 cm from the estimated center in the negative x direction. The policy applies the same offset at the destination so that the bowl ends up centered on the plate.</p>
+
+<h3 id="rua-loop" data-anchor="rua-loop">A six-turn manipulation program<a class="heading-link" href="#rua-loop" aria-label="Section link" title="Section link">¶</a></h3>
+<p>One turn is one model response. A response can contain multiple tool calls, and a motion command can span many simulator steps. Select a turn to inspect the observation and the corresponding Python excerpt.</p>
+<figure class="rua-fig"><div class="rua-walk"><div class="rua-choices" role="group" aria-label="Policy turn"><button type="button" aria-pressed="true" data-turn="1">1 Locate</button><button type="button" aria-pressed="false" data-turn="2">2 Approach</button><button type="button" aria-pressed="false" data-turn="3">3 Grasp</button><button type="button" aria-pressed="false" data-turn="4">4 Carry</button><button type="button" aria-pressed="false" data-turn="5">5 Release</button><button type="button" aria-pressed="false" data-turn="6">6 Finish</button></div>
+<div class="rua-step"><div><img src="./assets/rua/step-1.jpg" loading="lazy" alt="Main camera. Bowl center (−0.0043, 0.1129, 0.8038) m. Top height 0.8426 m." width="640" height="480"><small>Turn 1 · Main camera</small></div>
+<div><strong>Locate the bowl and plate</strong><p>The policy queries both objects in the same turn. The arm remains stationary.</p><pre><code>bowl = robo.locate('the bowl')
+plate = robo.locate('the plate')</code></pre><p class="rua-feedback">Bowl center (−0.0043, 0.1129, 0.8038) m. Top height 0.8426 m.</p></div></div>
+<div class="rua-step"><div><img src="./assets/rua/step-3.jpg" loading="lazy" alt="Wrist camera. Step 17. The wrist view shows the rim below the gripper." width="640" height="480"><small>Turn 2 · Wrist camera</small></div>
+<div><strong>Approach the rim</strong><p>The policy sets a grasp point 4.3 cm from the center and positions the open gripper 10 cm above the rim.</p><pre><code>bx, by, bz = bowl.center_xyz
 rim = [bx - 0.043, by,
-       bowl.top_z - 0.012]</code></pre><p class="rua-feedback">第 17 个仿真步, 夹爪已到碗沿上方.</p></div></div>
-<div class="rua-step"><div><img src="./assets/rua/step-4.jpg" loading="lazy" alt="主相机，先确认到位，再闭合夹爪" width="640" height="480"><small>第 3 轮 · 主相机</small></div>
-<div><strong>先确认到位, 再闭合夹爪</strong><p>夹爪下探到碗口以下 1.2 厘米. 程序检查下探结果, 到位才闭合并抬起. 模型在同一轮里发出了三个连续动作.</p><pre><code>down = robo.move_to(rim, pitch=90,
+       bowl.top_z - 0.012]</code></pre><p class="rua-feedback">Step 17. The wrist view shows the rim below the gripper.</p></div></div>
+<div class="rua-step"><div><img src="./assets/rua/step-4.jpg" loading="lazy" alt="Main camera. Step 61. The bowl has cleared the table." width="640" height="480"><small>Turn 3 · Main camera</small></div>
+<div><strong>Close the gripper and lift</strong><p>The arm descends 1.2 cm below the top edge. The program closes the gripper and lifts only if the descent reaches its target.</p><pre><code>down = robo.move_to(rim, pitch=90,
     yaw=180, roll=0, gripper=robo.OPEN)
 if down.reached:
     robo.set_gripper('right', robo.CLOSE)
     robo.move_to([rim[0], rim[1], 1.02],
-                 gripper=robo.CLOSE)</code></pre><p class="rua-feedback">第 61 个仿真步, 主相机拍到碗已离开桌面.</p></div></div>
-<div class="rua-step"><div><img src="./assets/rua/step-5.jpg" loading="lazy" alt="主相机，让碗中心对准盘子" width="640" height="480"><small>第 4 轮 · 主相机</small></div>
-<div><strong>让碗中心对准盘子</strong><p>夹爪捏住的是碗沿. 搬运时要把抓取偏移量一起带过去, 否则夹爪到达盘子中心时, 碗心仍会偏离.</p><pre><code>px, py, pz = plate.center_xyz
+                 gripper=robo.CLOSE)</code></pre><p class="rua-feedback">Step 61. The bowl has cleared the table.</p></div></div>
+<div class="rua-step"><div><img src="./assets/rua/step-5.jpg" loading="lazy" alt="Main camera. Step 91. The bowl is above the plate." width="640" height="480"><small>Turn 4 · Main camera</small></div>
+<div><strong>Align the bowl with the plate</strong><p>The gripper holds the rim. Applying the same horizontal offset to the plate position aligns the center of the bowl with the center of the plate.</p><pre><code>px, py, pz = plate.center_xyz
 place_xy = [px - 0.043, py]
 carry = robo.move_to([*place_xy, 1.02],
-                     gripper=robo.CLOSE)</code></pre><p class="rua-feedback">第 91 个仿真步, 机械臂把碗送至盘子上方.</p></div></div>
-<div class="rua-step"><div><img src="./assets/rua/step-6.jpg" loading="lazy" alt="主相机，控制放下的高度" width="640" height="480"><small>第 5 轮 · 主相机</small></div>
-<div><strong>控制放下的高度</strong><p>用原抓点高度加上盘子高度, 再留 3 毫米余量. 下探到位后松开夹爪, 撤回机械臂, 重新观察桌面.</p><pre><code>place_z = rim[2] + plate.height_m + 0.003
+                     gripper=robo.CLOSE)</code></pre><p class="rua-feedback">Step 91. The bowl is above the plate.</p></div></div>
+<div class="rua-step"><div><img src="./assets/rua/step-6.jpg" loading="lazy" alt="Main camera. The goal first holds at step 103 and still holds at step 141." width="640" height="480"><small>Turn 5 · Main camera</small></div>
+<div><strong>Lower and release</strong><p>The policy adds the plate height and 3 mm of clearance to the original grasp height. The arm releases the bowl and retracts.</p><pre><code>place_z = rim[2] + plate.height_m + 0.003
 lower = robo.move_to([*place_xy, place_z],
                      gripper=robo.CLOSE)
 if lower.reached:
-    robo.set_gripper('right', robo.OPEN)</code></pre><p class="rua-feedback">第 103 步首次达标. 第 141 步执行完毕, 碗仍在盘子上.</p></div></div>
-<div class="rua-step"><div><img src="./assets/rua/step-6.jpg" loading="lazy" alt="最后一次观测，交给模拟器验收" width="640" height="480"><small>第 6 轮 · 最后一次观测</small></div>
-<div><strong>交给模拟器验收</strong><p>模型根据上一轮返回的图像报告完成. 模拟器独立检查碗与盘子的关系, 决定这条轨迹是否成功.</p><pre><code>finish(status="success", ...)</code></pre><p class="rua-feedback">共 6 轮回复, 945 个输出 token. 结束时环境仍满足目标.</p></div></div>
-</div>
-<figcaption>图 5.13　LIBERO-PRO 的一次真实评测, 任务编号 <code>libero_goal_object_t8_s4</code>. 点击各轮可查看当时的相机画面和简化代码, 最后一轮沿用上一轮的图像.</figcaption></figure>
-<p>第 3 轮的 <code>down.reached</code> 只表示夹爪到达了目标位置. 要确认碗是否随夹爪离开桌面, 模型还要看抬升后的图像. <a href="#rua-bowl">同一场景的两段回放</a>展示了这两种判断的区别.</p>
+    robo.set_gripper('right', robo.OPEN)</code></pre><p class="rua-feedback">The goal first holds at step 103 and still holds at step 141.</p></div></div>
+<div class="rua-step"><div><img src="./assets/rua/step-6.jpg" loading="lazy" alt="Last observation. Success after six responses and 945 output tokens." width="640" height="480"><small>Turn 6 · Last observation</small></div>
+<div><strong>Report completion</strong><p>The policy reads the last image and submits its decision. The simulator independently checks the final placement.</p><pre><code>finish(status="success",
+       summary=...)</code></pre><p class="rua-feedback">Success after six responses and 945 output tokens.</p></div></div>
+</div><figcaption>Figure 5.13. A LIBERO-PRO evaluation episode (<code>libero_goal_object_t8_s4</code>) from the RL policy at step 35. Code is abbreviated. The last turn reuses the previous image.</figcaption></figure>
+<p>The controller’s <code>down.reached</code> flag confirms that the gripper reached the requested pose. The image after lifting provides separate evidence that the grasp succeeded. The <a href="#rua-bowl">paired replay</a> shows how two policies used the same location estimate to attempt different grasps.</p>
+
 </section>
 
-<section class="chapter rua" id="rua-synthesis">
-<h2 data-anchor="rua-synthesis">RUA 数据合成<a class="heading-link" href="#rua-synthesis" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">办公任务先准备文档和业务环境, 再让教师执行. 机器人任务的指令, 物体布局和验收条件由 LIBERO 提供. 我们要采集的是教师如何在这些场景中做决策, 以及每次操作后环境返回了什么.</p>
-<p>SFT 需要一段完整的成功示范, RL 需要可以反复重置的初始场景. 因此我们分别保存<strong>多轮交互记录</strong>和<strong>场景索引</strong>. 前者包含教师给出的程序, 后者只指定任务和初始状态, 每次操作都由当前策略重新生成.</p>
-<h3 id="rua-collect" data-anchor="rua-collect">在标准 LIBERO 上采集教师示范<a class="heading-link" href="#rua-collect" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>我们让 <a href="https://dagroup-pku.github.io/PyRUA-Lean/coder/">PyRUA-Coder 1.0</a> 的 27B 模型在 Spatial, Object, Goal 和 Long 四个任务组上运行. 每组 10 个任务, 每个任务用编号 0–29 的 30 个初始状态各运行一次, 共 1,200 次.</p>
-<p>每次运行先重置模拟器, 再把任务说明, 图像和工具定义发给教师. 教师提交 Python 后, 执行器记录程序, 工具返回值和图像. 教师调用 <code>finish</code> 时, 我们把它报告的结果与模拟器的终局判定一起保存. <a href="https://github.com/neuqrui/Agent-RL-Atlas/blob/main/harness-rl/training/rua/collect.py">采集代码</a></p>
-<h3 id="rua-filter" data-anchor="rua-filter">按终局筛选示范<a class="heading-link" href="#rua-filter" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>以放碗为例, 如果碗已经落到盘子上, 但机械臂撤回时又把碗碰掉, 这条轨迹中途达标, 终局却失败了. 用它做完整示范会连同最后一次错误操作一起训练. 我们只保留结束时仍满足任务目标的成功轨迹.</p>
-<figure class="rua-fig"><div class="rua-flow"><div><b>1,200</b>教师尝试</div><div><b>1,042</b>终局验收通过</div><div><b>990</b>训练轨迹</div><div><b>52</b>验证轨迹</div></div><figcaption>图 5.14　另有 27 条曾短暂达标, 但结束时条件已不满足. 其余 131 条全程未达标. 这两类都不进入示范集.</figcaption></figure>
-<p>按任务组, 任务编号和初始状态去重后, 我们将 1,042 条示范分成 990 条训练轨迹和 52 条验证轨迹. 训练集包含 9,527 轮工具交互和 10,148 张图像. 同一轮程序可能请求多张图, 也可能只返回数值.</p>
-<p>筛选还改变了任务覆盖范围. 40 个任务中有 3 个没留下合格示范. 三个 SFT 检查点在这 3 个任务对应的 15 个测试场景中均未成功. 因此除了统计轨迹总数, 还要按任务检查哪些操作没有进入训练集.</p>
-<h3 id="rua-splits" data-anchor="rua-splits">LIBERO 与 LIBERO-PRO 的数据划分<a class="heading-link" href="#rua-splits" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>标准 LIBERO 用来采集示范和评估 SFT. LIBERO-PRO 在原任务上改变位置, 物体, 任务要求或指令表述, 用来做在线训练和泛化评测. 每一行的初始状态编号都在对应任务内使用.</p>
-<div class="scroll"><table><thead><tr><th>数据集</th><th>用途</th><th>初始状态编号</th><th>规模</th></tr></thead><tbody>
-<tr><td>LIBERO</td><td>教师采集</td><td>0–29</td><td>40 × 30 = 1,200</td></tr>
-<tr><td>LIBERO</td><td>SFT 执行评测</td><td>40, 41, 43, 44, 46</td><td>40 × 5 = 200</td></tr>
-<tr><td>LIBERO-PRO</td><td>RL 采样池</td><td>5–39</td><td>160 × 35 = 5,600</td></tr>
-<tr><td>LIBERO-PRO</td><td>RL 选模</td><td>0</td><td>160 × 1 = 160</td></tr>
-<tr><td>LIBERO-PRO</td><td>留出评测</td><td>1–4</td><td>160 × 4 = 640</td></tr>
-</tbody></table></div>
-<p>以同一个任务变体为例, 编号 5 的场景可以反复用于训练, 编号 0 用来选择检查点, 编号 1–4 只用于评测. 因而 <strong>训练和评测使用相同的任务变体, 但初始状态不同</strong>. <a href="https://github.com/neuqrui/Agent-RL-Atlas/blob/main/harness-rl/training/rua/pro.py">划分脚本</a>生成三份场景清单, <a href="#rua-eval">评测页</a>同时报告完整 800 题和留出 640 题的结果.</p>
+<section class="chapter rua" id="rua-sft" lang="en">
+<h2 data-anchor="rua-sft">Learning to write robot programs<a class="heading-link" href="#rua-sft" aria-label="Section link" title="Section link">¶</a></h2>
+<p class="lead">We use supervised fine-tuning (SFT) to teach Qwen3.5-4B to generate executable Python from visual observations and tool feedback. Each training example contains one complete episode, including the final call to <code>finish</code>.</p>
+
+<h3 id="rua-synthesis" data-anchor="rua-synthesis">Demonstrations from LIBERO<a class="heading-link" href="#rua-synthesis" aria-label="Section link" title="Section link">¶</a></h3>
+<p id="rua-collect">We collected demonstrations with PyRUA-Coder 1.0 (27B) on 40 LIBERO tasks, ten each from the Spatial, Object, Goal and Long suites. We ran each task from 30 initial states (IDs 0–29) and recorded the model’s programs, tool outputs and camera observations.</p>
+<figure class="rua-fig"><div class="rua-flow"><div><b>1,200</b>Episodes</div><div><b>1,042</b>Successes</div><div><b>990</b>Training</div><div><b>52</b>Validation</div></div>
+<figcaption>Figure 5.14. Demonstration selection. Each successful episode belongs to exactly one split. <a href="https://github.com/neuqrui/Agent-RL-Atlas/blob/main/harness-rl/training/rua/collect.py">Collection script ↗</a></figcaption></figure>
+<p id="rua-filter">We retained trajectories only if the goal still held at the end of the episode. Of the excluded trajectories, 27 reached the goal temporarily and 131 never reached it. The retained trajectories cover 37 of the 40 tasks.</p>
+
+<h3 id="rua-format" data-anchor="rua-format">Training examples and loss<a class="heading-link" href="#rua-format" aria-label="Section link" title="Section link">¶</a></h3>
+<p>We <a href="https://github.com/neuqrui/Agent-RL-Atlas/blob/main/harness-rl/training/rua/sft.py">serialize each trajectory</a> in chronological order. An image returned after a motion becomes available for the next decision. The 990 training trajectories contain 9,527 interaction turns and 10,148 images.</p>
+<p id="rua-mask"><strong>Loss masking.</strong> We compute cross-entropy only on assistant tokens, including Python code and tool calls. We mask system prompts, user instructions, visual observations, robot states and tool outputs in the loss. They remain available as context.</p>
+
+<h3 id="rua-sft-config" data-anchor="rua-sft-config">Training setup<a class="heading-link" href="#rua-sft-config" aria-label="Section link" title="Section link">¶</a></h3>
+<p>We used <strong>one epoch</strong> of full-parameter SFT (61 updates). Training took approximately 41 minutes on four H200 GPUs. We used a global batch size of 16, a maximum sequence length of 36,864 tokens and a peak learning rate of 10<sup>−5</sup>. We retained Python comments and disabled the separate reasoning trace.</p>
+
+<h3 id="rua-sft-results" data-anchor="rua-sft-results">Supervised baseline<a class="heading-link" href="#rua-sft-results" aria-label="Section link" title="Section link">¶</a></h3>
+<p>The policy achieved <strong>66.5% success on LIBERO</strong> across 200 evaluation episodes. We used five initial states per task (IDs 40, 41, 43, 44 and 46), all distinct from the demonstration states. Episodes averaged 12.51 turns and 1,978 output tokens.</p>
+<p>Cross-entropy on the 52 validation demonstrations was 0.2361. We use the same step-61 checkpoint as the SFT baseline and the starting point for <a href="#rua-rl">online RL</a>.</p>
+
 </section>
 
-<section class="chapter rua" id="rua-sft">
-<h2 data-anchor="rua-sft">RUA Multi-turn SFT<a class="heading-link" href="#rua-sft" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">我们用 990 条教师示范对 Qwen3.5-4B 做多轮 SFT. 训练的目标是让模型根据当时能看到的图像, 状态和工具返回值写出下一段 Python, 并在任务结束时调用 <code>finish</code>.</p>
-<h3 id="rua-format" data-anchor="rua-format">从执行记录构造多模态样本<a class="heading-link" href="#rua-format" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>一条轨迹对应一条训练样本. <a href="https://github.com/neuqrui/Agent-RL-Atlas/blob/main/harness-rl/training/rua/sft.py">转换脚本</a>把各轮消息依次放入 <code>messages</code>, 在图像出现的位置写入 <code>&lt;image&gt;</code>, 再按出现顺序把图片放入 <code>images</code>. <code>tools</code> 保存 <code>python</code> 和 <code>finish</code> 的调用格式.</p>
-<p>图像顺序决定了模型做决策时能用到哪些信息. 例如第一轮只看到了主相机画面, 第二轮移动夹爪后才拍到腕部图像. 这张图应该出现在第二轮程序之后, 供第三轮判断能否下探.</p>
-<h3 id="rua-mask" data-anchor="rua-mask">Assistant Loss Mask<a class="heading-link" href="#rua-mask" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>办公篇的 <a href="#practice-sft">Multi-turn SFT</a> 用文件内容和工具返回值作为上下文. 这里还要把相机画面和机械臂状态放入上下文. 两者都<strong>只在模型回复的位置计算损失</strong>. 下面以放碗任务为例, 省略实际的工具调用格式.</p>
-<div class="scroll"><table><thead><tr><th>来源</th><th>序列中的内容 (简化)</th><th>计算损失</th></tr></thead><tbody>
-<tr><td>环境</td><td>目标指令, 初始相机图, 机械臂状态, 工具说明</td><td>否</td></tr>
-<tr><td>教师</td><td><code>bowl = robo.locate('the bowl')</code></td><td><strong>是</strong></td></tr>
-<tr><td>工具</td><td>碗中心, 宽度, 顶部高度</td><td>否</td></tr>
-<tr><td>教师</td><td>计算碗沿抓点, 移动并请求腕部图</td><td><strong>是</strong></td></tr>
-<tr><td>环境</td><td>是否到位, 更新后的图像</td><td>否</td></tr>
-<tr><td>教师</td><td>后续操作, 最后调用 <code>finish</code></td><td><strong>是</strong></td></tr>
+<section class="chapter rua" id="rua-rl" lang="en">
+<h2 data-anchor="rua-rl">Online reinforcement learning<a class="heading-link" href="#rua-rl" aria-label="Section link" title="Section link">¶</a></h2>
+<p class="lead">During SFT, the policy sees observations from successful demonstrations. During online RL, its own actions determine the next observation. A failed grasp can therefore become part of a successful trajectory if the policy detects the miss and recovers.</p>
+<h3 id="rua-splits" data-anchor="rua-splits">Training and evaluation splits<a class="heading-link" href="#rua-splits" aria-label="Section link" title="Section link">¶</a></h3>
+<p>LIBERO-PRO introduces four perturbations to the 40 base tasks. Each of the resulting 160 task variants has 40 initial states. We split the data by initial state <strong>within each variant</strong>. This tests generalization to new starting conditions for familiar tasks.</p>
+<div class="scroll"><table class="work-num rua-compact"><thead><tr><th>Split</th><th>State IDs</th><th>States per variant</th><th>Total</th></tr></thead><tbody>
+<tr><th scope="row">Training</th><td>5–39</td><td>35</td><td>5,600</td></tr>
+<tr><th scope="row">Validation</th><td>0</td><td>1</td><td>160</td></tr>
+<tr><th scope="row">Held-out test</th><td>1–4</td><td>4</td><td>640</td></tr>
 </tbody></table></div>
-<p>教师写出的 <code>robo.locate</code> 调用是监督目标, 工具返回的坐标是已知条件. 下一段程序需要学会如何使用这个坐标, 例如取出 <code>center_xyz</code> 并计算抓点. 同一个变量在后续轮次仍可使用, 因为执行器保留了 Python 会话.</p>
-<h3 id="rua-sft-config" data-anchor="rua-sft-config">训练配置与执行评测<a class="heading-link" href="#rua-sft-config" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>我们用 Uni-Agent 和 veRL 做多轮全参数 SFT, 关闭独立的 thinking 段, 保留 Python 注释. 全局 batch size 为 16, 最大序列长度为 36,864 个 token, 峰值学习率为 10⁻⁵. 使用 4 张 H200, 第一个 epoch 约 41 分钟, 三个 epoch 合计约 1 小时 43 分钟.</p>
-<p>验证损失衡量模型在 52 条留出示范上预测教师回复的表现. 执行评测则让模型自己控制机械臂, 在标准 LIBERO 的 <a href="#rua-splits">200 个留出场景</a>中统计预算内达标率. 两项指标分别反映对示范的拟合程度和实际操作能力.</p>
-<h3 id="rua-sft-results" data-anchor="rua-sft-results">三个 SFT 检查点的表现<a class="heading-link" href="#rua-sft-results" aria-label="小节链接" title="小节链接">¶</a></h3>
-<div class="scroll"><table class="work-num"><thead><tr><th>4B 检查点</th><th>验证损失</th><th>预算内达标</th><th>平均轮数</th><th>平均输出 token</th></tr></thead><tbody>
-<tr><td>Epoch 1 · Step 61</td><td>0.2361</td><td>133/200 (66.5%)</td><td>12.51</td><td>1,978</td></tr>
-<tr><td>Epoch 2 · Step 122</td><td>0.2036</td><td>159/200 (79.5%)</td><td>12.10</td><td>1,878</td></tr>
-<tr><td>Epoch 3 · Step 183</td><td>0.2067</td><td>168/200 (84.0%)</td><td>10.59</td><td>1,660</td></tr>
-</tbody></table></div>
-<p>验证损失在第二个 epoch 最低, 第三个 epoch 的执行成功率最高. 从第二个到第三个 epoch, 模型又完成了 9 个场景, 平均每题少用 1.51 轮交互. 仅凭验证损失选模型, 在这里会错过执行表现最好的检查点.</p>
-<p>后续 <a href="#rua-rl">Harness RL</a> 从第一个 epoch 结束时的 <strong>Step 61</strong> 启动. 因此我们用 Step 61 作为 RL 前的基线. 要比较继续做 SFT 和转入 RL 两种训练方案, 还需要匹配训练预算.</p>
-</section>
+<p>The full 800-episode protocol combines the validation and test states. We also report results on the 640 held-out states separately to exclude episodes used for checkpoint selection. <a href="https://github.com/neuqrui/Agent-RL-Atlas/blob/main/harness-rl/training/rua/pro.py">Split definitions ↗</a></p>
+<h3 id="rua-runner" data-anchor="rua-runner">Rollout collection<a class="heading-link" href="#rua-runner" aria-label="Section link" title="Section link">¶</a></h3>
+<p>The <a href="https://github.com/neuqrui/Agent-RL-Atlas/blob/main/harness-rl/training/rua/runner.py">robot runner</a> resets LIBERO-PRO, executes the policy’s Python and returns camera images and tool results after each turn. <a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/harness-rl/uni-agent/uni_agent">Uni-Agent</a> records the trajectory for optimization in veRL.</p>
 
-<section class="chapter rua" id="rua-rl">
-<h2 data-anchor="rua-rl">RUA Harness RL<a class="heading-link" href="#rua-rl" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">SFT 时, 每轮观测由教师之前的动作决定. 进入在线 RL 后, 4B 模型自己控制机械臂. 如果夹爪抓空, 下一轮模型看到的就是抓空后的画面. 只要在预算内重新抓起物体并完成任务, 整条轨迹仍然可以拿到奖励.</p>
-<h3 id="rua-runner" data-anchor="rua-runner">从办公环境切换到机械臂模拟器<a class="heading-link" href="#rua-runner" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>两个任务共用 <a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/harness-rl/uni-agent/uni_agent">Uni-Agent</a> 的请求网关和轨迹采集逻辑, 由 veRL 更新参数. 两者的区别集中在任务执行器和评分规则. <a href="#practice-rl">办公任务</a>启动 OpenCode, 检查文件或业务系统的变化. <a href="https://github.com/neuqrui/Agent-RL-Atlas/blob/main/harness-rl/training/rua/runner.py">RUA 执行器</a>按场景编号重置模拟器, 执行模型生成的代码, 最后读取环境判定.</p>
-<p>在一次采样中, 执行器反复调用模型, 记录模型实际生成的 token, 并把图像和工具响应放回上下文. 每次重新采样都要恢复场景初态, 以便比较不同的抓取程序在同一摆放下的表现.</p>
-<h3 id="rua-batch" data-anchor="rua-batch">一批 GRPO 轨迹如何产生<a class="heading-link" href="#rua-batch" aria-label="小节链接" title="小节链接">¶</a></h3>
+<h3 id="rua-batch" data-anchor="rua-batch">Group sampling and rewards<a class="heading-link" href="#rua-batch" aria-label="Section link" title="Section link">¶</a></h3>
 <ol class="work-path">
-<li><strong>抽取初始场景</strong><span>从 <a href="#rua-splits">5,600 个训练场景</a>中抽取 32 个. 每个场景独立重置 8 次, 每步计划采集 256 条轨迹.</span></li>
-<li><strong>执行多轮程序</strong><span>策略按温度 0.7 采样, 每轮读取上一步的执行结果, 生成新的 Python 程序, 直到调用 <code>finish</code> 或用完预算.</span></li>
-<li><strong>计算终局奖励</strong><span>模型报告成功, 且结束时模拟器仍判定任务达标, 该轨迹得 1 分. 其余轨迹得 0 分.</span></li>
-<li><strong>比较同一初态下的 8 次尝试</strong><span>按组内奖励的均值和标准差计算相对优势. 更新时只对模型生成的位置计算损失, 先在单条轨迹内取平均, 再对轨迹取平均.</span></li>
+<li><strong>Sample the same scene eight times</strong><span>For each update, we draw 32 training states and sample eight independent trajectories per state at temperature 0.7. This gives a target batch of 256 trajectories.</span></li>
+<li><strong>Score the final state</strong><span>A trajectory earns 1 if the policy reports success and the simulator confirms the goal at termination. All other trajectories earn 0.</span></li>
+<li><strong>Compare trajectories within each group</strong><span>We subtract the group mean reward from each return and divide by the group standard deviation to obtain relative advantages. We average the loss over generated tokens in each trajectory, then over trajectories.</span></li>
 </ol>
-<p>第一步有一组 7 次成功, 1 次失败, 组内平均奖励为 7/8. 成功轨迹的奖励高于均值, 失败轨迹低于均值. 如果 8 次都成功或都失败, 这组的二值奖励就无法区分不同程序. 第一步有 25/32 组同时出现成功和失败, 40 步共 680/1,280 组.</p>
-<h3 id="rua-rl-config" data-anchor="rua-rl-config">更新配置与训练开销<a class="heading-link" href="#rua-rl-config" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>我们用 <a href="#algo-grpo">GRPO</a> 的组内相对优势, 配合启用 Score Centering (SC) 的 REINFORCE 更新. 第二次实验冻结视觉编码器 (ViT) 和视觉投影层, 用 2 张 H200 更新语言模型. 学习率为 10⁻⁶, 每个 mini-batch 含 16 个场景. <a href="https://github.com/neuqrui/Agent-RL-Atlas/blob/main/harness-rl/training/rua/options.sh">策略更新配置</a></p>
-<p>一条轨迹平均约 13 次模型回复. 合并历史后平均约 16,243 个 token, 其中初始输入约 7,619 个, 后续观测, 工具反馈和格式约 6,605 个, 模型生成并计入损失的约 2,019 个. 每轮重复传入的历史只计一次.</p>
-<p>从开始训练到第 35 步约 11 小时 44 分钟, 40 步共约 14 小时 4 分钟. 计时包含在线采样, 参数更新与阶段性验证. 教师采集和独立评测另计.</p>
-<h3 id="rua-validation" data-anchor="rua-validation">训练稳定性与检查点选择<a class="heading-link" href="#rua-validation" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>两次训练都从 SFT Step 61 启动. 第一次允许更新视觉编码器, 验证成功率从第 20 步的 56.9% 降到第 30 步的 13.1%. 第二次冻结视觉模块, 启用 SC, 同时调整了采样配置. 第二组配置的训练更稳定, 这组对照无法单独估计冻结视觉模块的贡献.</p>
-<figure class="rua-fig"><div class="rua-legend"><b>更新视觉编码器</b><b>冻结视觉编码器 + SC</b></div><div class="rua-lines"><svg viewBox="0 0 364 217" role="img" aria-label="训练奖励 · 每步均值与 5 步均值"><text x="35" y="17" class="work-label">训练奖励 · 每步均值与 5 步均值</text><path d="M35 185.0H345" stroke="var(--line)"/><text x="28" y="189.0" text-anchor="end">0.0</text><path d="M35 149.0H345" stroke="var(--line)"/><text x="28" y="153.0" text-anchor="end">0.2</text><path d="M35 113.0H345" stroke="var(--line)"/><text x="28" y="117.0" text-anchor="end">0.4</text><path d="M35 77.0H345" stroke="var(--line)"/><text x="28" y="81.0" text-anchor="end">0.6</text><path d="M35 41.0H345" stroke="var(--line)"/><text x="28" y="45.0" text-anchor="end">0.8</text><text x="35.0" y="204" text-anchor="middle">0</text><text x="112.5" y="204" text-anchor="middle">10</text><text x="190.0" y="204" text-anchor="middle">20</text><text x="267.5" y="204" text-anchor="middle">30</text><text x="345.0" y="204" text-anchor="middle">40</text><polyline points="42.75,80.23 50.5,109.29 58.25,102.03 66.0,68.28 73.75,85.86 81.5,94.30 89.25,78.83 97.0,94.27 104.75,99.29 112.5,106.74 120.25,89.00 128.0,79.58 135.75,82.04 143.5,79.46 151.25,85.16 159.0,93.55 166.75,95.70 174.5,117.86 182.25,124.51 190.0,87.08 197.75,119.48 205.5,141.80 213.25,148.56 221.0,180.48 228.75,184.28 236.5,185.00 244.25,185.00 252.0,185.00 259.75,185.00 267.5,185.00 275.25,185.00 283.0,185.00 290.75,185.00 298.5,185.00 306.25,185.00 314.0,185.00 321.75,185.00 329.5,185.00 337.25,184.30 345.0,184.30" fill="none" stroke="var(--rua-old)" stroke-width="1.25" opacity="0.32" stroke-linejoin="round"/><polyline points="42.75,80.23 50.5,94.76 58.25,97.18 66.0,89.96 73.75,89.14 81.5,91.95 89.25,85.86 97.0,84.31 104.75,90.51 112.5,94.68 120.25,93.62 128.0,93.77 135.75,91.33 143.5,87.36 151.25,83.05 159.0,83.96 166.75,87.18 174.5,94.34 182.25,103.36 190.0,103.74 197.75,108.93 205.5,118.15 213.25,124.29 221.0,135.48 228.75,154.92 236.5,168.03 244.25,176.67 252.0,183.95 259.75,184.86 267.5,185.00 275.25,185.00 283.0,185.00 290.75,185.00 298.5,185.00 306.25,185.00 314.0,185.00 321.75,185.00 329.5,185.00 337.25,184.86 345.0,184.72" fill="none" stroke="var(--rua-old)" stroke-width="2.7" opacity="1" stroke-linejoin="round"/><polyline points="42.75,95.00 50.5,119.61 58.25,99.22 66.0,69.69 73.75,87.97 81.5,92.89 89.25,76.72 97.0,99.22 104.75,95.00 112.5,109.77 120.25,92.19 128.0,78.12 135.75,87.97 143.5,81.64 151.25,78.12 159.0,83.05 166.75,77.42 174.5,90.78 182.25,114.69 190.0,71.09 197.75,76.72 205.5,95.70 213.25,85.16 221.0,78.83 228.75,84.06 236.5,57.03 244.25,85.16 252.0,85.16 259.75,60.55 267.5,70.39 275.25,73.91 283.0,89.38 290.75,48.59 298.5,68.98 306.25,85.16 314.0,83.05 321.75,64.77 329.5,91.48 337.25,50.70 345.0,78.12" fill="none" stroke="var(--rua-new)" stroke-width="1.25" opacity="0.32" stroke-linejoin="round"/><polyline points="42.75,95.00 50.5,107.30 58.25,104.61 66.0,95.88 73.75,94.30 81.5,93.88 89.25,85.30 97.0,85.30 104.75,90.36 112.5,94.72 120.25,94.58 128.0,94.86 135.75,92.61 143.5,89.94 151.25,83.61 159.0,81.78 166.75,81.64 174.5,82.20 182.25,88.81 190.0,87.41 197.75,86.14 205.5,89.80 213.25,88.67 221.0,81.50 228.75,84.09 236.5,80.16 244.25,78.05 252.0,78.05 259.75,74.39 267.5,71.66 275.25,75.03 283.0,75.88 290.75,68.56 298.5,70.25 306.25,73.20 314.0,75.03 321.75,70.11 329.5,78.69 337.25,75.03 345.0,73.62" fill="none" stroke="var(--rua-new)" stroke-width="2.7" opacity="1" stroke-linejoin="round"/></svg><svg viewBox="0 0 364 217" role="img" aria-label="验证成功率 · 160 个场景"><text x="35" y="17" class="work-label">验证成功率 · 160 个场景</text><path d="M35 185.0H345" stroke="var(--line)"/><text x="28" y="189.0" text-anchor="end">0%</text><path d="M35 149.0H345" stroke="var(--line)"/><text x="28" y="153.0" text-anchor="end">20%</text><path d="M35 113.0H345" stroke="var(--line)"/><text x="28" y="117.0" text-anchor="end">40%</text><path d="M35 77.0H345" stroke="var(--line)"/><text x="28" y="81.0" text-anchor="end">60%</text><path d="M35 41.0H345" stroke="var(--line)"/><text x="28" y="45.0" text-anchor="end">80%</text><text x="35.0" y="204" text-anchor="middle">0</text><text x="112.5" y="204" text-anchor="middle">10</text><text x="190.0" y="204" text-anchor="middle">20</text><text x="267.5" y="204" text-anchor="middle">30</text><text x="345.0" y="204" text-anchor="middle">40</text><polyline points="35.0,87.13 73.75,73.62 112.5,69.12 151.25,70.25 190.0,82.62 228.75,143.38 267.5,161.38 306.25,144.50 345.0,125.38" fill="none" stroke="var(--rua-old)" stroke-width="2.7" opacity="1" stroke-linejoin="round"/><circle cx="35.0" cy="87.12500000000001" r="3.2" fill="var(--rua-old)"/><circle cx="73.75" cy="73.625" r="3.2" fill="var(--rua-old)"/><circle cx="112.5" cy="69.12499999999999" r="3.2" fill="var(--rua-old)"/><circle cx="151.25" cy="70.25000000000001" r="3.2" fill="var(--rua-old)"/><circle cx="190.0" cy="82.625" r="3.2" fill="var(--rua-old)"/><circle cx="228.75" cy="143.375" r="3.2" fill="var(--rua-old)"/><circle cx="267.5" cy="161.375" r="3.2" fill="var(--rua-old)"/><circle cx="306.25" cy="144.5" r="3.2" fill="var(--rua-old)"/><circle cx="345.0" cy="125.375" r="3.2" fill="var(--rua-old)"/><polyline points="35.0,87.13 73.75,82.62 112.5,75.88 151.25,74.75 190.0,74.75 228.75,73.62 267.5,69.12 306.25,65.75 345.0,69.12" fill="none" stroke="var(--rua-new)" stroke-width="2.7" opacity="1" stroke-linejoin="round"/><circle cx="35.0" cy="87.12500000000001" r="3.2" fill="var(--rua-new)"/><circle cx="73.75" cy="82.625" r="3.2" fill="var(--rua-new)"/><circle cx="112.5" cy="75.87500000000001" r="3.2" fill="var(--rua-new)"/><circle cx="151.25" cy="74.74999999999999" r="3.2" fill="var(--rua-new)"/><circle cx="190.0" cy="74.74999999999999" r="3.2" fill="var(--rua-new)"/><circle cx="228.75" cy="73.625" r="3.2" fill="var(--rua-new)"/><circle cx="267.5" cy="69.12499999999999" r="3.2" fill="var(--rua-new)"/><circle cx="306.25" cy="65.75" r="3.2" fill="var(--rua-new)"/><circle cx="345.0" cy="69.12499999999999" r="3.2" fill="var(--rua-new)"/><text x="305" y="52" fill="var(--rua-new)" text-anchor="end" font-weight="700">66.25%</text></svg></div>
-<figcaption>图 5.15　横轴为 GRPO 更新步数. 训练奖励图中细线是原始奖励, 粗线是最近 5 步的移动均值. 验证曲线每 5 步用贪心解码测一次, 起点共用 SFT 基线.<a href="./assets/rua/training.csv" download>下载两次训练的逐步数据</a></figcaption></figure>
-<p>第二次训练每 5 步保存一次, 在固定的 160 个场景上验证. 第 35 步通过 106 题 (66.25%), 第 40 步通过 103 题, 因此后续用第 35 步. 正式评测按温度 0.6 采样, 和验证时的贪心解码不同.</p>
-<p>第 35 步的 66.25% 来自参与选模的 160 个初始场景. <a href="#rua-eval">下一节</a>用同一份权重评估其余 640 个初始场景, 再对照完整的 800 题结果.</p>
+<p>If all eight attempts have the same outcome, their advantages are zero. With binary rewards, only groups containing both successes and failures contribute a relative learning signal. Across 40 updates, 680 of 1,280 groups met this condition (53.1%).</p>
+
+<h3 id="rua-rl-config" data-anchor="rua-rl-config">Policy optimization<a class="heading-link" href="#rua-rl-config" aria-label="Section link" title="Section link">¶</a></h3>
+<p>We used the group-relative advantages from <a href="#algo-grpo">GRPO</a> in a REINFORCE update with score centering (SC). We froze the vision encoder and its projection layer and updated the language model on two H200 GPUs. The learning rate was 10<sup>−6</sup> with 16 states per mini-batch.</p>
+<details><summary>Sequence length and training time</summary>
+<p>Trajectories averaged 13 model responses and 16,243 tokens, counting shared history once. The initial context contributed 7,619 tokens on average, subsequent observations and formatting 6,605, and policy outputs 2,019.</p>
+<p>Training took 11 h 44 min to reach step 35 and 14 h 4 min for all 40 updates, including online sampling and validation. <a href="https://github.com/neuqrui/Agent-RL-Atlas/blob/main/harness-rl/training/rua/options.sh">Optimizer settings ↗</a></p></details>
+
+<h3 id="rua-validation" data-anchor="rua-validation">Training stability and checkpoint selection<a class="heading-link" href="#rua-validation" aria-label="Section link" title="Section link">¶</a></h3>
+<p>Both runs started from the same SFT checkpoint. With a trainable vision encoder, validation success fell from 56.9% at step 20 to 13.1% at step 30. The run with a frozen encoder and SC reached its highest validation success at <strong>step 35 (66.25%)</strong>. We selected this checkpoint for evaluation.</p>
+<figure class="rua-fig"><div class="rua-legend"><b>Trainable encoder</b><b>Frozen encoder + SC</b></div><div class="rua-lines"><svg viewBox="0 0 364 217" role="img" aria-label="Mean training reward"><text x="35" y="17" class="work-label">Mean training reward</text><path d="M35 185.0H345" stroke="var(--line)"/><text x="28" y="189.0" text-anchor="end">0.0</text><path d="M35 149.0H345" stroke="var(--line)"/><text x="28" y="153.0" text-anchor="end">0.2</text><path d="M35 113.0H345" stroke="var(--line)"/><text x="28" y="117.0" text-anchor="end">0.4</text><path d="M35 77.0H345" stroke="var(--line)"/><text x="28" y="81.0" text-anchor="end">0.6</text><path d="M35 41.0H345" stroke="var(--line)"/><text x="28" y="45.0" text-anchor="end">0.8</text><text x="35.0" y="204" text-anchor="middle">0</text><text x="112.5" y="204" text-anchor="middle">10</text><text x="190.0" y="204" text-anchor="middle">20</text><text x="267.5" y="204" text-anchor="middle">30</text><text x="345.0" y="204" text-anchor="middle">40</text><polyline points="42.75,80.23 50.5,109.29 58.25,102.03 66.0,68.28 73.75,85.86 81.5,94.30 89.25,78.83 97.0,94.27 104.75,99.29 112.5,106.74 120.25,89.00 128.0,79.58 135.75,82.04 143.5,79.46 151.25,85.16 159.0,93.55 166.75,95.70 174.5,117.86 182.25,124.51 190.0,87.08 197.75,119.48 205.5,141.80 213.25,148.56 221.0,180.48 228.75,184.28 236.5,185.00 244.25,185.00 252.0,185.00 259.75,185.00 267.5,185.00 275.25,185.00 283.0,185.00 290.75,185.00 298.5,185.00 306.25,185.00 314.0,185.00 321.75,185.00 329.5,185.00 337.25,184.30 345.0,184.30" fill="none" stroke="var(--rua-old)" stroke-width="1.25" opacity="0.32" stroke-linejoin="round"/><polyline points="42.75,80.23 50.5,94.76 58.25,97.18 66.0,89.96 73.75,89.14 81.5,91.95 89.25,85.86 97.0,84.31 104.75,90.51 112.5,94.68 120.25,93.62 128.0,93.77 135.75,91.33 143.5,87.36 151.25,83.05 159.0,83.96 166.75,87.18 174.5,94.34 182.25,103.36 190.0,103.74 197.75,108.93 205.5,118.15 213.25,124.29 221.0,135.48 228.75,154.92 236.5,168.03 244.25,176.67 252.0,183.95 259.75,184.86 267.5,185.00 275.25,185.00 283.0,185.00 290.75,185.00 298.5,185.00 306.25,185.00 314.0,185.00 321.75,185.00 329.5,185.00 337.25,184.86 345.0,184.72" fill="none" stroke="var(--rua-old)" stroke-width="2.7" opacity="1" stroke-linejoin="round"/><polyline points="42.75,95.00 50.5,119.61 58.25,99.22 66.0,69.69 73.75,87.97 81.5,92.89 89.25,76.72 97.0,99.22 104.75,95.00 112.5,109.77 120.25,92.19 128.0,78.12 135.75,87.97 143.5,81.64 151.25,78.12 159.0,83.05 166.75,77.42 174.5,90.78 182.25,114.69 190.0,71.09 197.75,76.72 205.5,95.70 213.25,85.16 221.0,78.83 228.75,84.06 236.5,57.03 244.25,85.16 252.0,85.16 259.75,60.55 267.5,70.39 275.25,73.91 283.0,89.38 290.75,48.59 298.5,68.98 306.25,85.16 314.0,83.05 321.75,64.77 329.5,91.48 337.25,50.70 345.0,78.12" fill="none" stroke="var(--rua-new)" stroke-width="1.25" opacity="0.32" stroke-linejoin="round"/><polyline points="42.75,95.00 50.5,107.30 58.25,104.61 66.0,95.88 73.75,94.30 81.5,93.88 89.25,85.30 97.0,85.30 104.75,90.36 112.5,94.72 120.25,94.58 128.0,94.86 135.75,92.61 143.5,89.94 151.25,83.61 159.0,81.78 166.75,81.64 174.5,82.20 182.25,88.81 190.0,87.41 197.75,86.14 205.5,89.80 213.25,88.67 221.0,81.50 228.75,84.09 236.5,80.16 244.25,78.05 252.0,78.05 259.75,74.39 267.5,71.66 275.25,75.03 283.0,75.88 290.75,68.56 298.5,70.25 306.25,73.20 314.0,75.03 321.75,70.11 329.5,78.69 337.25,75.03 345.0,73.62" fill="none" stroke="var(--rua-new)" stroke-width="2.7" opacity="1" stroke-linejoin="round"/></svg><svg viewBox="0 0 364 217" role="img" aria-label="Validation success (160 states)"><text x="35" y="17" class="work-label">Validation success (160 states)</text><path d="M35 185.0H345" stroke="var(--line)"/><text x="28" y="189.0" text-anchor="end">0%</text><path d="M35 149.0H345" stroke="var(--line)"/><text x="28" y="153.0" text-anchor="end">20%</text><path d="M35 113.0H345" stroke="var(--line)"/><text x="28" y="117.0" text-anchor="end">40%</text><path d="M35 77.0H345" stroke="var(--line)"/><text x="28" y="81.0" text-anchor="end">60%</text><path d="M35 41.0H345" stroke="var(--line)"/><text x="28" y="45.0" text-anchor="end">80%</text><text x="35.0" y="204" text-anchor="middle">0</text><text x="112.5" y="204" text-anchor="middle">10</text><text x="190.0" y="204" text-anchor="middle">20</text><text x="267.5" y="204" text-anchor="middle">30</text><text x="345.0" y="204" text-anchor="middle">40</text><polyline points="35.0,87.13 73.75,73.62 112.5,69.12 151.25,70.25 190.0,82.62 228.75,143.38 267.5,161.38 306.25,144.50 345.0,125.38" fill="none" stroke="var(--rua-old)" stroke-width="2.7" opacity="1" stroke-linejoin="round"/><circle cx="35.0" cy="87.12500000000001" r="3.2" fill="var(--rua-old)"/><circle cx="73.75" cy="73.625" r="3.2" fill="var(--rua-old)"/><circle cx="112.5" cy="69.12499999999999" r="3.2" fill="var(--rua-old)"/><circle cx="151.25" cy="70.25000000000001" r="3.2" fill="var(--rua-old)"/><circle cx="190.0" cy="82.625" r="3.2" fill="var(--rua-old)"/><circle cx="228.75" cy="143.375" r="3.2" fill="var(--rua-old)"/><circle cx="267.5" cy="161.375" r="3.2" fill="var(--rua-old)"/><circle cx="306.25" cy="144.5" r="3.2" fill="var(--rua-old)"/><circle cx="345.0" cy="125.375" r="3.2" fill="var(--rua-old)"/><polyline points="35.0,87.13 73.75,82.62 112.5,75.88 151.25,74.75 190.0,74.75 228.75,73.62 267.5,69.12 306.25,65.75 345.0,69.12" fill="none" stroke="var(--rua-new)" stroke-width="2.7" opacity="1" stroke-linejoin="round"/><circle cx="35.0" cy="87.12500000000001" r="3.2" fill="var(--rua-new)"/><circle cx="73.75" cy="82.625" r="3.2" fill="var(--rua-new)"/><circle cx="112.5" cy="75.87500000000001" r="3.2" fill="var(--rua-new)"/><circle cx="151.25" cy="74.74999999999999" r="3.2" fill="var(--rua-new)"/><circle cx="190.0" cy="74.74999999999999" r="3.2" fill="var(--rua-new)"/><circle cx="228.75" cy="73.625" r="3.2" fill="var(--rua-new)"/><circle cx="267.5" cy="69.12499999999999" r="3.2" fill="var(--rua-new)"/><circle cx="306.25" cy="65.75" r="3.2" fill="var(--rua-new)"/><circle cx="345.0" cy="69.12499999999999" r="3.2" fill="var(--rua-new)"/><text x="305" y="52" fill="var(--rua-new)" text-anchor="end" font-weight="700">66.25%</text></svg></div>
+<figcaption>Figure 5.15. Training reward and validation success by RL step. Thin lines show per-step rewards and thick lines show trailing five-step means. We evaluated both runs every five steps using greedy decoding. <a href="./assets/rua/training.csv" download>Download training data (CSV)</a></figcaption></figure>
+<p>The two runs also used different sampling settings. This comparison cannot isolate the contribution of freezing the vision encoder from the effects of score centering and sampling.</p>
+
 </section>
 
-<section class="chapter rua" id="rua-eval">
-<h2 data-anchor="rua-eval">RUA 评测与分析<a class="heading-link" href="#rua-eval" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">我们用相同的初始场景比较两个 4B 检查点. 一个是在线训练前的 SFT Step 61, 另一个是从它继续训练得到的 RL Step 35. 在未参与选模的 640 题中, SFT 完成 334 题, RL 完成 411 题, 成功率从 52.19% 提高到 64.22%.</p>
-<h3 id="rua-protocol" data-anchor="rua-protocol">评测协议与成功判据<a class="heading-link" href="#rua-protocol" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>两个模型使用相同的工具和交互预算, 温度为 0.6, 每个初始场景各采样一次. LIBERO-PRO 的四类扰动各有 200 题. 每一类里有 40 题参与过检查点选择, 另外 160 题只用于评测. 图 5.16 可切换全量 800 题与留出 640 题.</p>
-<p>主指标按<strong>预算内达标</strong>统计, 即执行过程中至少有一次满足环境目标. 训练使用的<strong>终局成功</strong>要求模型提交成功且结束时目标仍成立. 例如碗先放稳又被碰落, 前一项记成功, 后一项记失败.</p>
-<div class="scroll"><table class="work-num"><thead><tr><th>评测范围</th><th>判据</th><th>SFT Step 61</th><th>RL Step 35</th></tr></thead><tbody>
-<tr><td>标准 LIBERO</td><td>预算内达标</td><td>133 / 200</td><td>149 / 200</td></tr>
-<tr><td>LIBERO-PRO 全量</td><td>预算内达标</td><td>415 / 800</td><td>509 / 800</td></tr>
-<tr><td>LIBERO-PRO 全量</td><td>终局成功</td><td>408 / 800</td><td>499 / 800</td></tr>
-<tr><td>LIBERO-PRO 留出</td><td>预算内达标</td><td>334 / 640</td><td>411 / 640</td></tr>
-<tr><td>LIBERO-PRO 留出</td><td>终局成功</td><td>329 / 640</td><td>404 / 640</td></tr>
+<section class="chapter rua" id="rua-eval" lang="en">
+<h2 data-anchor="rua-eval">Policy evaluation<a class="heading-link" href="#rua-eval" aria-label="Section link" title="Section link">¶</a></h2>
+<p class="lead">Online RL improved LIBERO-PRO success from <strong>51.88% to 63.63%</strong> (+11.75 percentage points). On the 640 initial states excluded from checkpoint selection, success rose from 52.19% to 64.22% (+12.03 points).</p>
+
+<h3 id="rua-protocol" data-anchor="rua-protocol">Evaluation protocol<a class="heading-link" href="#rua-protocol" aria-label="Section link" title="Section link">¶</a></h3>
+<p>We compared the SFT policy at step 61 with the RL policy at step 35. For each initial state, we sampled one trajectory per policy at temperature 0.6 with the same perception tools and interaction limits. Checkpoint selection used greedy decoding on the <a href="#rua-splits">validation split</a>.</p>
+<p>Our primary metric, <strong>success within budget</strong>, counts an episode if the simulator detects the goal at any point before the budget expires. <strong>Final success</strong> requires the agent to report success and the goal to hold at termination. For example, a bowl that lands on the plate but falls off as the arm retracts satisfies only the first criterion.</p>
+<div class="scroll"><table class="work-num rua-compact"><thead><tr><th>Benchmark</th><th>SFT</th><th>RL</th><th>Gain (pp)</th></tr></thead><tbody>
+<tr><th scope="row">LIBERO</th><td>66.50%</td><td>74.50%</td><td>+8.00</td></tr>
+<tr><th scope="row">LIBERO-PRO</th><td>51.88%</td><td>63.63%</td><td>+11.75</td></tr>
+<tr><th scope="row">PRO held-out</th><td>52.19%</td><td>64.22%</td><td>+12.03</td></tr>
+</tbody></table></div><p class="small">Success within budget. Gains are in percentage points (pp), computed before rounding. LIBERO has 200 episodes, LIBERO-PRO has 800 and the held-out subset has 640.</p><details><summary>Final success on LIBERO-PRO</summary><div class="scroll"><table class="work-num rua-compact"><thead><tr><th>Split</th><th>SFT</th><th>RL</th><th>Gain (pp)</th></tr></thead><tbody>
+<tr><th scope="row">Full set</th><td>51.00%</td><td>62.38%</td><td>+11.38</td></tr>
+<tr><th scope="row">Held-out</th><td>51.41%</td><td>63.13%</td><td>+11.72</td></tr>
+</tbody></table></div></details>
+
+<h3 id="rua-results" data-anchor="rua-results">Performance by perturbation<a class="heading-link" href="#rua-results" aria-label="Section link" title="Section link">¶</a></h3>
+<p>RL improved success across all four perturbations. The largest gain occurred when objects swapped positions (44.0% to 62.5%). Rephrasing the instruction produced the smallest gain (60.5% to 67.0%). The ranking of gains was the same on the held-out states.</p>
+<figure class="rua-fig"><div class="rua-scores"><div class="rua-choices" role="group" aria-label="Evaluation split"><button type="button" aria-pressed="true">All 800 episodes</button><button type="button" aria-pressed="false">Held-out 640</button></div>
+<div class="rua-series"><div class="rua-legend"><b>4B SFT</b><b>4B RL</b><span>Gain (pp)</span></div>
+<div class="rua-result"><span>Swap</span><div><div><i style="width:44%"></i><b>44.00%</b></div><div><i style="width:62.5%"></i><b>62.50%</b></div></div><strong>+18.50</strong></div>
+<div class="rua-result"><span>Object</span><div><div><i style="width:49.5%"></i><b>49.50%</b></div><div><i style="width:63.5%"></i><b>63.50%</b></div></div><strong>+14.00</strong></div>
+<div class="rua-result"><span>Task</span><div><div><i style="width:53.5%"></i><b>53.50%</b></div><div><i style="width:61.5%"></i><b>61.50%</b></div></div><strong>+8.00</strong></div>
+<div class="rua-result"><span>Language</span><div><div><i style="width:60.5%"></i><b>60.50%</b></div><div><i style="width:67%"></i><b>67.00%</b></div></div><strong>+6.50</strong></div>
+<div class="rua-result"><span>Overall</span><div><div><i style="width:51.875%"></i><b>51.88%</b></div><div><i style="width:63.625%"></i><b>63.63%</b></div></div><strong>+11.75</strong></div>
+<p>200 episodes per perturbation</p></div>
+<div class="rua-series"><div class="rua-legend"><b>4B SFT</b><b>4B RL</b><span>Gain (pp)</span></div>
+<div class="rua-result"><span>Swap</span><div><div><i style="width:45.625%"></i><b>45.63%</b></div><div><i style="width:63.125%"></i><b>63.13%</b></div></div><strong>+17.50</strong></div>
+<div class="rua-result"><span>Object</span><div><div><i style="width:49.375%"></i><b>49.38%</b></div><div><i style="width:63.75%"></i><b>63.75%</b></div></div><strong>+14.38</strong></div>
+<div class="rua-result"><span>Task</span><div><div><i style="width:53.75%"></i><b>53.75%</b></div><div><i style="width:63.125%"></i><b>63.13%</b></div></div><strong>+9.38</strong></div>
+<div class="rua-result"><span>Language</span><div><div><i style="width:60%"></i><b>60.00%</b></div><div><i style="width:66.875%"></i><b>66.88%</b></div></div><strong>+6.88</strong></div>
+<div class="rua-result"><span>Overall</span><div><div><i style="width:52.1875%"></i><b>52.19%</b></div><div><i style="width:64.21875%"></i><b>64.22%</b></div></div><strong>+12.03</strong></div>
+<p>160 episodes per perturbation</p></div>
+</div><figcaption>Figure 5.16. Success within budget by perturbation. Swap exchanges object positions, Object changes object identity, Task changes the goal and Language rephrases the instruction. Bars use a common 0–100% scale. <a href="./assets/rua/pro-800.csv" download>Download paired results (CSV)</a></figcaption></figure>
+<p>The two policies succeeded on different subsets of the benchmark. Across the full evaluation, 18.00% of episodes succeeded only after RL and 6.25% succeeded only with SFT. Their difference accounts for the 11.75-point gain.</p>
+
+<h3 id="rua-cost" data-anchor="rua-cost">Interaction cost<a class="heading-link" href="#rua-cost" aria-label="Section link" title="Section link">¶</a></h3>
+<p>The RL policy used 2.05 more turns and generated 417 more tokens per episode on average. Both policies had a median of nine turns. After RL, successful episodes averaged 10.33 turns and failures averaged 26.77.</p>
+<div class="scroll"><table class="work-num rua-compact"><thead><tr><th>Mean per episode</th><th>4B SFT</th><th>4B RL</th></tr></thead><tbody>
+<tr><th scope="row">Model turns</th><td>14.26</td><td>16.31</td></tr>
+<tr><th scope="row">Output tokens</th><td>2,216</td><td>2,633</td></tr>
+<tr><th scope="row">Policy time</th><td>30.94 s</td><td>38.94 s</td></tr>
+<tr><th scope="row">Episode time</th><td>43.80 s</td><td>52.16 s</td></tr>
 </tbody></table></div>
-<h3 id="rua-results" data-anchor="rua-results">四类扰动下的成功率<a class="heading-link" href="#rua-results" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>全量评测中, <strong>位置互换</strong>的提升最大. 200 个场景里, SFT 完成 88 个, RL 完成 125 个, 提高 18.5 个百分点. 语言改写的提升最小, 从 121 个增至 134 个, 提高 6.5 个百分点.</p>
-<figure class="rua-fig"><div class="rua-scores"><div class="rua-choices" role="group" aria-label="选择评测范围"><button type="button" aria-pressed="true">全量 800 题</button><button type="button" aria-pressed="false">排除选模场景 · 640 题</button></div><div class="rua-series"><div class="rua-legend"><b>4B SFT</b><b>4B RL · Step 35</b><span>增幅（百分点）</span></div><div class="rua-result"><span>位置互换</span><div><div><i style="width:44.0%"></i><b>44.00%</b></div><div><i style="width:62.5%"></i><b>62.50%</b></div></div><strong>+18.50</strong></div><div class="rua-result"><span>物体变化</span><div><div><i style="width:49.5%"></i><b>49.50%</b></div><div><i style="width:63.5%"></i><b>63.50%</b></div></div><strong>+14.00</strong></div><div class="rua-result"><span>任务变化</span><div><div><i style="width:53.5%"></i><b>53.50%</b></div><div><i style="width:61.5%"></i><b>61.50%</b></div></div><strong>+8.00</strong></div><div class="rua-result"><span>语言改写</span><div><div><i style="width:60.5%"></i><b>60.50%</b></div><div><i style="width:67.0%"></i><b>67.00%</b></div></div><strong>+6.50</strong></div><div class="rua-result"><span>总体</span><div><div><i style="width:51.875%"></i><b>51.88%</b></div><div><i style="width:63.625%"></i><b>63.63%</b></div></div><strong>+11.75</strong></div><p>每类 200 题。SFT 通过 415/800，RL 通过 509/800。</p></div><div class="rua-series"><div class="rua-legend"><b>4B SFT</b><b>4B RL · Step 35</b><span>增幅（百分点）</span></div><div class="rua-result"><span>位置互换</span><div><div><i style="width:45.625%"></i><b>45.63%</b></div><div><i style="width:63.125%"></i><b>63.13%</b></div></div><strong>+17.50</strong></div><div class="rua-result"><span>物体变化</span><div><div><i style="width:49.375%"></i><b>49.38%</b></div><div><i style="width:63.75%"></i><b>63.75%</b></div></div><strong>+14.38</strong></div><div class="rua-result"><span>任务变化</span><div><div><i style="width:53.75%"></i><b>53.75%</b></div><div><i style="width:63.125%"></i><b>63.13%</b></div></div><strong>+9.38</strong></div><div class="rua-result"><span>语言改写</span><div><div><i style="width:60.0%"></i><b>60.00%</b></div><div><i style="width:66.875%"></i><b>66.88%</b></div></div><strong>+6.88</strong></div><div class="rua-result"><span>总体</span><div><div><i style="width:52.1875%"></i><b>52.19%</b></div><div><i style="width:64.21875%"></i><b>64.22%</b></div></div><strong>+12.03</strong></div><p>每类 160 题。SFT 通过 334/640，RL 通过 411/640。</p></div></div>
-<figcaption>图 5.16　相同初始场景逐题配对, 每个模型各采样一次. 条形范围 0–100%, 增幅按原始计数计算.<a href="./assets/rua/pro-800.csv" download>下载 800 题配对结果</a></figcaption></figure>
-<p>排除选模场景后, 位置互换仍然提升最大, 增幅为 17.50 个百分点. 这一划分衡量同一任务变体在不同初始状态下的表现. 训练与评测用到的任务变体相同, 因此这里无法估计模型在全新任务上的成功率.</p>
-<h3 id="rua-cost" data-anchor="rua-cost">逐题对照与交互开销<a class="heading-link" href="#rua-cost" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在完整的 800 题中, 两个模型都完成了 365 题, 都失败了 241 题. 另外 194 题的结果发生了变化. 其中 144 题只有 RL 成功, 50 题只有 SFT 成功, 所以<strong>净增 94 题</strong>. 以位置互换为例, 新增 47 题, 同时丢失 10 题, 合起来正好是上面看到的 37 题增量.</p>
-<p>成功率提高的同时, 模型平均每题多回复 2.05 轮, 多生成 417 个 token. 下表对全部 800 题取平均, 包括失败轨迹.</p>
-<div class="scroll"><table class="work-num"><thead><tr><th>每题平均</th><th>模型回复</th><th>输出 token</th><th>策略耗时</th><th>整题耗时</th></tr></thead><tbody>
-<tr><td>4B SFT</td><td>14.26 轮</td><td>2,216</td><td>30.94 秒</td><td>43.80 秒</td></tr>
-<tr><td>4B RL</td><td>16.31 轮</td><td>2,633</td><td>38.94 秒</td><td>52.16 秒</td></tr></tbody></table></div>
-<p>两个模型的交互轮数中位数都是 9. RL 成功轨迹平均 10.33 轮, 失败轨迹平均 26.77 轮. 在长轨迹里可以看到两种行为, 一种是抓空后根据新图像调整位置, 另一种是反复运行同一段报错的程序. 仅凭平均轮数无法区分这两类操作.</p>
-<p class="small">策略耗时包括推理和工具执行, 整题耗时还包括环境启动和关闭. 两组评测在共享服务器上运行, 耗时也受并发负载影响.</p>
-<p><a href="#rua-demo">操作对照</a>选取了三个只有 RL 成功的场景, 分别展示抓取点的选择, 目标物体的识别和多步任务的完成情况.</p>
+<p class="small">Means include successful and failed episodes across all 800 LIBERO-PRO states. Policy time covers model inference and tool execution. Episode time also includes simulator startup and shutdown. Shared server load can affect both timings.</p>
+<p>The <a href="#rua-demo">paired demonstrations</a> show how the policies differ in grasp selection, object identification and completion of a two-part goal.</p>
+
 </section>
 
-<section class="chapter rua" id="rua-demo">
-<h2 data-anchor="rua-demo">Demo · 机械臂操作对照<a class="heading-link" href="#rua-demo" aria-label="小节链接" title="小节链接">¶</a></h2>
-<p class="lead">前三段视频选自只有 RL 成功的 144 道题, 左边是 SFT, 右边是从同一份权重继续训练的 RL 模型. 我们把两个模型记录的底层动作放回同一个 LIBERO-PRO 初始场景, 按每秒 20 个仿真步同步播放. 画面会自动静音循环. 点击画面可暂停, 再拖动进度条查看松开夹爪的瞬间.</p>
-<h3 id="rua-bowl" data-anchor="rua-bowl">把碗放到盘子上<a class="heading-link" href="#rua-bowl" aria-label="小节链接" title="小节链接">¶</a></h3>
-<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video autoplay muted loop playsinline preload="none" poster="./assets/rua/bowl.jpg" aria-label="放碗对照，左侧未达标，右侧成功" data-src="./assets/rua/bowl.mp4"><a href="./assets/rua/bowl.mp4">打开视频</a></video><figcaption>两边都用了 6 轮. 左侧 1,019 个输出 token, 右侧 945 个. 右侧在第 103 个仿真步首次达标. 　<a href="./assets/rua/bowl.mp4">单独播放 ↗</a></figcaption></figure>
-<p>两边测出的碗中心相同. 左侧向碗沿偏移 3.2 厘米, 夹爪抬起后碗留在原处. 右侧偏移 4.3 厘米, 夹起碗, 移动到盘子上方再放下. 两个模型最终给出了相同的成功描述.<a href="#rua-loop">逐轮查看右侧的观测和代码</a>.</p>
-<p class="small">两次运行的抬升高度等参数也不同. 这个例子说明相同的定位结果会产生不同的抓取程序, 不能单凭这两次回放断定偏移量就是唯一原因.</p>
-<h3 id="rua-soup" data-anchor="rua-soup">把字母汤罐头放进篮子<a class="heading-link" href="#rua-soup" aria-label="小节链接" title="小节链接">¶</a></h3>
-<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video autoplay muted loop playsinline preload="none" poster="./assets/rua/soup.jpg" aria-label="辨认汤罐对照，左侧选错罐子，右侧选中蓝色罐子" data-src="./assets/rua/soup.mp4"><a href="./assets/rua/soup.mp4">打开视频</a></video><figcaption>位置互换场景. 左侧用 9 轮放入了另一个罐子, 右侧用 7 轮放入蓝色的字母汤罐头. 　<a href="./assets/rua/soup.mp4">单独播放 ↗</a></figcaption></figure>
-<h3 id="rua-mug" data-anchor="rua-mug">放好杯子和布丁<a class="heading-link" href="#rua-mug" aria-label="小节链接" title="小节链接">¶</a></h3>
-<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video autoplay muted loop playsinline preload="none" poster="./assets/rua/mug.jpg" aria-label="依次放置白色杯子和巧克力布丁，右侧完成两个目标" data-src="./assets/rua/mug.mp4"><a href="./assets/rua/mug.mp4">打开视频</a></video><figcaption>语言改写场景. 把白杯放在盘子上, 再把巧克力布丁放到盘子右侧. 两边都是 10 轮. 左侧只放好了白杯, 右侧在第 8 轮首次同时满足两个条件. 　<a href="./assets/rua/mug.mp4">单独播放 ↗</a></figcaption></figure>
-<details><summary>回放和计时口径</summary><p>三段视频依次对应 <code>libero_goal_object_t8_s4</code>, <code>libero_object_swap_t0_s1</code>, <code>libero_10_lan_t6_s2</code>. 我们核对了重放的首次达标步数和终局状态. 较早结束的一侧保留最后一帧. 这里没有模型等待时间, 视频时长不能用来比较推理速度.</p></details>
-<h3 id="rua-dojo" data-anchor="rua-dojo">RoboDojo · 双臂平台上的单臂抓取<a class="heading-link" href="#rua-dojo" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>换到 RoboDojo 的 ARX X5 双臂仿真环境后, 我们用 LIBERO 上训练的 4B SFT 第 183 步模型做了一次抓取. 观察右侧腕部镜头, 右手夹爪先对准木雕猫头鹰. 再看左侧全景, 目标离开桌面, 抬升了 10 厘米. 模拟器判定成功.</p>
-<figure class="rua-fig rua-movie"><video autoplay muted loop playsinline preload="none" poster="./assets/rua/robodojo.jpg" aria-label="RoboDojo 抓取木雕猫头鹰的全景和腕部镜头" data-src="./assets/rua/robodojo.mp4"></video><figcaption>同一次操作的两个视角, 4 倍速回放. 画面中的时钟显示实际策略用时, 全程 131.53 秒. 　<a href="./assets/rua/robodojo.mp4">单独播放 ↗</a></figcaption></figure>
-<h3 id="rua-streaming" data-anchor="rua-streaming">推理实验 · 边生成代码边执行<a class="heading-link" href="#rua-streaming" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>下面单独看执行方式. 两侧固定使用 4B SFT 第 183 步权重和 VLM 加深度过滤定位. 左边等模型写完整段 Python, 右边在解析出一条可执行语句后就交给执行器, 后续代码生成和机械臂运动可以重叠.</p>
-<figure class="rua-fig rua-movie"><video autoplay muted loop playsinline preload="none" poster="./assets/rua/streaming.jpg" aria-label="4B 串行与流式执行的牛奶任务" data-src="./assets/rua/streaming.mp4"><a href="./assets/rua/streaming.mp4">打开视频</a></video><figcaption>牛奶入篮, 两边都成功. 计时从策略推理开始, 按原速播放. 流式首次下发运动指令提前 0.72 秒, 整题策略耗时减少 2.38 秒. 　<a href="./assets/rua/streaming.mp4">单独播放 ↗</a></figcaption></figure>
-<div class="scroll"><table class="work-num"><thead><tr><th>策略耗时</th><th>牛奶入篮</th><th>黑碗上盘</th><th>汤罐入篮</th></tr></thead><tbody><tr><td>串行</td><td>20.03 秒</td><td>21.47 秒</td><td>16.89 秒</td></tr><tr><td>流式</td><td>17.65 秒</td><td>21.67 秒</td><td>22.18 秒</td></tr></tbody></table></div>
-<p>三组任务每种模式各跑一次, 六次都成功. 牛奶任务节省了时间, 黑碗几乎持平. 汤罐任务中流式策略用了 9 轮, 比串行多两轮, 整题反而更慢.</p>
-<h3 id="rua-redirect" data-anchor="rua-redirect">语音改令 · 夹起牛奶后改变放置位置<a class="heading-link" href="#rua-redirect" aria-label="小节链接" title="小节链接">¶</a></h3>
-<p>在<a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/rua_console">本地控制台</a>先说「把牛奶放进篮子」, 再改成「放在篮子前方 15 厘米的桌面上」. 注意看夹爪松开了几次. 左边把新指令排队, 先松手把牛奶放进篮子, 再抓出来. 右边在运送途中取消未执行的动作, 直接把牛奶放到新位置.</p>
-<figure class="rua-fig rua-movie"><video autoplay muted loop playsinline preload="none" poster="./assets/rua/rl35-redirect.jpg" aria-label="自训 4B RL 第 35 步，左侧排队处理，右侧中途改令" data-src="./assets/rua/rl35-redirect.mp4"><track kind="captions" srclang="zh" label="中文" src="./assets/rua/rl35-redirect.zh.vtt"><a href="./assets/rua/rl35-redirect.mp4">打开视频</a></video><figcaption>4B RL 第 35 步 · 同一 LIBERO 初始场景 · 2 倍速. 左侧用英语改令, 右侧用普通话并补充坐标方向. 计时从推理开始, 取消静音可听英文配音. 　<a href="./assets/rua/rl35-redirect.mp4">单独播放 ↗</a></figcaption></figure>
-<p>回放底层动作后, 我们检查了牛奶与桌面的接触状态, 并沿篮子朝向主相机的方向测量落点. 两边的牛奶都直立在桌上, 左侧距篮子中心 14.54 厘米, 右侧 14.38 厘米.</p>
-<details><summary>录制方式与原始指令</summary><p>两次运行均由我们训练的 4B RL 策略流式生成代码, 定位使用 4B SFT 第 183 步模型和深度过滤. 我们把预录语音按正常语速送入实时识别模块. 左侧在推理开始后 4.33 秒播放第二句, 右侧在 6.26 秒播放. 英文配音与中文字幕按右侧时间对齐, 简述了任务目标.</p>
-<p>左侧识别文本为「Actually put it on the table, 15 cm in front of the basket.」<br>右侧识别文本为「把牛奶放在篮子前面的桌面上,第二个坐标比篮子中心大十五厘米. 」</p>
-<p>这是从多次试跑中选出的成功案例, 用来展示排队和中途改令的区别. 两次输入时机不同, 耗时不用于估计平均加速比.</p></details>
+<section class="chapter rua" id="rua-demo" lang="en">
+<h2 data-anchor="rua-demo">Robot demonstrations<a class="heading-link" href="#rua-demo" aria-label="Section link" title="Section link">¶</a></h2>
+<p class="lead">The first three videos replay the SFT and RL policies from identical LIBERO-PRO initial states. We selected examples in which only the RL policy succeeded. Each pair runs at 20 simulator steps per second and excludes model inference time.</p>
+<div class="work-links"><a href="#rua-bowl">Paired replays</a><a href="#rua-dojo">RoboDojo</a><a href="#rua-streaming">Full-duplex execution</a><a href="#rua-redirect">Voice interruption</a></div>
+
+<h3 id="rua-bowl" data-anchor="rua-bowl">Grasp selection<a class="heading-link" href="#rua-bowl" aria-label="Section link" title="Section link">¶</a></h3>
+<p>Both policies estimated the same bowl center. The SFT policy offset its grasp by 3.2 cm and lifted the empty gripper. The RL policy offset its grasp by 4.3 cm, caught the rim and placed the bowl on the plate. The policies also chose different lift heights.</p>
+<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video autoplay muted loop playsinline preload="none" poster="./assets/rua/bowl.jpg" aria-label="Bowl placement with SFT on the left and RL on the right" data-src="./assets/rua/bowl.mp4"><a href="./assets/rua/bowl.mp4">Open video</a></video><figcaption>Both policies used six turns. The RL policy first satisfied the goal at simulation step 103. <a href="./assets/rua/bowl.mp4">Open video ↗</a></figcaption></figure>
+<p class="small">Both policies reported success after six turns. Only the RL trajectory satisfied the simulator’s goal. <a href="#rua-loop">Inspect the six turns →</a></p>
+
+<h3 id="rua-soup" data-anchor="rua-soup">Object identification<a class="heading-link" href="#rua-soup" aria-label="Section link" title="Section link">¶</a></h3>
+<p>After a position swap, the SFT policy picked a different can. The RL policy selected the blue alphabet soup can and placed it in the basket.</p>
+<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video autoplay muted loop playsinline preload="none" poster="./assets/rua/soup.jpg" aria-label="Two attempts to pick the alphabet soup can after a position swap" data-src="./assets/rua/soup.mp4"><a href="./assets/rua/soup.mp4">Open video</a></video><figcaption>Position swap. The SFT policy used nine turns and the RL policy used seven. <a href="./assets/rua/soup.mp4">Open video ↗</a></figcaption></figure>
+
+<h3 id="rua-mug" data-anchor="rua-mug">A two-part instruction<a class="heading-link" href="#rua-mug" aria-label="Section link" title="Section link">¶</a></h3>
+<p>The instruction asks the robot to put the white mug on the plate and the chocolate pudding to its right. Both policies placed the mug correctly. Only the RL policy also placed the pudding.</p>
+<figure class="rua-fig rua-movie"><div class="rua-sides"><b>4B SFT · Step 61</b><b>4B RL · Step 35</b></div><video autoplay muted loop playsinline preload="none" poster="./assets/rua/mug.jpg" aria-label="Mug and pudding placement after an instruction was rephrased" data-src="./assets/rua/mug.mp4"><a href="./assets/rua/mug.mp4">Open video</a></video><figcaption>Both policies used ten turns. The RL policy first satisfied both conditions on turn eight. <a href="./assets/rua/mug.mp4">Open video ↗</a></figcaption></figure>
+<details><summary>Replay protocol and episode IDs</summary>
+<p>We replayed the recorded low-level actions from each initial state and verified the first successful step and final outcome. The shorter replay holds its last frame. The episode IDs in the <a href="./assets/rua/pro-800.csv" download>evaluation data</a> are <code>libero_goal_object_t8_s4</code>, <code>libero_object_swap_t0_s1</code> and <code>libero_10_lan_t6_s2</code>, respectively.</p></details>
+
+<h3 id="rua-dojo" data-anchor="rua-dojo">Grasping in RoboDojo<a class="heading-link" href="#rua-dojo" aria-label="Section link" title="Section link">¶</a></h3>
+<p>We used a separate LIBERO-trained 4B SFT checkpoint for this demonstration and the timing experiment below. In RoboDojo, the policy controls the right arm of an ARX X5 dual-arm robot. The wrist camera shows the gripper aligning with a wooden owl. The external view shows the owl rising 10 cm above the table.</p>
+<figure class="rua-fig rua-movie"><video autoplay muted loop playsinline preload="none" poster="./assets/rua/robodojo.jpg" aria-label="The robot lifts a carved owl in RoboDojo, seen from the front and wrist" data-src="./assets/rua/robodojo.mp4"></video><figcaption>Two views of a successful grasp at 4× speed. The on-screen timer reports 131.53 s of policy time. <a href="./assets/rua/robodojo.mp4">Open video ↗</a></figcaption></figure>
+
+<h3 id="rua-streaming" data-anchor="rua-streaming">Full-duplex execution<a class="heading-link" href="#rua-streaming" aria-label="Section link" title="Section link">¶</a></h3>
+<p><a href="https://dagroup-pku.github.io/pyrua-duplex/">PyRUA-Duplex</a> extends the PyRUA-Coder execution harness. It changes <strong>when the robot acts</strong> while keeping the policy weights fixed. We integrated the <a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/rua_console/harness">Duplex runtime</a> into our LIBERO console.</p>
+<p>In serial mode, the arm waits for the entire Python program. In streaming mode, the parser releases each complete statement as it arrives. The arm can start moving while the model generates the next statement. The robot still executes commands in order.</p>
+<figure class="rua-fig rua-timing">
+<div class="rua-schedule" role="img" aria-label="In serial execution the model finishes all three statements before the robot starts. With streaming, motion one overlaps generation of statement two.">
+<span>Serial</span><b class="write" style="grid-column:span 3">Write 1–3</b><b class="run">Run 1</b><b class="run">Run 2</b><b class="run">Run 3</b>
+<span>Model</span><b class="write">Write 1</b><b class="write">Write 2</b><b class="write">Write 3</b>
+<span style="grid-column:1">Arm</span><b class="run" style="grid-column:3">Run 1</b><b class="run">Run 2</b><b class="run">Run 3</b></div>
+<figcaption>Serial execution (top) and full-duplex execution (bottom two rows). Columns indicate relative order. Block lengths are schematic.</figcaption></figure>
+<p>We ran each of three LIBERO tasks once per mode. Both modes used the same 4B SFT policy. A vision-language model proposed a bounding box, and a depth filter separated the object from its surroundings. All six runs succeeded. For the milk task, streaming issued the first motion command 0.72 s earlier and reduced policy time by 2.38 s.</p>
+<figure class="rua-fig rua-movie"><video autoplay muted loop playsinline preload="none" poster="./assets/rua/streaming.jpg" aria-label="Serial and streaming execution of the same milk placement task" data-src="./assets/rua/streaming.mp4"><a href="./assets/rua/streaming.mp4">Open video</a></video><figcaption>Serial execution on the left and streaming on the right. Both timers start at policy inference. Playback is at 1× speed. <a href="./assets/rua/streaming.mp4">Open video ↗</a></figcaption></figure>
+<div class="scroll"><table class="work-num rua-compact"><thead><tr><th>Policy time</th><th>Serial</th><th>Streaming</th></tr></thead>
+<tbody><tr><th scope="row">Milk into basket</th><td>20.03 s</td><td>17.65 s</td></tr>
+<tr><th scope="row">Bowl onto plate</th><td>21.47 s</td><td>21.67 s</td></tr>
+<tr><th scope="row">Soup into basket</th><td>16.89 s</td><td>22.18 s</td></tr></tbody></table></div>
+<p>Starting earlier does not guarantee a shorter episode. In the soup task, the streaming policy used nine turns versus seven in serial mode. The streaming run took 5.29 s longer overall.</p>
+
+<h3 id="rua-redirect" data-anchor="rua-redirect">Changing the goal during motion<a class="heading-link" href="#rua-redirect" aria-label="Section link" title="Section link">¶</a></h3>
+<p>The initial instruction is “Put the milk in the basket.” While the robot is carrying the carton, the user changes the goal to “Put it on the table, 15 cm in front of the basket.” Both runs use the same 4B RL policy at step 35.</p>
+<p><strong>Queued instruction (left).</strong> The arm releases the carton into the basket, then picks it up again. <strong>Immediate interruption (right).</strong> The harness cancels pending commands, preserves the current grasp and passes the new goal to the policy. The arm places the carton directly on the table.</p>
+<figure class="rua-fig rua-movie"><video autoplay muted loop playsinline preload="none" poster="./assets/rua/rl35-redirect.jpg" aria-label="The robot places milk in front of the basket after a voice correction" data-src="./assets/rua/rl35-redirect.mp4"><track kind="captions" srclang="en" label="English" src="./assets/rua/rl35-redirect.en.vtt"><track kind="captions" srclang="zh" label="Chinese" src="./assets/rua/rl35-redirect.zh.vtt"><a href="./assets/rua/rl35-redirect.mp4">Open video</a></video><figcaption>4B RL, step 35. Queued on the left and interrupted on the right. Timers start at policy inference. Playback is at 2× speed with optional English narration. <a href="./assets/rua/rl35-redirect.mp4">Open video ↗</a></figcaption></figure>
+<p>Both cartons ended upright. The measured offsets from the basket center toward the main camera were 14.54 cm with queuing and 14.38 cm with interruption.</p>
+<details><summary>Voice input and recording conditions</summary>
+<p>We streamed prerecorded commands into the <a href="https://github.com/neuqrui/Agent-RL-Atlas/tree/main/rua_console">console’s speech recognizer</a>. Both runs streamed Python actions and used a separate 4B SFT model for localization with depth filtering. The spoken correction began 4.33 s after inference started on the left and 6.26 s on the right.</p>
+<p>The left input was in English. The Mandarin instruction on the right also specified the direction of the coordinate offset. The English voice-over follows the right-hand run. The clips illustrate how the harness handles a changed goal. Their input timing differs, so the clips cannot establish a speedup.</p>
+</details>
 </section>
 
 <section class="chapter" id="project">
@@ -3078,6 +3118,6 @@ if lower.reached:
   <ul class="search-results" aria-label="搜索结果" id="search-results"></ul>
 </dialog>
 <script src="./assets/katex/katex.min.js"></script>
-<script src="./script.js?v=15"></script>
+<script src="./script.js?v=16"></script>
 </body>
 </html>

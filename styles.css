@@ -1452,8 +1452,9 @@ table.wide-first th:first-child {
 .rua-step pre { margin:0; }
 .rua-step .rua-feedback { color:var(--link); font-size:.84rem; }
 .rua-methods { min-width:39rem; }
-.rua-methods th:first-child { width:18%; }
-.rua-methods td:nth-child(2),.rua-methods td:nth-child(3) { width:23%; }
+.rua-methods th:first-child { width:19%; }
+.rua-methods td:nth-child(2) { width:16%; font-weight:650; }
+.rua-methods td:nth-child(3) { width:30%; }
 .rua-methods tbody th { background:var(--surface); }
 .rua-flow { display:grid; grid-template-columns:repeat(4,1fr); padding:1rem 0; border-block:1px solid var(--line); text-align:center; color:var(--muted); font-size:.84rem; }
 .rua-flow div { position:relative; }
@@ -1472,7 +1473,7 @@ table.wide-first th:first-child {
 .rua-series p { margin:.6rem 0; color:var(--heading); font-weight:600; font-size:.9rem; }
 .rua-sides b:first-child { color:var(--link); }
 .rua-sides b:last-child, .rua-result strong { color:var(--rua-new); }
-.rua-result { display:grid; grid-template-columns:4.6rem minmax(0,1fr) 4rem; align-items:center; padding:.6rem 0; border-bottom:1px solid var(--line); font-size:.87rem; }
+.rua-result { display:grid; grid-template-columns:5.9rem minmax(0,1fr) 4rem; align-items:center; padding:.6rem 0; border-bottom:1px solid var(--line); font-size:.87rem; }
 .rua-result strong { text-align:right; }
 .rua-result > div > div { display:flex; align-items:center; gap:.5rem; font-size:.8rem; height:1.3rem; }
 .rua-result i { display:block; background:var(--rua-old); height:.75rem; }
@@ -1489,7 +1490,7 @@ table.wide-first th:first-child {
   .rua-flow b { font-size:1.18rem; }
   .rua-flow div+div::before { font-size:.8rem; top:.12rem; left:-.3rem; }
   .rua-sides,.rua-result,.rua-choices button { font-size:.79rem; }
-  .rua-result { grid-template-columns:3.8rem minmax(0,1fr) 3.4rem; }
+  .rua-result { grid-template-columns:4.9rem minmax(0,1fr) 3.4rem; }
   .rua-result > div > div { font-size:.72rem; gap:.35rem; }
   .rua-result i { flex-shrink:0; }
 }
@@ -1514,7 +1515,46 @@ table.wide-first th:first-child {
   .rua-paradigms th a { margin-right:.55em; }
   .rua .rua-methods td { display:grid; grid-template-columns:5em minmax(0,1fr); gap:.6rem; }
   .rua-methods td::before { color:var(--muted); }
-  .rua-methods td:nth-child(2)::before { content:"感知与定位"; }
-  .rua-methods td:nth-child(3)::before { content:"每轮输出"; }
-  .rua-methods td:nth-child(4)::before { content:"训练与部署"; }
+  .rua-methods td:nth-child(2)::before { content:"RUA type"; }
+  .rua-methods td:nth-child(3)::before { content:"Action"; }
+  .rua-methods td:nth-child(4)::before { content:"Training"; }
 }
+
+/* English RUA chapter */
+main .rua[lang="en"] p, main .rua[lang="en"] li { text-align:left; }
+.rua[lang="en"] { line-height:1.66; overflow-wrap:break-word; }
+.rua[lang="en"] :is(h2,h3) { text-wrap:balance; }
+.rua[lang="en"] h3 { margin-top:2rem; }
+.rua[lang="en"] .work-links { display:flex; flex-wrap:wrap; gap:.45rem 1.2rem; }
+.rua[lang="en"] .lead { font-size:1.06rem; }
+.rua[lang="en"] figcaption { text-align:left; }
+.rua details { margin:1rem 0; padding:.7rem 0; border-block:1px solid var(--line); font-size:.935rem; }
+.rua summary { cursor:pointer; color:var(--link); font-weight:600; }
+.rua .rua-compact { min-width:0; font-variant-numeric:tabular-nums; }
+.rua-compact :is(th,td) { vertical-align:middle; }
+.rua .rua-paradigms { min-width:0; }
+.rua-paradigms tbody th { color:var(--heading); }
+.rua-methods tbody td:nth-child(2) { color:var(--link); }
+.rua-schedule { display:grid; grid-template-columns:1.18fr repeat(6,minmax(0,1fr)); gap:3px; align-items:stretch; font-variant-numeric:tabular-nums; font-size:clamp(.71rem,2.2cqi,.88rem); }
+.rua-schedule > * { padding-block:.72em; }
+.rua-schedule > :nth-child(-n+5) { margin-bottom:.9em; }
+.rua-schedule b { text-align:center; font-weight:590; border-radius:3px; }
+.rua-schedule span { color:var(--heading); font-weight:650; }
+.rua-schedule .write { background:var(--selection); color:var(--link); }
+.rua-schedule .run { background:color-mix(in srgb,var(--rua-new) 10%,var(--paper)); color:var(--rua-new); }
+.rua-fig .rua-result:last-of-type { font-weight:650; color:var(--heading); }
+.rua-result > div > div { padding-right:3.45rem; }
+.rua-result i { flex:none; }
+.rua-step pre { white-space:pre; }
+@container (max-width:42rem) {
+  .rua-compact :is(td,th) { padding:.58rem .4rem; font-size:clamp(.77rem,3.75cqi,.875rem); }
+  .rua[lang="en"] .rua-paradigms tbody td { display:block; }
+  .rua .rua-methods td::before { font-weight:500; }
+  .rua-fig .rua-result > div > div { padding-right:2.85rem; }
+  .rua-fig .rua-legend { line-height:1.4; }
+  .rua .rua-flow div { padding-inline:.22rem; }
+  .rua .rua-flow { font-size:clamp(.65rem,3.18cqi,.8rem); }
+  .rua-step pre { font-size:clamp(.68rem,3.34cqi,.78rem); }
+  .rua-schedule { font-size:clamp(.59rem,2.84cqi,.8rem); gap:2px; }
+}
+.algo-menu[lang="en"] .chapter-link[data-order]::before { flex:none; white-space:nowrap; }

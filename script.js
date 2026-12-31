@@ -67,6 +67,9 @@
   }
 
   function renderToc(page) {
+    for (const label of document.querySelectorAll(".page-toc .toc-label, .mobile-toc > summary")) {
+      label.textContent = page.lang === "en" ? "On this page" : "本页目录";
+    }
     const entries = Array.from(page.querySelectorAll("h3[data-anchor], h4[data-anchor]"));
     if (page.id === "sources") entries.unshift(page.querySelector("h2[data-anchor]"));
     tocEntries = entries.map(heading => ({
@@ -97,7 +100,8 @@
       link.prepend(hint);
       return link;
     };
-    pager.replaceChildren(neighbor(pages[index - 1], "← 上一章"), neighbor(pages[index + 1], "下一章 →"));
+    const english = pages[index].lang === "en";
+    pager.replaceChildren(neighbor(pages[index - 1], english ? "← Previous" : "← 上一章"), neighbor(pages[index + 1], english ? "Next →" : "下一章 →"));
   }
 
   function updateToc() {
@@ -255,7 +259,7 @@
     toggle.type = "button";
     toggle.className = "replay-controls";
     function syncControls() {
-      toggle.textContent = v.controls ? "隐藏控件" : "显示控件";
+      toggle.textContent = v.controls ? "Hide controls" : "Show controls";
       toggle.setAttribute("aria-pressed", String(v.controls));
     }
     toggle.addEventListener("click", () => { v.controls = !v.controls; });
@@ -490,8 +494,9 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = "copy-button";
-    button.textContent = "复制";
-    button.setAttribute("aria-label", "复制代码");
+    const english = Boolean(pre.closest('[lang="en"]'));
+    button.textContent = english ? "Copy" : "复制";
+    button.setAttribute("aria-label", english ? "Copy code" : "复制代码");
     let timer;
     button.addEventListener("click", async () => {
       let copied = false;
@@ -508,9 +513,9 @@
         field.remove();
         button.focus();
       }
-      button.textContent = copied ? "已复制" : "复制失败";
+      button.textContent = english ? (copied ? "Copied" : "Copy failed") : (copied ? "已复制" : "复制失败");
       clearTimeout(timer);
-      timer = setTimeout(() => { button.textContent = "复制"; }, 1400);
+      timer = setTimeout(() => { button.textContent = english ? "Copy" : "复制"; }, 1400);
     });
     wrapper.append(button);
   }
