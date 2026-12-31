@@ -24,6 +24,100 @@
   let searchIndex;
   let frame = 0;
 
+  // Only the RUA chapter is bilingual. [[0]], [[1]], ... in data-cn mark
+  // existing inline children. Keep those nodes, videos and controls attached.
+  const ruaPicker = document.querySelector("#rua-language");
+  const ruaMenu = document.querySelector("#rua-menu");
+  const ruaPages = pages.filter(page => page.classList.contains("rua"));
+  const ruaKey = "agent-rl-atlas-rua-language";
+  const ruaLabels = [];
+  let ruaLanguage;
+  function bindRuaText(el) {
+    if (el.hasAttribute("data-cn")) {
+      const template = el.dataset.cn;
+      const children = [...el.children];
+      const parts = template.split(/\[\[\d+\]\]/);
+      if (parts.length === children.length + 1) {
+        parts.forEach((cn, i) => {
+          const next = children[i] || null;
+          let text = next ? next.previousSibling : el.lastChild;
+          if (!text || text.nodeType !== Node.TEXT_NODE) {
+            if (!cn) return;
+            text = el.insertBefore(document.createTextNode(""), next);
+          }
+          const en = text.data;
+          ruaLabels.push(lang => { text.data = lang === "cn" ? cn : en; });
+        });
+      }
+    }
+    for (const key of ["aria-label", "alt", "title"]) {
+      const cn = el.getAttribute("data-cn-" + key);
+      if (!cn) continue;
+      const en = el.getAttribute(key);
+      ruaLabels.push(lang => el.setAttribute(key, lang === "cn" ? cn : en));
+    }
+  }
+  for (const part of [ruaMenu, ...ruaPages]) {
+    part.querySelectorAll("[data-cn],[data-cn-aria-label],[data-cn-alt],[data-cn-title]").forEach(bindRuaText);
+  }
+
+  function preferredRuaLanguage() {
+    const requested = new URLSearchParams(location.search).get("ruaLang");
+    if (requested === "cn" || requested === "en") return requested;
+    try { return localStorage.getItem(ruaKey) === "cn" ? "cn" : "en"; }
+    catch (_) { return "en"; }
+  }
+  function setRuaLanguage(lang) {
+    if (lang === ruaLanguage) return;
+    ruaLanguage = lang;
+    const locale = lang === "en" ? "en" : "zh-CN";
+    for (const part of [ruaMenu, ...ruaPages]) part.lang = locale;
+    for (const update of ruaLabels) update(lang);
+    for (const link of ruaMenu.querySelectorAll(".chapter-link")) {
+      titleByPage.set(link.hash.slice(1), link.textContent.trim());
+    }
+    for (const button of ruaPicker.querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.language === lang));
+    }
+    ruaPicker.setAttribute("aria-label", lang === "cn" ? "RUA 章节语言" : "RUA chapter language");
+    searchIndex = null;
+    // Preserve the viewer's choice to show or hide subtitles.
+    for (const video of document.querySelectorAll(".rua-movie video")) {
+      const tracks = [...video.textTracks];
+      if (tracks.some(t => t.mode === "showing") && tracks.some(t => locale.startsWith(t.language))) {
+        for (const track of tracks) track.mode = locale.startsWith(track.language) ? "showing" : "disabled";
+      }
+    }
+  }
+  setRuaLanguage(preferredRuaLanguage());
+  ruaPicker.addEventListener("click", event => {
+    const button = event.target.closest("[data-language]");
+    if (!button || !currentPage?.classList.contains("rua")) return;
+    const lang = button.dataset.language;
+    try { localStorage.setItem(ruaKey, lang); } catch (_) {}
+    const url = new URL(location.href);
+    url.searchParams.set("ruaLang", lang);
+    try { history.replaceState(history.state, "", url); } catch (_) {}
+    if (lang === ruaLanguage) return;
+
+    // Anchor the first visible block while text reflows, even between headings.
+    const top = document.querySelector(".site-header").getBoundingClientRect().bottom;
+    const anchor = [...currentPage.children].find(el => el.getBoundingClientRect().bottom > top) || pager;
+    const before = anchor.getBoundingClientRect().top;
+    setRuaLanguage(lang);
+    renderToc(currentPage);
+    renderPager(pages.indexOf(currentPage));
+    setPageTitle(currentPage);
+    if (searchBox.value) renderSearch();
+    revealChapterLink();
+    window.scrollBy(0, anchor.getBoundingClientRect().top - before);
+    scheduleToc();
+  });
+
+  function setPageTitle(page) {
+    document.title = page.id === "sources" ? "Agentic RL 学习笔记" : titleByPage.get(page.id) + " · Agentic RL 学习笔记";
+  }
+
   function anchor(id, label, classes) {
     const link = document.createElement("a");
     link.href = "#" + id;
@@ -259,11 +353,14 @@
     toggle.type = "button";
     toggle.className = "replay-controls";
     function syncControls() {
-      toggle.textContent = v.controls ? "Hide controls" : "Show controls";
+      toggle.textContent = ruaLanguage === "cn"
+        ? (v.controls ? "隐藏控件" : "显示控件")
+        : (v.controls ? "Hide controls" : "Show controls");
       toggle.setAttribute("aria-pressed", String(v.controls));
     }
     toggle.addEventListener("click", () => { v.controls = !v.controls; });
     new MutationObserver(syncControls).observe(v, {attributes:true, attributeFilter:["controls"]});
+    ruaLabels.push(syncControls);
     syncControls();
     v.closest("figure").querySelector("figcaption a").before(toggle);
     v.addEventListener("click", () => {
@@ -299,6 +396,7 @@
     if (changed) {
       const index = pages.indexOf(page);
       currentPage = page;
+      ruaPicker.hidden = !page.classList.contains("rua");
       pages.forEach(section => { section.hidden = section !== page; });
       if (!observer || page.id !== "rua-demo") refreshReplays();
       renderEquations(page);
@@ -313,7 +411,7 @@
       revealChapterLink();
       renderToc(page);
       renderPager(index);
-      document.title = page.id === "sources" ? "Agentic RL 学习笔记" : titleByPage.get(page.id) + " · Agentic RL 学习笔记";
+      setPageTitle(page);
       document.querySelector(".mobile-toc").open = false;
     }
     if (id === "main") {
@@ -494,10 +592,15 @@
     const button = document.createElement("button");
     button.type = "button";
     button.className = "copy-button";
-    const english = Boolean(pre.closest('[lang="en"]'));
-    button.textContent = english ? "Copy" : "复制";
-    button.setAttribute("aria-label", english ? "Copy code" : "复制代码");
+    const english = () => Boolean(pre.closest('[lang="en"]'));
     let timer;
+    function resetLabel() {
+      clearTimeout(timer);
+      button.textContent = english() ? "Copy" : "复制";
+      button.setAttribute("aria-label", english() ? "Copy code" : "复制代码");
+    }
+    if (pre.closest(".rua")) ruaLabels.push(resetLabel);
+    resetLabel();
     button.addEventListener("click", async () => {
       let copied = false;
       try {
@@ -513,9 +616,9 @@
         field.remove();
         button.focus();
       }
-      button.textContent = english ? (copied ? "Copied" : "Copy failed") : (copied ? "已复制" : "复制失败");
+      button.textContent = english() ? (copied ? "Copied" : "Copy failed") : (copied ? "已复制" : "复制失败");
       clearTimeout(timer);
-      timer = setTimeout(() => { button.textContent = english ? "Copy" : "复制"; }, 1400);
+      timer = setTimeout(resetLabel, 1400);
     });
     wrapper.append(button);
   }

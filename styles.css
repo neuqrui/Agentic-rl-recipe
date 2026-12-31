@@ -1557,4 +1557,49 @@ main .rua[lang="en"] p, main .rua[lang="en"] li { text-align:left; }
   .rua-step pre { font-size:clamp(.68rem,3.34cqi,.78rem); }
   .rua-schedule { font-size:clamp(.59rem,2.84cqi,.8rem); gap:2px; }
 }
-.algo-menu[lang="en"] .chapter-link[data-order]::before { flex:none; white-space:nowrap; }
+
+/* RUA chapter language switch */
+#rua-language {
+  display:inline-flex;
+  flex:none;
+  padding:2px;
+  gap:2px;
+  border:1px solid #ffffff60;
+  border-radius:.46rem;
+  background:#16093230;
+}
+#rua-language button {
+  min-width:2.25rem;
+  padding:.33rem .5rem;
+  border:0;
+  border-radius:.31rem;
+  color:inherit;
+  background:transparent;
+  font:650 .8rem/1.35 var(--text);
+}
+#rua-language button:hover { background:#ffffff20; }
+#rua-language button[aria-pressed=true] { background:#fff; color:#482f89; }
+#rua-menu .chapter-link[data-order]::before { flex:none; white-space:nowrap; }
+.rua[lang="zh-CN"] .rua-schedule > * { white-space:nowrap; }
+@container (max-width:42rem) {
+  .rua[lang="zh-CN"] .rua-methods td:nth-child(2)::before { content:"RUA 类型"; }
+  .rua[lang="zh-CN"] .rua-methods td:nth-child(3)::before { content:"动作接口"; }
+  .rua[lang="zh-CN"] .rua-methods td:nth-child(4)::before { content:"训练方法"; }
+  .rua[lang="zh-CN"] .work-links { display:flex; flex-wrap:wrap; gap:.5rem 1rem; }
+}
+@media (max-width:720px) {
+  #rua-language { margin-left:.28rem; }
+  #rua-language button { min-width:2.05rem; padding:.37rem .32rem; font-size:.75rem; }
+}
+@media (max-width:380px) {
+  .header-inner:has(#rua-language:not([hidden])) .project-icon { display:none; }
+  .header-inner:has(#rua-language:not([hidden])) .wordmark { font-size:.85rem; }
+}
+@media (max-width:336px) {
+  .header-inner:has(#rua-language:not([hidden])) { padding-inline:.36rem; gap:.16rem; }
+  .header-inner:has(#rua-language:not([hidden])) .header-button { padding-inline:.3rem; }
+}
+@container (max-width:22rem) {
+  .rua .rua-compact :is(th,td) { white-space:normal; padding:.5rem .25rem; font-size:.75rem; }
+  .rua .rua-compact td { white-space:nowrap; }
+}
